@@ -72,6 +72,16 @@ if(!/^\\/(login|demo|onboarding|tools)(\\/|$)/.test(p))return;
 a=t.getElementsByTagName(n)[0],a.parentNode.insertBefore(u,a))}(window,document,'script');
 twq('config','rearl');})();`;
 
+/* (28 نوفمبر 2026) Microsoft Clarity — تسجيلات استخدام مجهولة لصفحات العرض التجريبي والدخول فقط.
+   الإخفاء «Strict» (كل النصوص مخفية) والكوكيز مطفأة من إعدادات المشروع.
+   لا يعمل داخل الحسابات: الدخول ينتقل بتنقّل صلب (location.assign) فتنتهي الجلسة قبل اللوحة. */
+const CLARITY = `(function(){var p=location.pathname;
+if(!/^\\/(login|demo)(\\/|$)/.test(p))return;
+(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","zkt63ddzhn");
+var iv=setInterval(function(){if(!/^\\/(login|demo)(\\/|$)/.test(location.pathname)){try{window.clarity("stop");}catch(e){}clearInterval(iv);}},1500);})();`;
+
 const THEME_TOGGLE = `(function(){
 var K="watheq_theme";
 document.addEventListener("click",function(e){
@@ -141,6 +151,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
         <script dangerouslySetInnerHTML={{ __html: X_PIXEL }} />
+        <script dangerouslySetInnerHTML={{ __html: CLARITY }} />
       </head>
       <body>
         <PWARegister />
