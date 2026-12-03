@@ -16,6 +16,8 @@ import { vatOfPaymentsFor, type PastVat } from "@/lib/documents";
 export type CollectionRowX = {
   property: string; unit: string | null; tenant: string | null; paid_on: string; amount: number;
   statement: string; contract_no: string | null; calendar?: string | null;
+  /** (v107) 'office' | 'owner' — المالك استلمها مباشرة */
+  received_by?: string | null;
   /** للاختبار: نطاق الأقساط الذي غطّته الدفعة، أو نوعها إن لم تكن قسطًا */
   _from?: number; _to?: number; _kind?: "rent" | "carried" | "past" | "old_term" | "adjust";
 };
@@ -73,7 +75,8 @@ export function buildCollection(input: {
     const t = (x.tenant_id && tById[x.tenant_id]) || {};
     const amt = Number(x.amount) || 0;
     const base = { property: pName[x.property_id] || "—", unit: t.unit ?? x.unit_label ?? null, tenant: t.name ?? x.payer_name ?? null,
-      paid_on: x.paid_on, amount: amt, contract_no: t.contract_no || (x.reference ? `حوالة ${x.reference}` : null), calendar: t.calendar };
+      paid_on: x.paid_on, amount: amt, contract_no: t.contract_no || (x.reference ? `حوالة ${x.reference}` : null), calendar: t.calendar,
+      received_by: x.received_by || "office" };   // (v107)
     if (!x.tenant_id) return { ...base, statement: x.applies_to === "past_debt" || x.note === "سداد دين مستأجر سابق" ? "سداد دين مستأجر سابق" : "دفعة (مستأجر سابق)", _kind: "past" as const };
     if (x.applies_to === "carried") return { ...base, statement: "سداد متأخرات سابقة", _kind: "carried" as const };
     if (!inTerm(x, t)) return { ...base, statement: "دفعة من مدة سابقة", _kind: "old_term" as const };
@@ -96,14 +99,14 @@ export function buildCollection(input: {
     const t = tById[rev.tenant_id] || {};
     rows.push({ property: pName[rev.property_id] || "—", unit: t.unit ?? rev.unit_label ?? null, tenant: t.name ?? rev.payer_name ?? null,
       paid_on: rev.paid_on, amount: Number(rev.amount) || 0, statement: "تصحيح لدفعة مسجَّلة سابقًا",
-      contract_no: t.contract_no || null, calendar: t.calendar, _kind: "adjust" });
+      contract_no: t.contract_no || null, calendar: t.calendar, received_by: rev.received_by || "office", _kind: "adjust" });
   }
   rows.sort((a, b) => String(a.paid_on).localeCompare(String(b.paid_on)));
 
   // ── المصروفات والصافي بمعادلة تقرير المالك، لكل عقار ثم المجموع ──
   const billable = (expenses || []).filter((e: any) => e.billable !== false);
   const expRows = billable.map((e: any) => ({ note: e.note, category: e.category, amount: Number(e.amount) || 0 }));
-  const fin = { gross: 0, vat: 0, collected: 0, expenses: 0, fee: 0, feeVat: 0, net: 0, ownerPaid: 0, feePcts: [] as number[] };
+  const fin = { gross: 0, vat: 0, collected: 0, expenses: 0, fee: 0, feeVat: 0, net: 0, ownerPaid: 0, direct: 0, feePcts: [] as number[] };
   for (const p of properties || []) {
     const pays = (periodPayments || []).filter((x: any) => x.property_id === p.id);
     const unitOf: Record<string, string> = Object.fromEntries((tenants || []).filter((t: any) => t.property_id === p.id).map((t: any) => [t.id, t.unit]));
@@ -115,8 +118,10 @@ export function buildCollection(input: {
     fin.gross += f.grossCollected ?? f.collected; fin.vat += f.vatCollected ?? 0; fin.collected += f.collected;
     fin.expenses += f.expenses; fin.fee += f.feeBase ?? f.fee; fin.feeVat += f.feeVat ?? 0; fin.net += f.net;
     fin.ownerPaid += exps.filter((e: any) => e.paid_by === "owner").reduce((a: number, e: any) => a + (Number(e.amount) || 0), 0);
+    /* (v107) ما استلمه المالك مباشرة — العكس يرث القيمة فيتصفّى */
+    fin.direct += pays.filter((x: any) => x.received_by === "owner").reduce((a: number, x: any) => a + (Number(x.amount) || 0), 0);
     if (f.feePct !== null && !fin.feePcts.includes(f.feePct)) fin.feePcts.push(f.feePct);
   }
-  for (const k of ["gross", "vat", "collected", "expenses", "fee", "feeVat", "net", "ownerPaid"] as const) (fin as any)[k] = r2((fin as any)[k]);
+  for (const k of ["gross", "vat", "collected", "expenses", "fee", "feeVat", "net", "ownerPaid", "direct"] as const) (fin as any)[k] = r2((fin as any)[k]);
   return { rows, expRows, fin };
 }
