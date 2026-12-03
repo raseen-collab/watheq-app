@@ -591,7 +591,19 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
    * معًا أو لا شيء. لا حساب في المتصفح ولا كتابات متفرقة — فلا سباق
    * بين موظفين ولا رفض صامت للمحصّل. القيم المعروضة تأتي من القاعدة.
    */
-  async function recordPayment(t: Tenant, amount: number, method = "transfer", note?: string, paidOn?: string, reference?: string, guarded = false) {
+  /**
+   * (v107) بعد تسجيل الدفعة: إن استلمها المالك مباشرة تُوسم كذلك في القاعدة.
+   * خطوة ثانية مقصودة (لا تغيير في توقيع دوال التسجيل)؛ فشلها لا يُسقط الدفعة
+   * لكنه يُقال صراحةً حتى يصحّحها المكتب من «سجل المدفوعات».
+   */
+  async function markReceivedBy(payId: string | undefined, receivedBy?: ReceivedBy) {
+    if (!payId || receivedBy !== "owner" || demo) return;
+    const { error } = await supabase.rpc("watheq_set_received_by", { p_payment: payId, p_by: "owner" });
+    if (error) notify("err", /does not exist|function|schema cache/i.test(String(error.message || ""))
+      ? systemGap("PropertyView:v107") : `سُجّلت الدفعة، لكن لم يُحفظ أن المالك استلمها — عدّلها من «سجل المدفوعات وتصحيحها».`);
+  }
+
+  async function recordPayment(t: Tenant, amount: number, method = "transfer", note?: string, paidOn?: string, reference?: string, guarded = false, receivedBy?: ReceivedBy) {
     /**
      * حارس التكرار.
      *
@@ -639,6 +651,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       tenants: p.tenants.map((x) => (x.id === t.id ? { ...x, paid_periods: r.paid_periods, partial_amount: r.partial_amount } : x)),
     } : p));
     const payId = (r as any).payment_id as string | undefined;
+    await markReceivedBy(payId, receivedBy);
     notify("ok", r.completed > 0
       ? `سُجّل ${sar(amt)} ريال — اكتملت ${r.completed} دفعة`
       : `سُجّل ${sar(amt)} ريال كسداد جزئي`,
@@ -656,7 +669,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
    * من العقد الحالي. الدالة نفسها التي يستعملها «المتأخرات السابقة» (schema-v45):
    * نقد في الدفتر يظهر في تقرير المالك، ولا يمسّ عدّاد الأقساط.
    */
-  async function recordCarried(t: Tenant, amount: number, method = "transfer", paidOn?: string, reference?: string): Promise<boolean> {
+  async function recordCarried(t: Tenant, amount: number, method = "transfer", paidOn?: string, reference?: string, receivedBy?: ReceivedBy): Promise<boolean> {
     const amt = Math.round((Number(amount) || 0) * 100) / 100;
     if (!amt || !active) return false;
     const aid = active.id;
@@ -671,6 +684,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         return false;
       }
       const left = Math.max(0, Number((data as any)?.remaining) || 0);
+      await markReceivedBy((data as any)?.payment_id, receivedBy);
       setItems((cur) => cur.map((p) => p.id === aid ? {
         ...p,
         collected: (p.collected || 0) + amt,
@@ -708,7 +722,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     setPayClaim(c);
     setPaying(t);
   }
-  async function approveClaimPayment(t: Tenant, c: TenantClaim, amount: number, method: string, note?: string, paidOn?: string, reference?: string) {
+  async function approveClaimPayment(t: Tenant, c: TenantClaim, amount: number, method: string, note?: string, paidOn?: string, reference?: string, receivedBy?: ReceivedBy) {
     const amt = Math.max(0, Number(amount) || 0);
     if (!amt) return;
     return once(`pay:${t.id}`, async () => {
@@ -723,6 +737,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       const r = data as { duplicate?: boolean; paid_periods?: number; partial_amount?: number; completed?: number };
       setInboxKey((k) => k + 1);
       if (r?.duplicate) return notify("ok", "هذا البلاغ معتمد سابقًا — لم تُسجَّل دفعة جديدة.");
+      await markReceivedBy((r as any)?.payment_id, receivedBy);
       setItems((list) => list.map((p) => p.id === c.property_id ? {
         ...p,
         collected: (p.collected || 0) + amt,
@@ -3305,17 +3320,17 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         st={contractState(paying, { graceDays: Number(active?.grace_days) || 0, ...windowsOf(active) })}
         recent={payRecent} vat={active ? unitVat(paying, active) : null} init={payInit}
         allowCarried={!payClaim}
-        onSubmit={(amt, method, note, paidOn, reference, guarded, carriedAmt) => {
+        onSubmit={(amt, method, note, paidOn, reference, guarded, carriedAmt, receivedBy) => {
           const t = paying;
-          if (payClaim) approveClaimPayment(t, payClaim, amt, method, note, paidOn, reference);
+          if (payClaim) approveClaimPayment(t, payClaim, amt, method, note, paidOn, reference, receivedBy);
           else if (carriedAmt && carriedAmt > 0) {
             /* الدين أولًا ثم الأقساط — وإن فشل الدين لا نسجّل الباقي فيُعاد المبلغ كاملًا مرتين */
             void (async () => {
-              const ok = await recordCarried(t, carriedAmt, method, paidOn, reference);
-              if (ok && amt > 0) await recordPayment(t, amt, method, note, paidOn, reference, guarded);
+              const ok = await recordCarried(t, carriedAmt, method, paidOn, reference, receivedBy);
+              if (ok && amt > 0) await recordPayment(t, amt, method, note, paidOn, reference, guarded, receivedBy);
             })();
           }
-          else recordPayment(t, amt, method, note, paidOn, reference, guarded);
+          else recordPayment(t, amt, method, note, paidOn, reference, guarded, receivedBy);
           setPaying(null); setPayInit(null); setPayClaim(null); }} />}
       {tenantLinkFor && active && (
         <TenantLinkModal tenant={tenantLinkFor} propertyName={active.name} unitWord={ul}
@@ -3425,6 +3440,8 @@ function QuickBtn({ children, title, cls, onClick }: { children: React.ReactNode
 }
 
 /** نافذة تسجيل مبلغ مستلم — كامل أو جزئي */
+/** (v107) من استلم المبلغ: المكتب أو المالك مباشرة */
+type ReceivedBy = "office" | "owner";
 const METHODS: { v: string; l: string }[] = [
   { v: "transfer", l: "تحويل بنكي" },
   /* منصة إيجار (طلب مكتب، 7 أكتوبر 2026): المستأجر يسدّد عبر «إيجار» والمبلغ يصل بعدها — تظهر باسمها في الكشوف والتقارير */
@@ -3447,7 +3464,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
   /** يُعرض خيار «يُحسب على الدين المرحَّل» — لا في اعتماد بلاغ حوالة المستأجر */
   allowCarried?: boolean;
   /** amount = ما يُسجَّل على الأقساط (قد يكون 0)، carried = ما يُسجَّل سدادًا للدين المرحَّل */
-  onSubmit: (amount: number, method: string, note?: string, paidOn?: string, reference?: string, guarded?: boolean, carried?: number) => void;
+  onSubmit: (amount: number, method: string, note?: string, paidOn?: string, reference?: string, guarded?: boolean, carried?: number, receivedBy?: ReceivedBy) => void;
 }) {
   const rent = Number(tenant.rent_amount) || 0;
   const already = Number(tenant.partial_amount) || 0;
@@ -3461,6 +3478,8 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
   const [ask, setAsk] = useState<null | { kind: "excess" | "dup" | "early" | "future"; text: string }>(null);
   const [acked, setAcked] = useState<{ excess?: string; dup?: string; early?: string; future?: string }>({});
   const [method, setMethod] = useState("transfer");
+  /* (v107 — طلب مكتب الأولى 3 ديسمبر) المستأجر حوّل للمالك مباشرة: القسط مسدَّد، لكن المال لم يدخل المكتب */
+  const [receivedBy, setReceivedBy] = useState<ReceivedBy>("office");
   const [note, setNote] = useState("");
   /* تاريخ وصول المال ومرجع الحوالة — أساس مطابقة كشف البنك */
   const [paidOn, setPaidOn] = useState(init?.paidOn || today());
@@ -3494,7 +3513,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
       setAsk({ kind: "future", text: `تاريخ السداد (${arDate(String(paidOn))}) بعد اليوم. المبلغ سيُحسب في محصَّل ذلك الشهر لا هذا الشهر. متأكد من التاريخ؟` });
       return;
     }
-    if (!amt) { onSubmit(0, method, note.trim() || undefined, paidOn, reference.trim() || undefined, true, toCarried); return; }
+    if (!amt) { onSubmit(0, method, note.trim() || undefined, paidOn, reference.trim() || undefined, true, toCarried, receivedBy); return; }
     /* (20 أكتوبر 2026) تاريخ سداد قبل بداية العقد في وثيق بأكثر من شهر: الدفعة تُحسب
        سدادًا للدفعة المستحقة التالية لا لمدة قديمة، فيظهر المستأجر مسدِّدًا مقدّمًا وهو
        ليس كذلك (حالة مكتب «بداية جديدة» أراد إدخال دفعات ما قبل وثيق). الشهر هامش
@@ -3524,7 +3543,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
     /* (F2) covered = قائمة الدفعات القريبة مكتملة لتاريخ هذا السداد: قُرئت بلا خطأ، وإمّا أقل من سقف
        القراءة (60) أو التاريخ لا يسبق أقدم دفعة فيها. عندها فقط لا يعيد recordPayment سؤال «اليوم نفسه». */
     const covered = recentCovers(recent, paidOn, 60);
-    onSubmit(amt, method, note.trim() || undefined, paidOn, reference.trim() || undefined, covered, toCarried || undefined);
+    onSubmit(amt, method, note.trim() || undefined, paidOn, reference.trim() || undefined, covered, toCarried || undefined, receivedBy);
   }
 
   return (
@@ -3600,6 +3619,12 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
       <div className="grid grid-cols-2 gap-3 mt-3">
         <Field label="مرجع الحوالة" hint="آخر أرقام العملية — لمطابقة كشف البنك">
           <input className="fld" dir="ltr" value={reference} maxLength={200} onChange={(e) => setReference(e.target.value)} placeholder="…4417" />
+        </Field>
+        <Field label="من استلم المبلغ؟" hint={receivedBy === "owner" ? "يُطرح مما تحوّله للمالك، والأتعاب عليه كالمعتاد" : "دخل حساب المكتب أو صندوقه"}>
+          <select className="fld" value={receivedBy} onChange={(e) => setReceivedBy(e.target.value as ReceivedBy)} aria-label="من استلم المبلغ">
+            <option value="office">المكتب</option>
+            <option value="owner">المالك مباشرة</option>
+          </select>
         </Field>
       </div>
       {/* (24 نوفمبر 2026 — طلب مكتب الأولى) خانة واسعة: يُلصق فيها نص رسالة التحويل من البنك كاملًا،
@@ -3816,6 +3841,8 @@ function HistoryModal({ data, unitWord, onClose, canEdit = true, onChanged, db, 
   /* (v88 — طلب مكتب «الأولى» 17 نوفمبر) المدير يعدّل المبلغ والطريقة أيضًا */
   const [eAmount, setEAmount] = useState("");
   const [eMethod, setEMethod] = useState("transfer");
+  /* (v107) من استلم المبلغ — يُعدَّل مع بقية حقول الدفعة */
+  const [eRecv, setERecv] = useState<ReceivedBy>("office");
   /* سجل التعديلات (payment_edits): «معدّلة» بجانب الدفعة مع القيم السابقة */
   const [edits, setEdits] = useState<Record<string, any[]>>({});
   useEffect(() => {
@@ -3903,12 +3930,19 @@ function HistoryModal({ data, unitWord, onClose, canEdit = true, onChanged, db, 
         : /not authorized/i.test(m) ? "تعديل الدفعة يحتاج صلاحية «التراجع والحذف» (المالك أو المدير)." : friendlyError(m));
       return;
     }
+    /* (v107) جهة الاستلام: دالتها المستقلة — لا تمسّ المبلغ ولا العدّاد */
+    let recvChanged = false;
+    if (eRecv !== ((orig?.received_by === "owner") ? "owner" : "office")) {
+      const { error: e2 } = await supabase.rpc("watheq_set_received_by", { p_payment: id, p_by: eRecv });
+      if (e2) { setErr(/does not exist|function|schema cache/i.test(String(e2.message || "")) ? systemGap("PropertyView:v107") : rpcErr(e2, "v107")); await reload(); return; }
+      recvChanged = true;
+    }
     await reload();
     setEditing(null);
-    if ((res as any)?.changed) {
+    if ((res as any)?.changed || recvChanged) {
       setInfo(Math.abs(amt - oldAmt) >= 0.005
         ? `عُدّل المبلغ إلى ${sar(amt)} ريال وأُعيد حساب المتبقي — اطبع السند أو أرسله للمستأجر من جديد.`
-        : "حُفظ التعديل.");
+        : recvChanged ? (eRecv === "owner" ? "حُفظ: استلمها المالك مباشرة — تُطرح مما تحوّله له في تقريره." : "حُفظ: استلمها المكتب.") : "حُفظ التعديل.");
       onChanged?.();
     }
   }
@@ -3928,6 +3962,7 @@ function HistoryModal({ data, unitWord, onClose, canEdit = true, onChanged, db, 
     setEditing(r.id); setErr(null); setInfo(null);
     setEDate(String(r.paid_on || "").slice(0, 10)); setERef(r.reference || ""); setENote(r.note || "");
     setEAmount(String(r.amount ?? "")); setEMethod(r.method || "transfer");
+    setERecv(r.received_by === "owner" ? "owner" : "office");
   }
 
   /**
@@ -4021,16 +4056,24 @@ function HistoryModal({ data, unitWord, onClose, canEdit = true, onChanged, db, 
                       ? <><span className="line-through text-muted">{sar(r.amount)}</span><div className="text-[10px] font-normal text-late">معكوسة — لا تُحتسب</div></>
                       : sar(r.amount)}
                     {editing !== r.id && edits[r.id]?.length ? (
-                      <div className="text-[10px] font-normal text-[#8a5a11]" title={edits[r.id].map((e) => `${arDate(String(e.edited_at).slice(0, 10))}: ${sar(Number(e.before?.amount))} ${methodLabel(e.before?.method)} ← ${sar(Number(e.after?.amount))} ${methodLabel(e.after?.method)}`).join("\n")}>
-                        معدّلة{Math.abs(Number(edits[r.id][edits[r.id].length - 1].before?.amount) - Number(r.amount)) >= 0.005 ? ` (كانت ${sar(Number(edits[r.id][edits[r.id].length - 1].before?.amount))})` : ""}
+                      <div className="text-[10px] font-normal text-[#8a5a11]" title={edits[r.id].map((e) => e.before?.received_by !== undefined && e.before?.amount === undefined
+                        ? `${arDate(String(e.edited_at).slice(0, 10))}: استلمها ${e.before.received_by === "owner" ? "المالك" : "المكتب"} ← ${e.after?.received_by === "owner" ? "المالك" : "المكتب"}`
+                        : `${arDate(String(e.edited_at).slice(0, 10))}: ${sar(Number(e.before?.amount))} ${methodLabel(e.before?.method)} ← ${sar(Number(e.after?.amount))} ${methodLabel(e.after?.method)}`).join("\n")}>
+                        معدّلة{edits[r.id][edits[r.id].length - 1].before?.amount !== undefined && Math.abs(Number(edits[r.id][edits[r.id].length - 1].before?.amount) - Number(r.amount)) >= 0.005 ? ` (كانت ${sar(Number(edits[r.id][edits[r.id].length - 1].before?.amount))})` : ""}
                       </div>
                     ) : null}
                   </td>
                   <td className="p-2">{editing === r.id
-                    ? <select className="fld !py-0.5 !text-xs !w-28" value={eMethod} onChange={(e) => setEMethod(e.target.value)} aria-label="الطريقة">
-                        {METHODS.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
-                      </select>
-                    : methodLabel(r.method)}</td>
+                    ? <span className="flex flex-col gap-1">
+                        <select className="fld !py-0.5 !text-xs !w-28" value={eMethod} onChange={(e) => setEMethod(e.target.value)} aria-label="الطريقة">
+                          {METHODS.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
+                        </select>
+                        <select className="fld !py-0.5 !text-xs !w-28" value={eRecv} onChange={(e) => setERecv(e.target.value as ReceivedBy)} aria-label="من استلم المبلغ">
+                          <option value="office">استلمها المكتب</option>
+                          <option value="owner">استلمها المالك</option>
+                        </select>
+                      </span>
+                    : <>{methodLabel(r.method)}{r.received_by === "owner" && Number(r.amount) > 0 && <div className="text-[10px] text-[#9A4B00]">استلمها المالك مباشرة</div>}</>}</td>
                   {/* المرجع ووقت التسجيل: مطابقة كشف البنك تحتاج الاثنين —
                       تاريخ وصول المال أعلاه، ولحظة إدخاله هنا للتدقيق. */}
                   <td className="p-2 tabular-nums text-xs" dir="ltr">
@@ -5468,6 +5511,7 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
     const payments: OwnerReportPayment[] = data.map((x: any) => ({
       id: x.id, paid_on: x.paid_on, amount: x.amount, method: x.method, reference: x.reference, created_at: x.created_at,
       periods_covered: x.periods_covered, note: x.note, tenant_id: x.tenant_id, past_tenancy_id: x.past_tenancy_id,
+      received_by: x.received_by || "office",   // (v107)
       tenant_name: (x.tenant_id && byId[x.tenant_id]?.name) || x.payer_name || null,
       unit: (x.tenant_id && byId[x.tenant_id]?.unit) || x.unit_label || null,
     }));
