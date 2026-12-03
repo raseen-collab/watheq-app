@@ -22,7 +22,7 @@ import { decryptBackup, encryptBackup } from "./backup-crypto";
  * الاسترجاع: scripts/restore-photos.mjs
  */
 
-export const PHOTO_BUCKETS = ["maintenance-photos", "listing-photos"] as const;
+export const PHOTO_BUCKETS = ["maintenance-photos", "listing-photos", "tenant-files"] as const;
 export const MIRROR_PREFIX = "photos";
 export const MANIFEST_PATH = "photos/manifest.wqph";
 export const MISSING_KEEP_DAYS = 30;

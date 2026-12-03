@@ -35,6 +35,7 @@ import PropertyStatementModal, { type StatementPeriod } from "@/components/Prope
 import DemoGuide from "@/components/DemoGuide";
 import DebtFollowUp from "@/components/DebtFollowUp";
 import UnitInvoicesModal from "@/components/UnitInvoicesModal";
+import TenantFilesModal from "@/components/TenantFilesModal";
 import CollectionStatementModal from "@/components/CollectionStatementModal";
 import DueListModal from "@/components/DueListModal";
 import ExpensesModal from "@/components/ExpensesModal";
@@ -1692,6 +1693,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /* سجلّ فواتير الوحدة: الجدول كان يُكتب فيه ولا يُقرأ — فالمكتب يُصدر
      ثلاث فواتير لوحدة ولا يستطيع رؤيتها ولا إعادة طباعة واحدة طلبها المستأجر. */
   const [invoicesFor, setInvoicesFor] = useState<Tenant | null>(null);
+  /* (v106) مستندات وصور ملف المستأجر */
+  const [filesFor, setFilesFor] = useState<Tenant | null>(null);
   const [collOpen, setCollOpen] = useState(false);
   const [dueOpen, setDueOpen] = useState(false);
   /* خطأ الحفظ يُعرض داخل النموذج لا إشعارًا عائمًا في أعلى الصفحة: على
@@ -2904,6 +2907,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                                   { label: "كشف حساب مختصر", run: () => openStatement(t, "brief") },
                                   ...(may("issue_invoices") && !t.covered_by ? [{ label: "فاتورة", run: () => openInvoice(t) }] : []),
                                   { label: "سجل الفواتير", run: () => setInvoicesFor(t) },
+                      { label: "📎 مستندات وصور المستأجر", run: () => setFilesFor(t) },
                                   { label: "جدول الدفعات", run: () => setSchedule(t) },
                                   ...(canTrust && !t.covered_by ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: t.id }) }] : []),
                                   ...(isVacant(t) ? [{ label: "مخالصة الإخلاء", run: () => openSettlement(t) }] : []),
@@ -3120,6 +3124,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                       { label: "كشف حساب مختصر", run: () => openStatement(t, "brief") },
                       ...(may("issue_invoices") && !t.covered_by ? [{ label: "فاتورة", run: () => openInvoice(t) }] : []),
                       { label: "سجل الفواتير", run: () => setInvoicesFor(t) },
+                      { label: "📎 مستندات وصور المستأجر", run: () => setFilesFor(t) },
                       { label: "جدول الدفعات", run: () => setSchedule(t) },
                       ...(canTrust && !t.covered_by ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: t.id }) }] : []),
                       ...(isVacant(t) ? [{ label: "مخالصة الإخلاء", run: () => openSettlement(t) }] : []),
@@ -3264,6 +3269,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} onClose={() => setDebtOpen(false)} />}
       {invoicesFor && active && <UnitInvoicesModal tenant={invoicesFor} property={active} issuer={issuer} db={db}
         canIssue={may("issue_invoices")} onClose={() => setInvoicesFor(null)} />}
+      {filesFor && <TenantFilesModal tenant={filesFor} propertyName={active?.name} canEdit={may("edit_tenants")} demo={demo || !!(active as any)?.is_demo} onClose={() => setFilesFor(null)} />}
       {hasDemo && !demo && <DemoGuide onEvent={onGuideEvent} />}
       {stmtOpen && active && <PropertyStatementModal propertyName={active.name} onClose={() => setStmtOpen(false)} onIssue={openPropertyStatement} />}
 
