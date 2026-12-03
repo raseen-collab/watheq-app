@@ -40,7 +40,7 @@ const key = crypto.randomBytes(32);
 
 /* ٣) runPhotoMirror بدلو وهمي + الاسترجاع بالسكربت */
 async function main() {
-  const store = { "maintenance-photos": {}, "listing-photos": null, backups: {} }; // listing-photos غير موجود
+  const store = { "maintenance-photos": {}, "listing-photos": null, "tenant-files": {}, backups: {} }; // listing-photos غير موجود
   const img = (s) => crypto.createHash("sha256").update(s).digest().subarray(0, 20 + s.length);
   store["maintenance-photos"]["u1/r1/before/1.jpg"] = { data: img("a"), updated: "2026-11-05T10:00:00Z" };
   store["maintenance-photos"]["u1/r1/after/2.jpg"] = { data: img("bb"), updated: "2026-11-05T11:00:00Z" };
