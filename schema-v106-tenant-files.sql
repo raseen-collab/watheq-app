@@ -49,6 +49,8 @@ alter table public.tenant_files enable row level security;
 
 revoke all on public.tenant_files from public, anon;
 grant select, insert, delete on public.tenant_files to authenticated;
+-- الصلاحيات الافتراضية في Supabase تعطي authenticated كل شيء — نسحب ما لا نحتاجه
+revoke update, truncate, references, trigger on public.tenant_files from authenticated;
 
 drop policy if exists tenant_files_read on public.tenant_files;
 create policy tenant_files_read on public.tenant_files
