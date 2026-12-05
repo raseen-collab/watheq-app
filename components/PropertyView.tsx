@@ -515,6 +515,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const pay = (data || [])[0];
     if (!pay) return notify("err", `لا دفعة مسجّلة لـ${t.name} بعد.`);
     /* دفعة سُجّلت قبل ترقيم السندات (v80) لا رقم لها — نقول ذلك بلغة المكتب لا بلغة القاعدة */
+    /* (5 ديسمبر) العقار التجريبي لا يأخذ أرقام سندات (حتى لا يبدأ ترقيم المكتب الحقيقي من رقم مستهلَك) —
+       كانت الرسالة تقول «دفعة قديمة» فيحتار من يجرّب */
+    if (!pay.receipt_no && (active as any).is_demo) return notify("err", "في المكتب التجريبي لا تصدر سندات قبض مرقّمة، حتى لا تُستهلك أرقام سنداتك الحقيقية. سجّل دفعة في عقارك ويصدر سندها برقمه.");
     if (!pay.receipt_no) return notify("err", "هذه دفعة قديمة سُجّلت قبل ترقيم السندات، فلا يصدر لها سند قبض. الدفعات الجديدة كلها لها سند.");
     const { data: rv } = await supabase.from("payments").select("created_at").eq("reverses", pay.id).limit(1);
     const rh = receiptHTML({ ...pay, reversed_on: rv && rv[0] ? rv[0].created_at : null }, t as any, active as any, issuer || {});
