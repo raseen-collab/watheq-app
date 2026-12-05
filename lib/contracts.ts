@@ -746,6 +746,8 @@ export function renewContract(t: {
   partial_amount?: number | null;
   first_due?: string | null;
   calendar?: string | null;
+  /** (v101) القسط الأخير المختلف */
+  last_installment?: number | null;
 }, opts: { periods?: number | null; newAmount?: number | null; newFrequency?: Frequency | null;
            /** ما يُفعل بمتأخرات العقد المنتهي: ترحيلها دينًا (الافتراضي) أو اعتبارها مسدَّدة */
            arrears?: "carry" | "settled";
@@ -773,7 +775,10 @@ export function renewContract(t: {
   const oldTotal = t.contract_periods && t.contract_periods > 0 ? t.contract_periods : defaultTermPeriods(oldFreq);
   const oldPaid = Math.max(0, Number(t.paid_periods) || 0);
   const oldPartial = Math.max(0, Number(t.partial_amount) || 0);
-  const termBalance = r2(oldTotal * oldRent - (oldPaid * oldRent + oldPartial));
+  /* (5 ديسمبر 2026 — محاكاة ٥٠ مكتبًا) القسط الأخير المختلف داخل في قيمة المدة والمسدَّد:
+     كان «الفترات × الإيجار» فيُرحَّل على عقد 1,667 × 11 + 1,663 لم يُسدَّد أخيره 1,667 بدل 1,663. */
+  const oldT = { ...t, contract_periods: oldTotal };
+  const termBalance = r2(installmentsSum(oldT, oldTotal) - (installmentsSum(oldT, oldPaid) + oldPartial));
   /* (30 سبتمبر 2026) في «مضافة فوق الإيجار» الأقساط بلا ضريبة، والدين المرحَّل
      يُعرض ويُحصَّل كما هو (arrearsOf لا يضيف عليه ضريبة) — فكان ترحيل 10,000
      متأخرة يُسقط 1,500 ضريبة من المطالبة إلى الأبد. نرحّله شاملًا. */
@@ -831,6 +836,10 @@ export function renewContract(t: {
     payment_frequency: freq,
     contract_periods: periods,
     rent_amount: amount,
+    /* (5 ديسمبر 2026) القسط الأخير المختلف يبقى فقط إن تكرّر العقد بالبنية نفسها
+       (القيمة والعدد والدورة). كان يبقى دائمًا: تجديد 1,667 × 11 + 1,663 بقيمة 1,750
+       جعل أخير المدة الجديدة 1,663 — المدة 20,913 بدل 21,000. */
+    last_installment: amount === oldRent && periods === oldTotal && freq === oldFreq ? (t.last_installment ?? null) : null,
     /* المدة الجديدة تبدأ بما دفعه المستأجر مقدّمًا — لا بالصفر دائمًا */
     paid_periods: creditPeriods,
     partial_amount: creditPartial,
