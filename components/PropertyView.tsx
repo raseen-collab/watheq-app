@@ -240,6 +240,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       const pid = sp.get("p"); const qq = sp.get("q");
       if (pid && initial.some((x) => x.id === pid)) setActiveId(pid);
       if (qq) setQ(qq);
+      /* (5 ديسمبر 2026 — شكوى مكتب: «مستأجرون لا يظهرون») كان ?q=103 يبقى في العنوان، فكل تحديث
+         للصفحة (أو سحب للأسفل على الجوال) يعيد رقم الوحدة إلى خانة البحث بعد مسحها ويُخفي البقية. */
+      if (pid || qq) { sp.delete("p"); sp.delete("q"); const rest = sp.toString();
+        window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash); }
     } catch { /* */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2376,12 +2380,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
             عجلة طويلة. فوق 12 عقارًا نعرض حقل بحث يصفّي القائمة. */}
         {items.length > 12 && (
           /* (30 سبتمبر 2026) نص قصير ووسم للقارئ الآلي — «ابحث في 14 عقارًا…» كان يُقصّ على 390px */
-          <input className="fld flex-1 min-w-[120px] max-w-full sm:max-w-[170px] text-xs" value={propQ} onChange={(e) => setPropQ(e.target.value)}
+          <input className="fld flex-1 min-w-[120px] max-w-full sm:max-w-[170px] text-xs" value={propQ} onChange={(e) => setPropQ(e.target.value)} autoComplete="off" type="search" name="prop-search-nofill"
             aria-label={`بحث في ${items.length} عقارًا`} title={`ابحث في ${items.length} عقارًا بالاسم أو المدينة أو المالك`}
             placeholder="بحث عقار…" />
         )}
         {/* كان max-w-[220px] يقصّ عدد الوحدات من آخر الخيار على 390px — يأخذ الآن ما بقي من السطر (30 سبتمبر 2026) */}
-        <select value={p.id} onChange={(e) => { if (e.target.value === "__new") { openNewProperty(); return; } setActiveId(e.target.value); }} aria-label="اختيار العقار"
+        <select value={p.id} onChange={(e) => { if (e.target.value === "__new") { openNewProperty(); return; } setActiveId(e.target.value); setQ(""); }} aria-label="اختيار العقار"
           className="fld flex-1 min-w-[170px] max-sm:min-w-0 max-w-full sm:flex-none sm:max-w-[300px] font-semibold text-deep">
           {(() => {
             const q = normalizeSearch(propQ);
@@ -2710,10 +2714,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           {tenants.length > 0 && (
             <div className="border-b border-line px-4 py-3 max-sm:px-3 flex flex-wrap gap-2 items-center bg-paper">
               {/* النص الطويل كان يُقصّ على الجوال فلا يُعرف ما يُبحث به — قصير هنا، والكامل في title (30 سبتمبر 2026) */}
-              <input id="units-q" className="fld flex-1 min-w-[150px] max-sm:min-w-0 sm:basis-0 sm:w-auto" value={q} onChange={(e) => setQ(e.target.value)} type="search"
+              {/* (5 ديسمبر 2026) autoComplete=off: «جوال، هوية» في النص يغري المتصفح بتعبئة رقم الجوال تلقائيًّا */}
+              <div className="relative flex-1 min-w-[150px] max-sm:min-w-0 sm:basis-0 flex">
+              <input id="units-q" className={`fld flex-1 w-full ${q ? "!border-gold !bg-[#FDF6E3] pe-11" : ""}`} value={q} onChange={(e) => setQ(e.target.value)} type="search"
+                autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} name="units-search-nofill"
                 aria-label={`بحث في الوحدات: الاسم أو رقم ${ul} أو الجوال أو الهوية أو رقم العقد أو حساب الكهرباء`}
                 title={`ابحث بالاسم أو رقم ${ul} أو الجوال أو الهوية أو رقم العقد أو حساب الكهرباء`}
                 placeholder={`ابحث: اسم، ${ul}، جوال، هوية…`} aria-keyshortcuts="/" />
+              {q && <button type="button" onClick={() => setQ("")} aria-label="مسح البحث" title="مسح البحث"
+                className="absolute inset-y-0 end-0 w-11 grid place-items-center text-muted hover:text-deep text-lg">✕</button>}
+              </div>
               <select className="fld max-sm:w-[128px] max-sm:text-xs sm:w-[170px]" aria-label="ترتيب الوحدات" value={sort} onChange={(e) => setSort(e.target.value as any)}>
                 <option value="urgent">الأهم أولًا</option>
                 <option value="due">الأقرب استحقاقًا</option>
@@ -2755,6 +2765,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               أسطرها، والعين تقفز يمينًا ويسارًا بين صفَّين بدل مسح عمود
               واحد. الفراغ الأفقي عُولج داخل البطاقة نفسها بدل تقسيم الصف. */}
           <div className="p-4 flex flex-col gap-2">
+            {/* (5 ديسمبر 2026 — شكوى مكتب مرتين: «عندي مستأجرون لا يظهرون» والسبب رقم في خانة البحث)
+                البحث النشط يُقال صراحةً فوق القائمة، بعدد ما أخفاه وزرّ لعرض الكل */}
+            {tenants.length > 0 && normalizeSearch(q) && rows.length > 0 && rows.length < allRows.length && (
+              <div role="status" className="flex items-center justify-between gap-2 rounded-xl border border-[#F5CFA0] bg-[#FDECD2] px-3 py-2 text-sm text-[#7A4800]">
+                <span>🔎 يُعرض <b>{rows.length}</b> من {allRows.length} {ul} — البحث «<b dir="auto">{q}</b>» يُخفي {allRows.length - rows.length}{filter !== "all" ? " (مع التصفية)" : ""}</span>
+                <button type="button" className="btn btn-ghost text-xs shrink-0 min-h-[40px]" onClick={() => { setQ(""); setFilter("all"); }}>عرض الكل</button>
+              </div>
+            )}
             {!tenants.length ? (
               /* (29 أكتوبر 2026) حالة فارغة تدلّ على الطريق — ثلاث حسابات جديدة وقفت
                  عند «عقار · 0 وحدة» بعد إغلاق نافذة ما بعد العقار. «لا توجد وحدات بعد»
@@ -2781,7 +2799,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               </div>
             ) : !rows.length ? (
               <div className="text-center text-muted py-8 text-sm">
-                لا نتائج مطابقة.
+                لا نتائج مطابقة{normalizeSearch(q) ? <> لـ«<b dir="auto">{q}</b>»</> : ""}.
                 <button className="btn btn-ghost text-xs mt-3 mx-auto" onClick={() => { setQ(""); setFilter("all"); }}>مسح البحث والتصفية</button>
               </div>
             ) : view === "table" ? (() => {

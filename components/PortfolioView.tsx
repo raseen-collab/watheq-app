@@ -287,7 +287,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     <div>
       {/* ═══ البحث الشامل ═══ */}
       <div className="bg-white border border-line rounded-2xl p-4 mb-4">
-        <input className="fld text-base" value={q} onChange={(e) => setQ(e.target.value)} autoFocus
+        <input className="fld text-base" value={q} onChange={(e) => setQ(e.target.value)} autoFocus autoComplete="off" type="search" name="portfolio-search-nofill"
           placeholder="ابحث في كل العقارات: اسم المستأجر · الجوال · رقم الهوية · رقم العقد · رقم الوحدة · رقم السند · مرجع الحوالة" />
         {needle.length >= 2 && (
           <div className="mt-3">
