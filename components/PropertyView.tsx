@@ -3508,8 +3508,16 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
   const lateN = Math.max(0, Number(st?.unpaid) || 0);
   const lateDue = Math.max(0, Number(st?.amountDue) || 0);
   /** الحارسان بالترتيب: يزيد على المتبقي ← يشبه دفعة قريبة؛ كل تأكيد مرتبط بالمبلغ والتاريخ نفسيهما */
+  /* (5 ديسمبر 2026 — التقييم التاسع) ما ترفضه القاعدة يُقال هنا قبل التسجيل — كان «سجّلها على أي حال»
+     لتاريخ بعد شهرين، أو مبلغ 999,999,999، ينتهي برسالة خطأ بعد التأكيد. والصفر والسالب كانا بلا تفسير. */
+  const tomorrowIso = (() => { const d = new Date(today() + "T12:00:00"); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); })();
+  const hardErr = String(amount).trim() !== "" && entered === 0 ? "اكتب مبلغًا أكبر من صفر."
+    : entered < 0 ? "المبلغ لا يكون سالبًا — لتصحيح دفعة مسجّلة استعمل «سجل المدفوعات وتصحيحها» من ⋯."
+    : entered > 10_000_000 ? "المبلغ أكبر من المعقول (الحد 10,000,000 ريال) — راجع الرقم."
+    : /^\d{4}-\d{2}-\d{2}$/.test(String(paidOn)) && String(paidOn) > tomorrowIso ? `تاريخ السداد (${arDate(String(paidOn))}) بعد الغد — اكتب يوم وصول المال فعلًا؛ لا تُسجَّل دفعة بتاريخ لم يأتِ.`
+    : "";
   function submit(ok: { excess?: string; dup?: string; early?: string; future?: string }) {
-    if (!entered || !tgt || carriedOver) return;
+    if (!entered || !tgt || carriedOver || hardErr) return;
     const key = `${amt}|${paidOn}`;
     /* (20 أكتوبر 2026) تاريخ بعد اليوم: غالبًا خطأ إدخال (سنة أو شهر) — الدفعة تدخل محصَّل
        شهر لم يأتِ وتغيب عن تقرير هذا الشهر وكشف البنك. */
@@ -3688,11 +3696,14 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
           </div>
         </div>
       ) : (
+      <>
+      {hardErr && <div role="alert" className="mt-4 rounded-xl border border-[#F5C6C2] bg-[#FBE9E7] p-3 text-sm text-[#8f2b26]">⚠️ {hardErr}</div>}
       <div className="flex gap-2 mt-5">
         <button type="button" className="btn btn-ghost flex-1 justify-center" onClick={onClose}>إلغاء</button>
-        <button type="button" className="btn btn-gold flex-1 justify-center" disabled={!entered || !tgt || carriedOver}
+        <button type="button" className="btn btn-gold flex-1 justify-center" disabled={!entered || !tgt || carriedOver || !!hardErr}
           title={!tgt ? "اختر على ماذا يُحسب المبلغ" : undefined} onClick={() => submit(acked)}>تسجيل</button>
       </div>
+      </>
       )}
     </Shell>
   );
