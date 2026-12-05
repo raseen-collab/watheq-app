@@ -357,7 +357,7 @@ export async function statusReport(db: DB, profile: any): Promise<string> {
       .sort((a, b) => STATE_ORDER.indexOf(a.key) - STATE_ORDER.indexOf(b.key)).slice(0, 8);
     const lines = flagged.map((r) => {
       const extra = r.key === "arrears" ? ` — ${sar(dueOf(r))} ريال`
-        : r.key === "expiring" && r.st.daysToEnd != null ? ` — ينتهي خلال ${r.st.daysToEnd} يوم`
+        : r.key === "expiring" && r.st.daysToEnd != null ? ` — ينتهي خلال ${daysAr(r.st.daysToEnd)}`
         : (r.key === "due_soon" && r.st.nextDueDate) ? ` — ${arDate(r.st.nextDueDate)}` : "";
       return `${stateMeta(r.key).dot} <b>${esc(rowLabel(r))}</b> — ${esc(r.t.name)}${extra}`;
     }).join("\n");

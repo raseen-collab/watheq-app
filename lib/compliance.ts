@@ -17,7 +17,7 @@
 // ============================================================
 
 import { parseDate, isoDate } from "./contracts";
-import { riyadhToday } from "./utils";
+import { riyadhToday, daysAr } from "./utils";
 
 export type ComplianceKind = "brokerage" | "ad_license" | "fal_license";
 
@@ -158,13 +158,13 @@ export function complianceState(it: ComplianceItem, asOf?: Date): ComplianceStat
     if (daysToEnd <= before) {
       return {
         phase: "ending",
-        label: `ينتهي خلال ${daysToEnd} يوم`,
+        label: `ينتهي خلال ${daysAr(daysToEnd)}`,
         tone: "warn", endDate, endDerived: be.derived, daysToEnd, windowEnd, daysToWindowEnd, alert: true,
       };
     }
     return {
       phase: "active",
-      label: `ساري — يتبقّى ${daysToEnd} يوم`,
+      label: `ساري — يتبقّى ${daysAr(daysToEnd)}`,
       tone: "ok", endDate, endDerived: be.derived, daysToEnd, windowEnd, daysToWindowEnd, alert: false,
     };
   }
@@ -173,7 +173,7 @@ export function complianceState(it: ComplianceItem, asOf?: Date): ComplianceStat
   if (isBrokerage && daysToWindowEnd !== null && daysToWindowEnd >= 0) {
     return {
       phase: "window",
-      label: `انتهى العقد — نافذة إثبات الوساطة ${daysToWindowEnd} يوم`,
+      label: `انتهى العقد — نافذة إثبات الوساطة ${daysAr(daysToWindowEnd)}`,
       tone: "warn", endDate, endDerived: be.derived, daysToEnd, windowEnd, daysToWindowEnd, alert: true,
     };
   }

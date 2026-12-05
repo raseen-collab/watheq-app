@@ -11,6 +11,9 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * بدونه تختلف حالة الوحدة بين منتصف الليل والثالثة فجرًا، وبين موظف في
  * المكتب وآخر مسافر. اليوم التجاري واحد للجميع.
  */
+/* (5 ديسمبر 2026) «خلال 4 أيام» لا «خلال 4 يوم» */
+import { daysAr } from "./utils";
+
 const RIYADH_DAY = typeof Intl !== "undefined"
   ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year: "numeric", month: "2-digit", day: "2-digit" })
   : null;
@@ -580,7 +583,7 @@ export function contractState(t: {
       : unpaid === 1 ? "متأخر دفعة واحدة" : `متأخر ${n}`;
   } else if (inGrace) {
     status = "soon";
-    statusLabel = graceDaysLeft > 0 ? `فترة سماح — ${graceDaysLeft} يوم` : "فترة سماح";
+    statusLabel = graceDaysLeft > 0 ? `فترة سماح — ${daysAr(graceDaysLeft)}` : "فترة سماح";
   }
   /**
    * العقد المنتهي لا يُعدّ «مستحقًّا».
@@ -610,8 +613,8 @@ export function contractState(t: {
     status = "soon";
     soonTier = daysToNextDue <= 0 ? "today" : daysToNextDue <= imminent ? "due" : "near";
     statusLabel = soonTier === "today" ? "يستحق اليوم"
-      : soonTier === "due" ? `مستحق — خلال ${daysToNextDue} يوم`
-      : `قريب — خلال ${daysToNextDue} يوم`;
+      : soonTier === "due" ? `مستحق — خلال ${daysAr(daysToNextDue)}`
+      : `قريب — خلال ${daysAr(daysToNextDue)}`;
   }
   /* سدّد العقد كله مقدّمًا (سنة كاملة مثلًا): لا «القادمة» بعد اليوم — ما يهم
      المكتب أن يرى «مسدَّد كامل العقد» ومتى ينتهي ليجدّده، لا صفًا صامتًا */

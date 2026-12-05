@@ -6166,6 +6166,12 @@ function RemindAllModal({ rows, unitWord, linkOf, onClose, demo = false, dueOf =
 }) {
   const [sent, setSent] = useState<Record<string, boolean>>({});
   const [shown, setShown] = useState<string | null>(null);
+  /* (5 ديسمبر 2026 — جولة الدورين) Escape يُغلق كبقية النوافذ — كانت هذه وحدها تبقى مفتوحة */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); if (shown) setShown(null); else onClose(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shown, onClose]);
   const textOf = (t: Tenant) => { try { return new URL(linkOf(t)).searchParams.get("text") || ""; } catch { return ""; } };
   if (demo) return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
