@@ -1008,6 +1008,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       if (!pick) return;
       if (pick === "clear") await clearDemo(true);
     }
+    /* (5 ديسمبر 2026 — اختبار المدخلات) نسبة 150 أو «15%» كانت تُحفظ «لا أتعاب» بصمت فيخرج تقرير المالك بلا خصم */
+    if (d.mgmt_fee_mode !== "fixed" && String(d.mgmt_fee_pct ?? "").trim() !== "" && !(Number(d.mgmt_fee_pct) >= 0 && Number(d.mgmt_fee_pct) <= 100)) {
+      return notify("err", `نسبة الأتعاب «${d.mgmt_fee_pct}» غير صالحة — اكتب رقمًا من 0 إلى 100 (مثال: 5).`);
+    }
     const payload = {
       name: d.name, address: d.address || null, city: d.city || null,
       manager: d.manager || orgName || null, property_type: d.property_type || "residential",
