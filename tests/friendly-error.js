@@ -9,6 +9,9 @@ let ok = 0, bad = 0;
 const t = (n, c) => { if (c) ok++; else { bad++; console.log("✗", n); } };
 const latin = (s) => /[A-Za-z]{4,}/.test(s.replace(/0550165210/g, ""));
 
+t("arabic: internal code + raw numbers tidied", friendlyError("v58: تغيّر الإيجار بعد هذه الدفعة (من 9335.00 إلى 9802.00) وسُجّلت بعدها دفعات") === "تغيّر الإيجار بعد هذه الدفعة (من 9,335 إلى 9,802) وسُجّلت بعدها دفعات");
+t("arabic: small .00 and real decimals kept", friendlyError("قيمة الإيجار (1.00) والجزئي 333.33") === "قيمة الإيجار (1) والجزئي 333.33");
+t("arabic: dates and receipt numbers untouched", friendlyError("سند RC-00050 بتاريخ 2026-11-30") === "سند RC-00050 بتاريخ 2026-11-30");
 t("arabic passes through", friendlyError("هذا الإجراء يحتاج صلاحية") === "هذا الإجراء يحتاج صلاحية");
 t("rls → permission", /صلاحية/.test(friendlyError("new row violates row-level security policy for table payments")));
 t("network → connection", /الاتصال/.test(friendlyError({ message: "Failed to fetch" })));
