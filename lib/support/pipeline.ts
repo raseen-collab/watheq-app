@@ -232,7 +232,15 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
     Sentry.captureException(e, { tags: { job: "support-pipeline" } });
     await logEvent(db, threadId, "system", "error", { where: "pipeline", error: String(e?.message || e).slice(0, 500) });
     if (sim) sim.out.push({ type: "error", error: String(e?.message || e) });
-    else if (adminChat()) await tgSend(adminChat(), `⚠️ <b>دعم وثيق:</b> خطأ أثناء معالجة محادثة — ${esc(String(e?.message || e).slice(0, 300))}`);
+    else {
+      if (adminChat()) await tgSend(adminChat(), `⚠️ <b>دعم وثيق:</b> خطأ أثناء معالجة محادثة — ${esc(String(e?.message || e).slice(0, 300))}`);
+      /* العميل لا يبقى بلا رد إن تعطّل النموذج: رد انتظار ثابت مرة واحدة، وعبيد عنده التنبيه */
+      try {
+        const { data: th } = await db.from("support_threads").select("*").eq("id", threadId).maybeSingle();
+        const { data: last } = await db.from("support_messages").select("body, direction").eq("thread_id", threadId).order("created_at", { ascending: false }).limit(3);
+        if (th && !(last || []).some((m: any) => m.direction === "out" && m.body === HOLDING_REPLY)) await deliver(db, th, HOLDING_REPLY, "system");
+      } catch { /* لا شيء */ }
+    }
   } finally {
     await release(db, threadId);
   }
