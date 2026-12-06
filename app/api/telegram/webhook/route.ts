@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { waitUntil } from "@vercel/functions";
+import { handleOwnerReply, handleOwnerCallback } from "@/lib/support/owner";
 import * as Sentry from "@sentry/nextjs";
 import { allExpired } from "@/lib/entitlements";
 import { createClient } from "@supabase/supabase-js";
@@ -14,7 +16,7 @@ export const fetchCache = "force-no-store";
 
 /** تهريب HTML — اسم مستأجر فيه < أو & كان يُسقط رسالة تليجرام كاملة */
 const esc = (v: any) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-export const maxDuration = 30;
+export const maxDuration = 300;   // (v109) قرار عبيد على تصعيد دعم يُصاغ ويُراجع في الخلفية (waitUntil)
 
 /** عميل Supabase بصلاحية الخدمة — لأن المُنادي هنا تليجرام وليس مستخدمًا مسجّلًا */
 function admin() {
@@ -353,6 +355,15 @@ export async function POST(req: Request) {
 
   const db = admin();
   try {
+    /* (v109) ردود عبيد على تصعيدات مكتب الدعم وزر «أرسل» — في الخلفية حتى لا ينتظر تليجرام صياغة الرد */
+    if (update.message?.reply_to_message && String(update.message.chat?.id) === String(process.env.ADMIN_TELEGRAM_CHAT_ID || "")) {
+      waitUntil(handleOwnerReply(db, update.message).then((used) => { if (!used) return handleMessage(db, update.message); }).catch((e) => Sentry.captureException(e, { tags: { job: "support-owner" } })));
+      return NextResponse.json({ ok: true });
+    }
+    if (String(update.callback_query?.data || "").startsWith("sup:")) {
+      waitUntil(handleOwnerCallback(db, update.callback_query).then(() => undefined).catch((e) => Sentry.captureException(e, { tags: { job: "support-owner" } })));
+      return NextResponse.json({ ok: true });
+    }
     if (update.message) await handleMessage(db, update.message);
     else if (update.callback_query) await handleCallback(db, update.callback_query);
   } catch (e) {

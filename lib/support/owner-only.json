@@ -1,0 +1,24 @@
+{
+  "_doc": "ملفات لا يُدمج تعديلها تلقائيًّا أبدًا — قرار عبيد 6 ديسمبر 2026: إضافة ميزة أو أي تعديل يمس المال أو الحسابات أو الصلاحيات أو الاشتراكات أو قاعدة البيانات = إذن منه. تقرؤه lib/support/core.ts و scripts/support-risk.mjs.",
+  "patterns": [
+    "^schema-.*\\.sql$",
+    "^supabase/",
+    "\\.sql$",
+    "^lib/(contracts|contract-state|collection|trust|income|expenses|office-ledger|hoaMoney|einvoice|fee-invoice|pricing|subscription|subs-ops|entitlements|roles|accounting-export|reports|due-list|tafqit|integrity|importPayload|importParse|backup|backup-crypto|backup-photos|office-copy|meters|documents|docEn)\\.ts$",
+    "^lib/support/",
+    "^app/api/support/",
+    "^app/api/(admin|subscribe|account|cron|demo|hoa|auth|telegram)/",
+    "^app/admin/",
+    "^app/subscribe/",
+    "^middleware\\.ts$",
+    "^\\.github/",
+    "^scripts/(?!test-all\\.sh$)",
+    "^package(-lock)?\\.json$",
+    "^vercel\\.json$",
+    "^next\\.config\\.",
+    "^instrumentation\\.ts$",
+    "^sentry\\."
+  ],
+  "max_changed_lines": 250,
+  "max_files": 8
+}

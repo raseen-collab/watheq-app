@@ -1,0 +1,66 @@
+# وثيق — الدمج التلقائي لإصلاحات الدعم منخفضة الخطورة (قرار عبيد 6 ديسمبر 2026)
+# يُدمج فقط إذا: فرع support/* · وسم review-approved من المراجع (Opus) لآخر commit · بلا needs-owner ·
+# CI ناجح لآخر commit · وبوابة الخطورة تسمح. بعد الدمج (تلقائيًّا أو من عبيد) يُبلَّغ العميل.
+name: Support merge
+on:
+  workflow_run:
+    workflows: [CI, "Support review"]
+    types: [completed]
+  pull_request:
+    types: [labeled, closed]
+concurrency:
+  group: support-merge-${{ github.event.pull_request.number || github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+jobs:
+  merge:
+    if: >-
+      (github.event_name == 'workflow_run' && startsWith(github.event.workflow_run.head_branch, 'support/')) ||
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'review-approved' && startsWith(github.event.pull_request.head.ref, 'support/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write, pull-requests: write }
+    env:
+      GH_TOKEN: ${{ secrets.SUPPORT_GH_PAT }}
+      R: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, ref: main }   # سكربت البوابة وقائمة الملفات المحمية من main دائمًا — لا من فرع الإصلاح
+      - name: الشروط ثم الدمج
+        run: |
+          BR="${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref }}"
+          PR=$(gh pr list -R $R --head "$BR" --state open --json number --jq '.[0].number')
+          [ -z "$PR" ] && { echo "لا PR مفتوح"; exit 0; }
+          SHA=$(gh pr view $PR -R $R --json headRefOid --jq .headRefOid)
+          LABELS=$(gh pr view $PR -R $R --json labels --jq '[.labels[].name]|join(",")')
+          CI=$(gh api repos/$R/commits/$SHA/check-runs --jq '[.check_runs[]|select(.name=="check")]|.[0].conclusion // "pending"')
+          echo "PR=$PR SHA=$SHA CI=$CI LABELS=$LABELS"
+          if [ "$CI" = "failure" ]; then
+            gh pr comment $PR -R $R --body "🔁 فحص CI فشل على آخر commit — يحتاج تعديل." || true
+            gh pr edit $PR -R $R --add-label review-changes || true
+            exit 0
+          fi
+          [ "$CI" = "success" ] || { echo "CI لم ينته"; exit 0; }
+          echo "$LABELS" | grep -q review-approved || { echo "لا موافقة مراجع بعد"; exit 0; }
+          REV=$(gh api "repos/$R/actions/runs?head_sha=$SHA&event=pull_request" --jq '[.workflow_runs[]|select(.name=="Support review")]|.[0].conclusion // "none"')
+          [ "$REV" = "success" ] || { echo "مراجعة Opus لآخر commit لم تكتمل ($REV)"; exit 0; }
+          if echo "$LABELS" | grep -qE 'needs-owner|review-changes'; then echo "ينتظر عبيد/تعديلات"; exit 0; fi
+          git fetch origin "$BR"
+          node scripts/support-risk.mjs "$(git merge-base origin/main $SHA)" $SHA > /tmp/risk.json || exit 1
+          [ "$(jq -r .auto_ok /tmp/risk.json)" = "true" ] || { gh pr edit $PR -R $R --add-label needs-owner; exit 0; }
+          gh pr merge $PR -R $R --squash --delete-branch --match-head-commit $SHA
+
+  notify:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged && startsWith(github.event.pull_request.head.ref, 'support/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: إبلاغ العميل أن مشكلته حُلّت
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          THREAD=$(printf '%s' "$BODY" | grep -oE 'support-thread:[0-9a-f-]{36}' | head -1 | cut -d: -f2)
+          [ -z "$THREAD" ] && exit 0
+          sleep 120   # مهلة نشر Vercel قبل إبلاغ العميل
+          jq -n --arg t "$THREAD" --arg ti "${{ github.event.pull_request.title }}" --arg u "${{ github.event.pull_request.html_url }}" \
+            '{type:"merged",thread:$t,title:$ti,url:$u}' | \
+            curl -sS -X POST "${{ vars.SUPPORT_HOOK_URL || 'https://app.watheqapp.com/api/support/gh-event' }}" -H "content-type: application/json" -H "x-support-secret: ${{ secrets.SUPPORT_HOOK_SECRET }}" --data @-

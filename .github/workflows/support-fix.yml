@@ -1,0 +1,111 @@
+# وثيق — وكيل الإصلاح (6 ديسمبر 2026)
+# بلاغ دعم بوسم support-fix ← Claude (Sonnet) يصلحه ويفتح PR من فرع support/issue-N.
+# وإن طلب المراجع تعديلات (وسم review-changes) يعدّل مرتين كحد أقصى، ثم يُحوَّل لعبيد.
+# الأسرار: ANTHROPIC_API_KEY · SUPPORT_GH_PAT (يجعل الـPR يشغّل CI) · SUPPORT_HOOK_SECRET
+name: Support fix
+on:
+  issues:
+    types: [labeled]
+  pull_request:
+    types: [labeled]
+concurrency:
+  group: support-fix-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+env:
+  HOOK_URL: ${{ vars.SUPPORT_HOOK_URL || 'https://app.watheqapp.com/api/support/gh-event' }}
+jobs:
+  fix-issue:
+    if: github.event_name == 'issues' && github.event.label.name == 'support-fix' && contains(github.event.issue.body, 'support-thread:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: { contents: write, pull-requests: write, issues: write, id-token: write, actions: read }
+    env:
+      GH_TOKEN: ${{ secrets.SUPPORT_GH_PAT }}
+      NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, token: "${{ secrets.SUPPORT_GH_PAT }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.SUPPORT_GH_PAT }}
+          prompt: |
+            أنت وكيل الإصلاح في مستودع وثيق ${{ github.repository }}.
+            1) اقرأ .github/support/FIX_RULES.md والتزم به حرفيًّا.
+            2) اقرأ البلاغ: gh issue view ${{ github.event.issue.number }}
+            3) أعد إنتاج الخلل من الكود، وأصلحه بأصغر تعديل، وأضف اختبارًا متى أمكن.
+            4) شغّل: npx tsc --noEmit && bash scripts/test-all.sh — ولا تكمل إن فشل.
+            5) git checkout -b support/issue-${{ github.event.issue.number }} ثم commit ثم git push -u origin HEAD
+            6) gh pr create --base main --label support-fix --title "إصلاح: <عنوان مختصر>" --body "<الوصف حسب FIX_RULES، ومعه Closes #${{ github.event.issue.number }} وسطر support-thread منسوخًا من البلاغ>"
+               وإن مسّ الإصلاح المال أو الحسابات أو الصلاحيات أو القاعدة أضف --label needs-owner.
+            إن لم يكن خللًا برمجيًّا: gh issue comment ${{ github.event.issue.number }} بالسبب، و gh issue edit ${{ github.event.issue.number }} --add-label needs-owner، ولا تعدّل شيئًا.
+          claude_args: |
+            --model claude-sonnet-5-5
+            --max-turns 80
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh pr create:*),Bash(npx tsc:*),Bash(npx esbuild:*),Bash(npx --yes esbuild:*),Bash(bash scripts/test-all.sh),Bash(node tests/:*),Bash(ls:*),Bash(cat:*)"
+      - name: تنبيه عبيد إن لم يُفتح PR
+        if: always()
+        run: |
+          N=${{ github.event.issue.number }}
+          if ! gh pr list --head "support/issue-$N" --state all --json number --jq '.[0].number' | grep -q .; then
+            THREAD=$(gh issue view $N --json body --jq .body | grep -oE 'support-thread:[0-9a-f-]{36}' | head -1 | cut -d: -f2)
+            TITLE=$(gh issue view $N --json title --jq .title)
+            jq -n --arg t "$THREAD" --arg ti "$TITLE" --arg u "${{ github.event.issue.html_url }}" --arg r "وكيل الإصلاح لم يفتح PR (ليس خللًا أو تعذّر الإصلاح)" \
+              '{type:"needs_owner",thread:$t,title:$ti,url:$u,reason:$r}' | \
+              curl -sS -X POST "$HOOK_URL" -H "content-type: application/json" -H "x-support-secret: ${{ secrets.SUPPORT_HOOK_SECRET }}" --data @- || true
+          fi
+
+  iterate:
+    if: github.event_name == 'pull_request' && github.event.label.name == 'review-changes' && startsWith(github.event.pull_request.head.ref, 'support/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: { contents: write, pull-requests: write, issues: write, id-token: write, actions: read }
+    env:
+      GH_TOKEN: ${{ secrets.SUPPORT_GH_PAT }}
+      PR: ${{ github.event.pull_request.number }}
+      NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
+    steps:
+      - name: حد المحاولات (مرتان ثم عبيد)
+        id: gate
+        run: |
+          LABELS=$(gh pr view $PR -R ${{ github.repository }} --json labels --jq '[.labels[].name]|join(",")')
+          if echo "$LABELS" | grep -q 'iter-2'; then
+            gh pr edit $PR -R ${{ github.repository }} --add-label needs-owner
+            THREAD=$(gh pr view $PR -R ${{ github.repository }} --json body --jq .body | grep -oE 'support-thread:[0-9a-f-]{36}' | head -1 | cut -d: -f2)
+            jq -n --arg t "$THREAD" --arg ti "${{ github.event.pull_request.title }}" --arg u "${{ github.event.pull_request.html_url }}" --arg r "المراجع رفض الإصلاح بعد محاولتين" \
+              '{type:"needs_owner",thread:$t,title:$ti,url:$u,reason:$r}' | \
+              curl -sS -X POST "$HOOK_URL" -H "content-type: application/json" -H "x-support-secret: ${{ secrets.SUPPORT_HOOK_SECRET }}" --data @- || true
+            echo "stop=true" >> $GITHUB_OUTPUT
+          elif echo "$LABELS" | grep -q 'iter-1'; then gh pr edit $PR -R ${{ github.repository }} --add-label iter-2; echo "stop=false" >> $GITHUB_OUTPUT
+          else gh pr edit $PR -R ${{ github.repository }} --add-label iter-1; echo "stop=false" >> $GITHUB_OUTPUT; fi
+          gh pr edit $PR -R ${{ github.repository }} --remove-label review-changes || true
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.stop != 'true'
+        with: { fetch-depth: 0, ref: "${{ github.event.pull_request.head.ref }}", token: "${{ secrets.SUPPORT_GH_PAT }}" }
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.stop != 'true'
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+        if: steps.gate.outputs.stop != 'true'
+      - uses: anthropics/claude-code-action@v1
+        if: steps.gate.outputs.stop != 'true'
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.SUPPORT_GH_PAT }}
+          prompt: |
+            أنت وكيل الإصلاح في وثيق. المراجع طلب تعديلات على PR #${{ github.event.pull_request.number }}.
+            1) اقرأ .github/support/FIX_RULES.md
+            2) اقرأ الملاحظات: gh pr view ${{ github.event.pull_request.number }} --comments
+            3) عالجها على الفرع الحالي، ثم npx tsc --noEmit && bash scripts/test-all.sh
+            4) commit ثم git push
+          claude_args: |
+            --model claude-sonnet-5-5
+            --max-turns 60
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git:*),Bash(gh pr view:*),Bash(npx tsc:*),Bash(npx esbuild:*),Bash(npx --yes esbuild:*),Bash(bash scripts/test-all.sh),Bash(node tests/:*),Bash(ls:*),Bash(cat:*)"

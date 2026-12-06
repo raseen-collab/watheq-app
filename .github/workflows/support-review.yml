@@ -1,0 +1,70 @@
+# وثيق — المراجع (Opus) لكل إصلاح من وكيل الدعم (6 ديسمبر 2026)
+# بوابة آلية للخطورة (scripts/support-risk.mjs) + مراجعة Opus ← وسم review-approved أو review-changes.
+# needs-owner = لا دمج تلقائي (قرار عبيد: المال/الحسابات/الصلاحيات/القاعدة/الميزات بإذنه).
+name: Support review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+concurrency:
+  group: support-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  review:
+    if: startsWith(github.event.pull_request.head.ref, 'support/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: { contents: read, pull-requests: write, issues: write, id-token: write, actions: read }
+    env:
+      GH_TOKEN: ${{ secrets.SUPPORT_GH_PAT }}
+      PR: ${{ github.event.pull_request.number }}
+      NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, ref: "${{ github.event.pull_request.head.sha }}" }
+      - name: إزالة موافقة سابقة (كل commit جديد يحتاج مراجعة جديدة)
+        run: gh pr edit $PR -R ${{ github.repository }} --remove-label review-approved || true
+      - name: بوابة الخطورة
+        id: risk
+        run: |
+          # قائمة الملفات المحمية من الفرع الرئيسي — لا يستطيع الإصلاح تخفيفها لنفسه
+          git show origin/main:lib/support/owner-only.json > /tmp/owner-only.json
+          git show origin/main:scripts/support-risk.mjs > /tmp/support-risk.mjs
+          sed -i 's#new URL("../lib/support/owner-only.json", import.meta.url)#"/tmp/owner-only.json"#' /tmp/support-risk.mjs
+          node /tmp/support-risk.mjs ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} | tee /tmp/risk.json
+          if [ "$(jq -r .auto_ok /tmp/risk.json)" != "true" ]; then gh pr edit $PR -R ${{ github.repository }} --add-label needs-owner; fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.SUPPORT_GH_PAT }}
+          prompt: |
+            أنت المراجع الصارم لإصلاحات الدعم في وثيق (برنامج سعودي حي لإدارة الأملاك؛ الأرقام المالية حساسة).
+            راجع PR #${{ github.event.pull_request.number }} في ${{ github.repository }}:
+            - gh pr view ${{ github.event.pull_request.number }} ثم gh pr diff ${{ github.event.pull_request.number }} ثم البلاغ المرتبط (Closes #N) بـ gh issue view
+            - قواعد الإصلاح: .github/support/FIX_RULES.md — نتيجة بوابة الخطورة: /tmp/risk.json
+            - شغّل بنفسك: npx tsc --noEmit && bash scripts/test-all.sh
+            اسأل: هل يحل الخلل المذكور فعلًا؟ هل هو أصغر تعديل؟ هل يكسر شيئًا آخر أو يضعف اختبارًا؟ هل يغيّر أي مبلغ أو حساب أو مسار دفعة أو بيانات حساب أو صلاحية أو يضيف ميزة؟ هل فيه بيانات عميل أو أسرار؟
+            ثم نفّذ واحدًا فقط:
+            - سليم: gh pr comment ${{ github.event.pull_request.number }} --body "✅ المراجع: <سطرين>" ثم gh pr edit ${{ github.event.pull_request.number }} --add-label review-approved
+            - يحتاج تعديل: gh pr comment ${{ github.event.pull_request.number }} --body "🔁 المراجع: <ملاحظات محددة قابلة للتنفيذ>" ثم gh pr edit ${{ github.event.pull_request.number }} --add-label review-changes
+            - يمس المال/الحسابات/الصلاحيات/القاعدة أو يضيف ميزة (حتى لو كان سليمًا): علّق بالسبب وأضف needs-owner (ومعه review-approved إن كان سليمًا تقنيًّا).
+          claude_args: |
+            --model claude-opus-5-5
+            --max-turns 50
+            --allowedTools "Read,Glob,Grep,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(npx tsc:*),Bash(npx esbuild:*),Bash(npx --yes esbuild:*),Bash(bash scripts/test-all.sh),Bash(node tests/:*),Bash(cat:*),Bash(git diff:*),Bash(git log:*)"
+      - name: تنبيه عبيد إن احتاج إذنه
+        if: always()
+        run: |
+          LABELS=$(gh pr view $PR -R ${{ github.repository }} --json labels --jq '[.labels[].name]|join(",")')
+          if echo "$LABELS" | grep -q needs-owner; then
+            THREAD=$(gh pr view $PR -R ${{ github.repository }} --json body --jq .body | grep -oE 'support-thread:[0-9a-f-]{36}' | head -1 | cut -d: -f2)
+            REASON=$(jq -r '.reasons|join(" · ")' /tmp/risk.json 2>/dev/null || true)
+            jq -n --arg t "$THREAD" --arg ti "${{ github.event.pull_request.title }}" --arg u "${{ github.event.pull_request.html_url }}" --arg r "${REASON:-المراجع: يمس المال أو الحسابات أو يضيف ميزة}" \
+              '{type:"needs_owner",thread:$t,title:$ti,url:$u,reason:$r}' | \
+              curl -sS -X POST "${{ vars.SUPPORT_HOOK_URL || 'https://app.watheqapp.com/api/support/gh-event' }}" -H "content-type: application/json" -H "x-support-secret: ${{ secrets.SUPPORT_HOOK_SECRET }}" --data @- || true
+          fi
