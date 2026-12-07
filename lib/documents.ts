@@ -4249,6 +4249,51 @@ ${footer(issuer)}`;
     receiptEnDoc(pay, t, p, issuer));
 }
 
+/**
+ * سند قبض لدخل المكتب (schema-v110 — 7 ديسمبر 2026، طلب مكتب الأولى).
+ * قيد دخل من «حسابات المكتب»: سعي، رسوم توثيق، أتعاب يدوية، دخل آخر — سلسلة «OR-…»
+ * مستقلة عن سندات الإيجار. ليس فاتورة ضريبية (وثيق ليس نظامًا محاسبيًّا).
+ */
+export type OfficeReceiptEntry = {
+  receipt_no?: string | null; amount: number; entry_on: string; category: string; categoryLabel: string;
+  party?: string | null; note?: string | null; reference?: string | null; property?: string | null; unit?: string | null;
+  created_at?: string | null;
+};
+export function officeReceiptHTML(e: OfficeReceiptEntry, issuer: Issuer = {}) {
+  e = scrub(e); issuer = scrub(issuer);
+  const who = issuerName(issuer) || "إدارة الأملاك";
+  const amount = Number(e.amount) || 0;
+  const no = e.receipt_no || "—";
+  const where = [e.property, e.unit].filter(Boolean).join(" · ");
+  const statement = `${e.categoryLabel}${where ? ` — ${where}` : ""}`;
+  const issueTime = e.created_at ? riyadhTime(e.created_at) : "";
+  const body = `
+${header("سند قبض", no, issuer, e.entry_on)}
+<h1>سند قبض</h1>
+<div class="sub">${e.categoryLabel}</div>
+
+<div class="box" style="margin-top:10px">
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${no}</span></div>
+  <div class="r"><span>التاريخ</span><span>${arDateH(e.entry_on)}</span></div>
+  <div class="r"><span>استلمنا من</span><span style="font-weight:700">${e.party || "—"}</span></div>
+  <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
+  <div class="r"><span>المبلغ بالحروف</span><span>${riyalsInWords(amount)}</span></div>
+  <div class="r"><span>البيان</span><span>${statement}</span></div>
+  ${e.reference ? `<div class="r"><span>المرجع</span><span dir="ltr">${e.reference}</span></div>` : ""}
+  ${e.note ? `<div class="r"><span>ملاحظة</span><span style="overflow-wrap:anywhere;white-space:pre-line">${e.note}</span></div>` : ""}
+  <div class="r"><span>المستلِم</span><span>${who}</span></div>
+</div>
+
+<div class="note">سند استلام مبلغ صادر عن ${who} للتوثيق بين الطرفين. ليس فاتورة ضريبية، ولا يُعدّ إبراءً عمّا سواه من مستحقات.</div>
+
+<div class="sign">
+  <div>عن ${who}<br><br>التوقيع والختم: ________________</div>
+  <div>تاريخ التسجيل: ${arDate(e.created_at ? String(e.created_at).slice(0, 10) : e.entry_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""}<br><br>رقم السند: <span dir="ltr">${no}</span></div>
+</div>
+${footer(issuer)}`;
+  return SHELL(`سند قبض ${e.receipt_no || ""} — ${e.party || e.categoryLabel}`, body, markOf(issuer));
+}
+
 /** سند القبض بالإنجليزية — المدخلات معقَّمة سلفًا في receiptHTML */
 function receiptEnDoc(pay: ReceiptPayment, t: ReceiptTenant, p: ReceiptProperty, issuer: Issuer): EnDoc {
   const who = issuerName(issuer) || "Property management";
