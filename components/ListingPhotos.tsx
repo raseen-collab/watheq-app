@@ -71,14 +71,16 @@ export default function ListingPhotos({ listingId, code }: { listingId: string; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photos]);
 
-  async function upload(files: FileList | null) {
-    if (!files || !files.length) return;
+  /* (7 ديسمبر — مكتب الأولى) تُستلم الملفات نسخةً (File[]) لا FileList: حقل الاختيار يُفرَّغ مباشرة بعد
+     الاستدعاء، وFileList حيّة تفرغ معه — فكان أول await يجعل القائمة صفرًا فيظهر «الحد 12 صورة» والعدد 0/12 */
+  async function upload(files: File[]) {
+    if (!files.length) return;
     setErr(null); setBusy("رفع");
     try {
       const uid = await officeId(supabase);
       if (!uid) throw new Error("انتهت الجلسة — سجّل الدخول مجددًا");
       const room = MAX_PHOTOS - (photos?.length || 0);
-      const list = Array.from(files).slice(0, Math.max(0, room));
+      const list = files.slice(0, Math.max(0, room));
       if (!list.length) throw new Error(`الحد ${MAX_PHOTOS} صورة للمعروض — احذف قديمًا لترفع جديدًا`);
       for (const f of list) {
         if (!/^image\//.test(f.type)) continue;
@@ -109,7 +111,7 @@ export default function ListingPhotos({ listingId, code }: { listingId: string; 
         <label className={`btn btn-ghost text-xs cursor-pointer ${busy ? "opacity-50 pointer-events-none" : ""}`}>
           {busy === "رفع" ? "جارٍ الضغط والرفع…" : "+ إضافة صور"}
           <input type="file" accept="image/*" multiple className="hidden"
-            onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
+            onChange={(e) => { const picked = Array.from(e.target.files || []); e.target.value = ""; void upload(picked); }} />
         </label>
       </div>
       {err && <div className="text-xs font-semibold text-[#8f2b26] bg-[#FBE9E7] border border-[#F5C6C2] rounded-lg p-2 mt-2">{err}</div>}
