@@ -23,6 +23,8 @@ export type LedgerEntry = {
   party?: string | null;
   note?: string | null;
   reference?: string | null;
+  /** رقم سند القبض «OR-…» — يصدره مشغّل القاعدة لقيود الدخل (v110) */
+  receipt_no?: string | null;
   created_at?: string;
 };
 

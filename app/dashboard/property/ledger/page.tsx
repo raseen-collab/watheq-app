@@ -6,6 +6,8 @@ import { normalizeAccountType, canAccess } from "@/lib/roles";
 import { getOfficeContext } from "@/lib/office-context";
 import { withClockSkewRetry, isTransient } from "@/lib/db-retry";
 import RetryScreen from "@/components/RetryScreen";
+import { issuerMarks } from "@/lib/subscription";
+import { productProfile } from "@/lib/entitlements";
 
 export const metadata = { title: "حسابات المكتب — وثيق" };
 
@@ -45,7 +47,9 @@ export default async function OfficeLedgerPage() {
         </div>
         <Link href="/dashboard/property" className="btn btn-ghost text-sm">→ لوحة العقارات</Link>
       </div>
-      <OfficeLedgerView orgName={(office as any)?.org_name || ""} issuer={{ vat_number: (office as any)?.vat_number || null }} />
+      {/* هوية المكتب كاملة (اسمه وشعاره ولونه وعلامة التجربة) — لسند قبض الدخل (v110) كبقية مستندات المكتب */}
+      <OfficeLedgerView orgName={(office as any)?.org_name || ""}
+        issuer={{ ...((office as any) || {}), vat_number: (office as any)?.vat_number || null, ...issuerMarks(productProfile(office as any, "property")) }} />
     </main>
   );
 }
