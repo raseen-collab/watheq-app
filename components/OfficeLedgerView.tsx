@@ -16,7 +16,7 @@ import { createClient } from "@/lib/supabase-client";
 import { getOffice, can, type Office } from "@/lib/office";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { sar, today } from "@/lib/utils";
-import { arDate, pastVatOf, officeReceiptHTML, openDoc } from "@/lib/documents";
+import { arDate, pastVatOf, officeReceiptHTML, officeVoucherHTML, openDoc } from "@/lib/documents";
 import { buildCollection } from "@/lib/collection";
 import { catLabel } from "@/lib/expenses";
 import { INCOME_CATS, EXPENSE_CATS_OFFICE, ledgerCatLabel, ledgerSummary, periodBounds, validateEntry, ledgerCatIcon, ledgerCSV, prefillFromQuery,
@@ -173,7 +173,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       const o = office || await getOffice(supabase);
       if (!o?.officeId) throw new Error("انتهت الجلسة — سجّل الدخول مجددًا");
       /* رقم السند لا يُرسل أبدًا: يصدره مشغّل القاعدة ويثبّته (v110) */
-      const { id, receipt_no: _rn, ...body } = d as any;
+      const { id, receipt_no: _rn, voucher_no: _vn, ...body } = d as any;
       if (id) {
         /* تعديل: التحديث لمن يدير المصروفات (سياسة office_ledger_upd)؛ صف فارغ = بلا صلاحية */
         const { data, error } = await supabase.from("office_ledger").update(body).eq("id", id).select("id");
@@ -183,7 +183,8 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       } else {
         const { data: row, error } = await supabase.from("office_ledger").insert({ ...body, user_id: o.officeId }).select("*").single();
         if (error) throw error;
-        flash("ok", d.kind === "income" ? `سُجّل الدخل${(row as any)?.receipt_no ? ` — سند قبض ${(row as any).receipt_no} (زر «🧾 سند» في القيود)` : ""}` : "سُجّل المصروف");
+        flash("ok", d.kind === "income" ? `سُجّل الدخل${(row as any)?.receipt_no ? ` — سند قبض ${(row as any).receipt_no} (زر «🧾 سند» في القيود)` : ""}`
+          : `سُجّل المصروف${(row as any)?.voucher_no ? ` — سند صرف ${(row as any).voucher_no} (زر «🧾 سند» في القيود)` : ""}`);
       }
       setAdding(null); setDraft(null);
       await load();
@@ -194,8 +195,10 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
   }
 
   async function remove(id: string) {
-    const rn = (entries.find((x) => x.id === id) as any)?.receipt_no;
-    if (!(await wqConfirm(rn ? `حذف هذا القيد من دفتر المكتب؟ سند القبض ${rn} يبقى رقمه محجوزًا ولا يُعاد استعماله.` : "حذف هذا القيد من دفتر المكتب؟"))) return;
+    const ex = entries.find((x) => x.id === id) as any;
+    const rn = ex?.kind === "expense" ? ex?.voucher_no : ex?.receipt_no;
+    const docName = ex?.kind === "expense" ? "سند الصرف" : "سند القبض";
+    if (!(await wqConfirm(rn ? `حذف هذا القيد من دفتر المكتب؟ ${docName} ${rn} يبقى رقمه محجوزًا ولا يُعاد استعماله.` : "حذف هذا القيد من دفتر المكتب؟"))) return;
     const { data, error } = await supabase.from("office_ledger").delete().eq("id", id).select("id");
     if (error) return flash("err", String(error.message));
     if (!data?.length) return flash("err", "الحذف لصاحب المكتب أو المدير فقط.");
@@ -219,6 +222,19 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
     openDoc(officeReceiptHTML({
       receipt_no: e.receipt_no, amount: Number(e.amount) || 0, entry_on: e.entry_on, category: e.category,
       categoryLabel: ledgerCatLabel("income", e.category), party: e.party || null, note: e.note || null,
+      reference: e.reference || null, property: prop, unit: e.unit || null, created_at: e.created_at || null,
+    }, { ...(issuer || {}), org_name: (issuer as any)?.org_name || orgName }));
+  }
+
+  /* 🧾 سند صرف لقيد مصروف (v111) — الرقم من مشغّل القاعدة كسند القبض */
+  function openVoucher(id: string) {
+    const e = entries.find((x) => x.id === id) as (LedgerEntry & { voucher_no?: string | null }) | undefined;
+    if (!e || e.kind !== "expense") return;
+    if (!e.voucher_no) return flash("err", "هذا القيد بلا رقم سند بعد — حدّث الصفحة، وإن تكرر أبلغنا.");
+    const prop = e.property_id ? props.find((p) => p.id === e.property_id)?.name || null : null;
+    openDoc(officeVoucherHTML({
+      voucher_no: e.voucher_no, amount: Number(e.amount) || 0, entry_on: e.entry_on, category: e.category,
+      categoryLabel: ledgerCatLabel("expense", e.category), party: e.party || null, note: e.note || null,
       reference: e.reference || null, property: prop, unit: e.unit || null, created_at: e.created_at || null,
     }, { ...(issuer || {}), org_name: (issuer as any)?.org_name || orgName }));
   }
@@ -331,6 +347,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
                         </td>
                         <td className="text-end print:hidden">
                           {l.source === "ledger" && l.kind === "income" && l.id && <button className="text-xs text-deep font-semibold hover:underline me-2" onClick={() => openReceipt(l.id!)} title={(entries.find((x) => x.id === l.id) as any)?.receipt_no || "سند قبض"}>🧾 سند</button>}
+                          {l.source === "ledger" && l.kind === "expense" && l.id && <button className="text-xs text-deep font-semibold hover:underline me-2" onClick={() => openVoucher(l.id!)} title={(entries.find((x) => x.id === l.id) as any)?.voucher_no || "سند صرف"}>🧾 سند</button>}
                           {l.source === "ledger" && canWrite && l.id && <button className="text-xs text-muted hover:text-deep me-2" onClick={() => startEdit(l.id!)}>تعديل</button>}
                           {l.source === "ledger" && canDelete && l.id && <button className="text-xs text-muted hover:text-red-700" onClick={() => remove(l.id!)}>حذف</button>}
                           {l.source === "property" && <span className="text-[10px] text-muted">من مصروفات العقار</span>}
