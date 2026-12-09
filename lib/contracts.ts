@@ -395,6 +395,20 @@ export function installmentsSum(t: { rent_amount?: number | string | null; contr
   const total = Number(t.contract_periods) || 0;
   return Math.round((k * rent + (last !== null && k >= total ? last - rent : 0)) * 100) / 100;
 }
+/**
+ * (9 ديسمبر 2026 — تدقيق الذمم R1/R3/R4) المستحق القادم بوحدة التسجيل (قبل الضريبة المضافة):
+ * قيمة القسط الجاري — بقيمة القسط الأخير إن كان هو — ناقص ما سُدِّد منه جزئيًّا.
+ * كانت ست نسخ متفرّقة تحسب «الإيجار − الجزئي» فتطلب 1,667 حيث القسط الأخير 796.
+ * نفس صيغة نافذة «💰 تسجيل دفعة» حرفيًّا (installmentAt − partial).
+ */
+export function nextInstallmentDue(t: { rent_amount?: number | string | null; contract_periods?: number | null; last_installment?: number | string | null; paid_periods?: number | null; partial_amount?: number | string | null }): number {
+  const rent = Number(t.rent_amount) || 0;
+  if (rent <= 0) return 0;
+  const cur = installmentAt(t, Math.max(0, Number(t.paid_periods) || 0));
+  const part = Math.max(0, Math.min(cur, Number(t.partial_amount) || 0));
+  return Math.round((cur - part) * 100) / 100;
+}
+
 /** المسدَّد من العقد بالمال: الأقساط المسدَّدة كاملة + الجزئي */
 export function paidValue(t: { rent_amount?: number | string | null; contract_periods?: number | null; last_installment?: number | string | null; paid_periods?: number | null; partial_amount?: number | string | null }): number {
   return Math.round((installmentsSum(t, Math.max(0, Number(t.paid_periods) || 0)) + Math.max(0, Number(t.partial_amount) || 0)) * 100) / 100;
@@ -438,8 +452,10 @@ export function contractState(t: {
   const freq = (t.payment_frequency || "monthly") as Frequency;
   const rent = Number(t.rent_amount) || 0;
   const paid = Math.max(0, Number(t.paid_periods) || 0);
-  // السداد الجزئي لا يتجاوز قيمة دفعة واحدة
-  const partial = Math.min(Math.max(0, Number(t.partial_amount) || 0), rent || Infinity);
+  /* السداد الجزئي لا يتجاوز قيمة الدفعة الجارية. (تدقيق R6) السقف قيمة القسط الجاري لا الإيجار:
+     قسط أخير أكبر (1,674) سُدِّد منه 1,670 كان يُقصّ إلى 1,666 فيظهر المتبقي 8 بدل 4 */
+  const curInstallment = installmentAt({ ...t, contract_periods: t.contract_periods && t.contract_periods > 0 ? t.contract_periods : defaultTermPeriods(freq) }, paid);
+  const partial = Math.min(Math.max(0, Number(t.partial_amount) || 0), curInstallment || rent || Infinity);
   /* (مراجعة 29 سبتمبر 2026) كان new Date(): على خادم Vercel (UTC) بين منتصف الليل
      والثالثة فجرًا بالرياض يكون «اليوم» أمسًا، بينما عدّ الدفعات المستحقة أدناه
      يستعمل riyadhNow — فتظهر «يستحق اليوم» في تليجرام لدفعة تأخرت يومًا. */
@@ -687,7 +703,8 @@ export function buildSchedule(t: {
   const total = t.contract_periods && t.contract_periods > 0 ? t.contract_periods : defaultTermPeriods(freq);
   const paid = Math.max(0, Number(t.paid_periods) || 0);
   const rent = Number(t.rent_amount) || 0;
-  const partial = Math.min(Math.max(0, Number(t.partial_amount) || 0), rent || Infinity);
+  /* (تدقيق R6) سقف الجزئي قيمة القسط الجاري — كما في contractState */
+  const partial = Math.min(Math.max(0, Number(t.partial_amount) || 0), installmentAt({ ...t, contract_periods: total }, paid) || rent || Infinity);
   const today = startOfDay(riyadhNow());
 
   return Array.from({ length: Math.min(total, 400) }, (_, i) => {
