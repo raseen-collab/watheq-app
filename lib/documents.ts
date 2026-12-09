@@ -4294,6 +4294,48 @@ ${footer(issuer)}`;
   return SHELL(`سند قبض ${e.receipt_no || ""} — ${e.party || e.categoryLabel}`, body, markOf(issuer));
 }
 
+/**
+ * سند صرف لمصروف المكتب (schema-v111 — 8 ديسمبر 2026، طلب مكتب الأولى).
+ * قيد مصروف من «حسابات المكتب» (إيجار المكتب، رواتب، اشتراكات…) — سلسلة «OV-…»
+ * مستقلة عن صرف العقار «PV-». المكتب يدفع من ماله لا من مال المالك.
+ */
+export type OfficeVoucherEntry = Omit<OfficeReceiptEntry, "receipt_no"> & { voucher_no?: string | null };
+export function officeVoucherHTML(e: OfficeVoucherEntry, issuer: Issuer = {}) {
+  e = scrub(e); issuer = scrub(issuer);
+  const who = issuerName(issuer) || "إدارة الأملاك";
+  const amount = Number(e.amount) || 0;
+  const no = e.voucher_no || "—";
+  const where = [e.property, e.unit].filter(Boolean).join(" · ");
+  const statement = `${e.categoryLabel}${where ? ` — ${where}` : ""}`;
+  const issueTime = e.created_at ? riyadhTime(e.created_at) : "";
+  const body = `
+${header("سند صرف", no, issuer, e.entry_on)}
+<h1>سند صرف</h1>
+<div class="sub">${e.categoryLabel}</div>
+
+<div class="box" style="margin-top:10px">
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${no}</span></div>
+  <div class="r"><span>التاريخ</span><span>${arDateH(e.entry_on)}</span></div>
+  <div class="r"><span>صُرف إلى</span><span style="font-weight:700">${e.party || "—"}</span></div>
+  <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
+  <div class="r"><span>المبلغ بالحروف</span><span>${riyalsInWords(amount)}</span></div>
+  <div class="r"><span>البيان</span><span>${statement}</span></div>
+  ${e.reference ? `<div class="r"><span>المرجع</span><span dir="ltr">${e.reference}</span></div>` : ""}
+  ${e.note ? `<div class="r"><span>ملاحظة</span><span style="overflow-wrap:anywhere;white-space:pre-line">${e.note}</span></div>` : ""}
+  <div class="r"><span>مصدر الصرف</span><span>${who} — من حساب المكتب</span></div>
+</div>
+
+<div class="note">سند صرف مبلغ من ${who} للتوثيق بين الطرفين. ليس فاتورة ضريبية.</div>
+
+<div class="sign">
+  <div>توقيع المستلم: ________________<br><br>الاسم: ${e.party || "________________"}</div>
+  <div>عن ${who}<br><br>التوقيع والختم: ________________</div>
+</div>
+<div class="note" style="margin-top:6px">تاريخ التسجيل: ${arDate(e.created_at ? String(e.created_at).slice(0, 10) : e.entry_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""} · رقم السند: <span dir="ltr">${no}</span></div>
+${footer(issuer)}`;
+  return SHELL(`سند صرف ${e.voucher_no || ""} — ${e.party || e.categoryLabel}`, body, markOf(issuer));
+}
+
 /** سند القبض بالإنجليزية — المدخلات معقَّمة سلفًا في receiptHTML */
 function receiptEnDoc(pay: ReceiptPayment, t: ReceiptTenant, p: ReceiptProperty, issuer: Issuer): EnDoc {
   const who = issuerName(issuer) || "Property management";

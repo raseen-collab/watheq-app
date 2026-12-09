@@ -53,6 +53,8 @@ export type Listing = {
   authorization_ack_at?: string | null;
   /** المالك يسوّقه عبر وسطاء آخرين (غير حصري) — تذكير بتأكيد السعر قبل كل عرض */
   others_marketing?: boolean | null;
+  /** (v111) رابط الموقع في خرائط قوقل — يظهر للزبون في رابط المعروض */
+  map_url?: string | null;
 };
 
 /**
@@ -100,6 +102,19 @@ export const KIND_META: Record<ListingKind, { label: string; prefix: string; lan
   shop:      { label: "محل",   prefix: "م", land: false, icon: "🏪" },
   other:     { label: "أخرى",  prefix: "خ", land: false, icon: "📦" },
 };
+
+/**
+ * (v111 — طلب مكتب الأولى) رابط خرائط قوقل فقط، https، 500 حرف حدًّا — نفس قيد القاعدة
+ * listings_map_url_chk حرفيًّا. يُقبل رابط المشاركة القصير (maps.app.goo.gl) ورابط المتصفح.
+ */
+export const MAP_URL_RE = /^https:\/\/((www\.)?google\.[a-z.]{2,8}\/maps|maps\.google\.[a-z.]{2,8}\/|maps\.app\.goo\.gl\/|goo\.gl\/maps\/)/i;
+export function cleanMapUrl(v: unknown): { ok: true; url: string | null } | { ok: false; error: string } {
+  const u = String(v ?? "").trim();
+  if (!u) return { ok: true, url: null };
+  if (u.length > 500) return { ok: false, error: "رابط الموقع أطول من المعتاد — انسخ رابط المشاركة القصير من خرائط قوقل" };
+  if (!MAP_URL_RE.test(u) || /\s/.test(u)) return { ok: false, error: "الصق رابط خرائط قوقل (من زر «مشاركة» في الخريطة) — يبدأ بـ https://maps.app.goo.gl أو https://www.google.com/maps" };
+  return { ok: true, url: u };
+}
 
 export const OFFER_LABEL: Record<OfferType, string> = { sale: "للبيع", rent: "للإيجار" };
 

@@ -21,8 +21,7 @@ import {
   KIND_META, OFFER_LABEL, STATUS_META, freshness, pricePerMeter, shortDesc,
   summarize, nextCode, isOpen, STALE_DAYS, filterListings, sortListingsBy, hasSeekerCriteria, SORT_LABEL,
   authorizationWarning, commissionLine, expectedCommission,
-  type Listing, type ListingKind, type OfferType, type ListingStatus, type StatusFilter, type ListingSort, type ListingQuery,
-} from "@/lib/listings";
+  type Listing, type ListingKind, type OfferType, type ListingStatus, type StatusFilter, type ListingSort, type ListingQuery, cleanMapUrl } from "@/lib/listings";
 import { complianceState, type ComplianceItem } from "@/lib/compliance";
 import { matchesForListing, roomsAtLeast, type SeekerRequest } from "@/lib/requests";
 import RequestsPanel from "@/components/RequestsPanel";
@@ -596,6 +595,10 @@ function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit
                 )}
               </div>
             )}
+            {l.map_url && (
+              <a className="text-[11.5px] text-goldInk font-semibold inline-flex items-center gap-1.5" href={l.map_url} target="_blank" rel="noreferrer noopener"
+                title="يفتح موقع العقار في خرائط قوقل — ويظهر للزبون في رابط المعروض">📍 الموقع على الخريطة</a>
+            )}
             {l.others_marketing && open && (
               <div className="text-[11.5px] text-muted inline-flex items-center gap-1.5" title="المالك يسوّقه عبر وسطاء آخرين — السعي لمن يعرّف الطرفين أولًا"><Icon name="users" size={13} /> وسطاء آخرون يسوّقونه — أكّد السعر قبل كل عرض</div>
             )}
@@ -685,7 +688,7 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
     commission_pct: "", my_share_pct: "", owner_authorized: null, others_marketing: false,
     deed_no: "", plan_no: "", parcel_no: "", street_count: "",
     unit_no: "", floor_no: "", rooms: "", baths: "", building_age: "", furnished: false,
-    status: "available" as ListingStatus, last_confirmed_at: today(), brokerage_id: "", note: "",
+    status: "available" as ListingStatus, last_confirmed_at: today(), brokerage_id: "", note: "", map_url: "",
   });
 
   const meta = KIND_META[d.kind as ListingKind] || KIND_META.other;
@@ -696,7 +699,8 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
     setD((x: any) => ({ ...x, kind: k, code: editing ? x.code : nextCode(all, k) }));
   }
 
-  const ready = String(d.code || "").trim().length > 0;
+  const mapCheck = cleanMapUrl(d.map_url);
+  const ready = String(d.code || "").trim().length > 0 && mapCheck.ok;
 
   function submit() {
     const num = (v: any) => (v === "" || v === null || v === undefined ? null : Number(v));
@@ -724,6 +728,8 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
       last_confirmed_at: d.last_confirmed_at || null,
       brokerage_id: d.brokerage_id || null,
       note: txt(d.note),
+      /* (v111) رابط الموقع — يُرسل فقط إن كُتب أو كان في السجل أصلًا (قبل الترحيل لا عمود) */
+      ...((mapCheck.ok && mapCheck.url) || (editing && "map_url" in editing) ? { map_url: mapCheck.ok ? mapCheck.url : null } : {}),
       /* حقول v78 تُرسل فقط إن حُدِّدت أو كانت موجودة في السجل أصلًا — من لم
          يشغّل الترحيل بعد يبقى يحفظ معروضاته كما كان */
       ...(num(d.commission_pct) != null || (editing && "commission_pct" in editing) ? { commission_pct: num(d.commission_pct) } : {}),
@@ -783,6 +789,12 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
           <F label="الحي"><input className="fld" value={d.district} onChange={(e) => setD({ ...d, district: e.target.value })} /></F>
           <F label="المدينة"><input className="fld" value={d.city} onChange={(e) => setD({ ...d, city: e.target.value })} /></F>
         </div>
+
+        <F label="رابط الموقع (خرائط قوقل)" hint="اختياري — يظهر للزبون في «رابط الزبون» زرًّا يفتح الخريطة">
+          <input className="fld" dir="ltr" inputMode="url" value={d.map_url || ""} onChange={(e) => setD({ ...d, map_url: e.target.value })}
+            placeholder="https://maps.app.goo.gl/..." maxLength={500} aria-invalid={!mapCheck.ok} />
+          {!mapCheck.ok && <span className="block text-xs text-late mt-1">{mapCheck.error}</span>}
+        </F>
 
         <div className="grid grid-cols-2 gap-3">
           <F label={d.offer_type === "rent" ? "الإيجار السنوي (ريال)" : "السعر (ريال)"}>

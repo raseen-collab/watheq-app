@@ -25,6 +25,8 @@ export type LedgerEntry = {
   reference?: string | null;
   /** رقم سند القبض «OR-…» — يصدره مشغّل القاعدة لقيود الدخل (v110) */
   receipt_no?: string | null;
+  /** رقم سند الصرف «OV-…» — يصدره المشغّل لقيود المصروف (v111) */
+  voucher_no?: string | null;
   created_at?: string;
 };
 

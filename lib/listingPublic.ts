@@ -12,7 +12,7 @@
 // دوال نقية بلا شبكة: بيانات → HTML. المسار في app/l/[token]/route.ts.
 // ============================================================
 
-import { KIND_META, OFFER_LABEL, type ListingKind, type OfferType } from "@/lib/listings";
+import { KIND_META, OFFER_LABEL, MAP_URL_RE, type ListingKind, type OfferType } from "@/lib/listings";
 
 export type PublicListing = {
   open: boolean;
@@ -32,6 +32,8 @@ export type PublicListing = {
   furnished?: boolean | null;
   street_count?: number | null;
   plan_no?: string | null;
+  /** (v111) رابط خرائط قوقل — يُتحقق منه ثانيةً قبل العرض */
+  map_url?: string | null;
   owner_id: string;
   listing_id: string;
   office: { name?: string | null; phone?: string | null };
@@ -101,6 +103,7 @@ h1{font-size:20px;margin:16px 0 2px}
 .chip{font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:#EEF1EF;color:#35514C}
 .c-ok{background:#E6F4EC;color:#137A50}.c-warn{background:#FDF0DC;color:#9A5B00}
 .card{background:#fff;border:1px solid #E4DDCD;border-radius:14px;padding:14px 16px;margin-top:14px}
+.maplink{display:block;text-align:center;font-weight:700;color:#0F3D35;text-decoration:none;min-height:48px;line-height:20px}
 .card h2{font-size:14px;margin:0 0 6px;color:#0E3A37}
 .row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #F0EBDF;font-size:14px}
 .row:first-of-type{border-top:0}
@@ -132,6 +135,8 @@ export function renderListingPage(l: PublicListing, photos: string[], opts: { no
   const digits = waDigits(l.office?.phone);
   const waText = encodeURIComponent(`السلام عليكم، أسأل عن ${headlineOf(l)}${l.district ? ` في ${l.district}` : ""} (${l.code})`);
   const rows = specRows(l);
+  /* القاعدة تقيّد الرابط أصلًا (listings_map_url_chk)؛ الفحص هنا خط ثانٍ — لا رابط غير خرائط قوقل في صفحة عامة */
+  const mapOk = !!l.map_url && String(l.map_url).length <= 500 && MAP_URL_RE.test(String(l.map_url)) && !/\s/.test(String(l.map_url));
 
   const gallery = photos.length
     ? `<div class="gal"><div class="track" id="trk">${photos.map((u, i) => `<img src="${esc(u)}" alt="صورة ${i + 1}" loading="${i ? "lazy" : "eager"}">`).join("")}</div>
@@ -150,6 +155,7 @@ export function renderListingPage(l: PublicListing, photos: string[], opts: { no
     <span class="chip">${esc(k.label)} ${esc(OFFER_LABEL[l.offer_type] || "")}</span>
     <span class="chip ${l.status === "reserved" ? "c-warn" : "c-ok"}">${l.status === "reserved" ? "محجوز بعربون" : "متاح"}</span>
   </div>
+  ${mapOk ? `<a class="card maplink" href="${esc(l.map_url)}" target="_blank" rel="noreferrer noopener">📍 افتح موقع العقار في خرائط قوقل</a>` : ""}
   ${rows.length ? `<section class="card"><h2>المواصفات</h2>${rows.map((r) => `<div class="row"><span>${esc(r.k)}</span><b>${esc(r.v)}</b></div>`).join("")}</section>` : ""}
   <section class="card"><h2>للمعاينة والاستفسار</h2>
     <div class="muted">${office}${l.office?.phone ? ` · <bdi dir="ltr">${esc(l.office.phone)}</bdi>` : ""}</div>
