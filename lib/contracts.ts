@@ -979,7 +979,7 @@ export function splitVat(amount: number, v?: VatSettings | null): VatSplit {
 }
 
 /** أنواع العقارات التي تُفعَّل لها الضريبة عادةً */
-export const COMMERCIAL_TYPES = ["commercial", "office", "warehouse", "shop", "showroom"];
+export const COMMERCIAL_TYPES = ["commercial", "office", "warehouse", "shop", "showroom", "land"];   // (تدقيق الجزء 3 #11ج) الأرض كوحدة «أرض» في COMMERCIAL_UNITS
 export const isCommercial = (propertyType?: string | null) =>
   COMMERCIAL_TYPES.includes(String(propertyType || "").toLowerCase());
 

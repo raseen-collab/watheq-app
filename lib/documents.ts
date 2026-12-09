@@ -4195,6 +4195,8 @@ export type ReceiptPayment = {
   reversed_on?: string | null;
   /** (v107) 'owner' = سُدّدت للمالك مباشرة ولم تمرّ بالمكتب؛ السند يثبت السداد لا القبض */
   received_by?: string | null;
+  /** (تدقيق الجزء 3 #3) تعديلات المبلغ بعد صدور السند (payment_edits) — تُطبع سطرًا في السند */
+  amount_edits?: { from: number; to: number; at: string }[] | null;
 };
 export type ReceiptTenant = { name: string; unit?: string | null; unit_type?: string | null; contract_no?: string | null;
   payment_frequency?: string | null; vat_mode?: string | null; national_id?: string | null };
@@ -4223,18 +4225,34 @@ export function receiptNoteText(note?: string | null): string {
     .slice(0, 1000);
 }
 
+/** (تدقيق الجزء 3 #1) ضريبة السند: في «مضافة فوق الإيجار» المسجَّل هو الأساس والمستأجر دفع الضريبة فوقه —
+ *  فالسند يذكر الأساس والضريبة والإجمالي المستلَم، والتفقيط على الإجمالي (كبوابة المستأجر وكشف الحساب).
+ *  في «شاملة» الضريبة داخل المبلغ فيُذكر مقدارها. سداد المتأخرات السابقة شامل دائمًا (يُرحَّل شاملًا). */
+export function receiptVat(pay: ReceiptPayment, t: ReceiptTenant, p: ReceiptProperty) {
+  const v = vatOf(p as any, t);
+  const amount = Number(pay.amount) || 0;
+  if (!v.enabled || amount <= 0) return { on: false, base: amount, vat: 0, total: amount, rate: 0, onTop: false };
+  const debt = !!pay.applies_to && pay.applies_to !== "rent";
+  const sp = splitVat(amount, debt ? { ...v, inclusive: true } : v);
+  return { on: true, base: sp.base, vat: sp.vat, total: sp.total, rate: v.rate, onTop: !v.inclusive && !debt };
+}
+
 export function receiptRowsHTML(pay: ReceiptPayment, t: ReceiptTenant, p: ReceiptProperty, who: string): string {
   const ul = unitWordFor(t.unit_type, p.property_type);
   const unit = String(pay.unit_label || t.unit || "—");
-  const amount = Number(pay.amount) || 0;
+  const rv = receiptVat(pay, t, p);
+  const amount = rv.total;
   return `
   <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${pay.receipt_no || "—"}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(pay.paid_on)}</span></div>
   <div class="r"><span>${pay.received_by === "owner" ? "المسدِّد" : "استلمنا من"}</span><span style="font-weight:700">${pay.payer_name || t.name}</span></div>
   <div class="r"><span>${ul}</span><span>${unit} — ${p.name}</span></div>
   ${t.contract_no ? `<div class="r"><span>رقم العقد</span><span dir="ltr">${t.contract_no}</span></div>` : ""}
-  <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
+  ${rv.onTop ? `<div class="r"><span>الإيجار</span><span>${sar(rv.base)} ريال</span></div>
+  <div class="r"><span>ضريبة القيمة المضافة ${rv.rate}%</span><span>${sar(rv.vat)} ريال</span></div>` : ""}
+  <div class="r"><span>${rv.onTop ? "الإجمالي المستلَم" : "المبلغ"}</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال${rv.on && !rv.onTop && rv.vat > 0 ? ` <span style="font-size:.75em;font-weight:400;color:#5C6B67">(شامل ضريبة ${sar(rv.vat)})</span>` : ""}</span></div>
   <div class="r"><span>المبلغ بالحروف</span><span>${riyalsInWords(amount)}</span></div>
+  ${(pay.amount_edits || []).map((e) => `<div class="r" style="color:#9A4B00"><span>تعديل على السند</span><span>عُدّل المبلغ المسجَّل من ${sar(e.from)} إلى ${sar(e.to)} ريال بتاريخ ${arDate(String(e.at).slice(0, 10))}</span></div>`).join("")}
   <div class="r"><span>طريقة الدفع</span><span>${methodAr(pay.method)}</span></div>
   ${pay.reference ? `<div class="r"><span>المرجع</span><span dir="ltr">${pay.reference}</span></div>` : ""}
   <div class="r"><span>البيان</span><span>${receiptStatement(pay, ul, unit, t.payment_frequency)}</span></div>
@@ -4255,7 +4273,7 @@ ${reversed ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:cent
 
 <div class="box" style="margin-top:10px">${receiptRowsHTML(pay, t, p, who)}</div>
 
-<div class="note">سند استلام مبلغ صادر عن ${who} للتوثيق بين الطرفين، ولا يُعدّ إبراءً عمّا سواه من مستحقات.</div>
+<div class="note">سند استلام مبلغ صادر عن ${who} للتوثيق بين الطرفين، ولا يُعدّ إبراءً عمّا سواه من مستحقات.${receiptVat(pay, t, p).on ? " ليس فاتورة ضريبية." : ""}</div>
 
 <div class="sign">
   <div>عن ${who}<br><br>التوقيع والختم: ________________</div>
@@ -4359,7 +4377,8 @@ function receiptEnDoc(pay: ReceiptPayment, t: ReceiptTenant, p: ReceiptProperty,
   const reversed = !!pay.reversed_on;
   const ul = unitWordEn(t.unit_type, p.property_type);
   const unit = String(pay.unit_label || t.unit || "—");
-  const amount = Number(pay.amount) || 0;
+  const rv = receiptVat(pay, t, p);
+  const amount = rv.total;
   const issueTime = pay.created_at ? riyadhTime(pay.created_at) : "";
   const note = receiptNoteText(pay.note);
   const title = reversed ? "Reversed receipt" : "Receipt voucher";
@@ -4375,7 +4394,9 @@ ${reversed ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:cent
   <div class="r"><span>Received from</span><span dir="auto" style="font-weight:700">${pay.payer_name || t.name}</span></div>
   <div class="r"><span>${ul}</span><span dir="auto">${unit} — ${p.name}</span></div>
   ${t.contract_no ? `<div class="r"><span>Contract no.</span><span dir="ltr">${t.contract_no}</span></div>` : ""}
-  <div class="r"><span>Amount</span><span style="font-weight:700;font-size:1.1em">SAR ${sar(amount)}</span></div>
+  ${rv.onTop ? `<div class="r"><span>Rent</span><span>SAR ${sar(rv.base)}</span></div>
+  <div class="r"><span>VAT ${rv.rate}%</span><span>SAR ${sar(rv.vat)}</span></div>` : ""}
+  <div class="r"><span>${rv.onTop ? "Total received" : "Amount"}</span><span style="font-weight:700;font-size:1.1em">SAR ${sar(amount)}${rv.on && !rv.onTop && rv.vat > 0 ? ` <span style="font-size:.75em;font-weight:400;color:#5C6B67">(incl. VAT SAR ${sar(rv.vat)})</span>` : ""}</span></div>
   <div class="r"><span>Amount in words</span><span>${riyalsInWordsEn(amount)}</span></div>
   <div class="r"><span>Payment method</span><span>${methodEn(pay.method)}</span></div>
   ${pay.reference ? `<div class="r"><span>Reference</span><span dir="ltr">${pay.reference}</span></div>` : ""}

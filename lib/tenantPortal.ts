@@ -350,6 +350,12 @@ export function renderTenantReceiptPage(d: TenantReceiptData, opts: { nonce: str
     : x.applies_to === "past_debt" ? "سداد متأخرات مستأجر سابق"
     : `أجرة ${ul} رقم (${unit})${n > 0 ? ` — ${n === 1 ? "دفعة واحدة" : n === 2 ? "دفعتان" : `${n} دفعات`} (${freqLabel(t.payment_frequency)})` : " — دفعة جزئية"}`;
   const hij = hDate(x.paid_on);
+  /* (تدقيق الجزء 3 #1) ضريبة السند كسند المكتب: في «مضافة فوق الإيجار» الأساس + الضريبة = المستلَم */
+  const vv = { enabled: unitVatApplies(t as any, p as any), rate: Number(p.vat_rate) || 15, inclusive: p.vat_inclusive !== false };
+  const debtPay = !!x.applies_to && x.applies_to !== "rent";
+  const vs = vv.enabled && Number(x.amount) > 0 ? splitVat(Number(x.amount) || 0, debtPay ? { ...vv, inclusive: true } : vv) : null;
+  const onTop = !!vs && !vv.inclusive && !debtPay;
+  const shown = vs ? vs.total : Number(x.amount) || 0;
   const note = String(x.note || "").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "").replace(/\s*[—-]\s*$/, "").trim().slice(0, 1000);
   /* (v104) هوية المكتب: لونه في الخط والعنوان، وشعاره بجانب «سند قبض» */
   const bc = brandInkOf(o) || "#0E3A37";
@@ -368,14 +374,16 @@ export function renderTenantReceiptPage(d: TenantReceiptData, opts: { nonce: str
   <div class="row"><span>استلمنا من</span><b>${esc(x.payer_name || t.name)}</b></div>
   <div class="row"><span>${esc(ul)}</span><b>${esc(unit)} — ${esc(p.name)}</b></div>
   ${t.contract_no ? `<div class="row"><span>رقم العقد</span><b dir="ltr">${esc(t.contract_no)}</b></div>` : ""}
-  <div class="row"><span>المبلغ</span><b style="font-size:18px">${money(x.amount)} ريال سعودي</b></div>
-  <div class="row"><span>المبلغ كتابةً</span><b style="text-align:left;font-weight:600;overflow-wrap:anywhere">${esc(amountInWordsAr(x.amount))}</b></div>
+  ${onTop && vs ? `<div class="row"><span>الإيجار</span><b>${money(vs.base)} ريال</b></div>
+  <div class="row"><span>ضريبة القيمة المضافة ${vv.rate}%</span><b>${money(vs.vat)} ريال</b></div>` : ""}
+  <div class="row"><span>${onTop ? "الإجمالي المستلَم" : "المبلغ"}</span><b style="font-size:18px">${money(shown)} ريال سعودي${vs && !onTop && vs.vat > 0 ? ` <span class="muted" style="font-size:12px;font-weight:400">(شامل ضريبة ${money(vs.vat)})</span>` : ""}</b></div>
+  <div class="row"><span>المبلغ كتابةً</span><b style="text-align:left;font-weight:600;overflow-wrap:anywhere">${esc(amountInWordsAr(shown))}</b></div>
   <div class="row"><span>طريقة الدفع</span><b>${methodAr(x.method)}</b></div>
   ${x.reference ? `<div class="row"><span>المرجع</span><b dir="ltr">${esc(x.reference)}</b></div>` : ""}
   <div class="row"><span>البيان</span><b style="text-align:left">${esc(statement)}</b></div>
   ${note ? `<div class="row"><span>ملاحظة</span><b style="text-align:left;font-weight:600;overflow-wrap:anywhere;white-space:pre-line">${esc(note)}</b></div>` : ""}
   <div class="row"><span>المستلِم</span><b style="text-align:left;overflow-wrap:anywhere">${esc(org || "إدارة الأملاك")}</b></div>
-  <div class="note">سند إلكتروني مستخرج من سجل دفعات المكتب كما سجّلها، ولا يُعدّ إبراءً عمّا سواه من مستحقات.</div>
+  <div class="note">سند إلكتروني مستخرج من سجل دفعات المكتب كما سجّلها، ولا يُعدّ إبراءً عمّا سواه من مستحقات.${vs ? " ليس فاتورة ضريبية." : ""}</div>
 </section>
 <div class="noprint" style="margin-top:14px;display:flex;gap:10px"><button class="btn b-deep" id="pr" type="button">طباعة / حفظ PDF</button></div>
 <div class="foot">عبر منصة وثيق</div>`;
