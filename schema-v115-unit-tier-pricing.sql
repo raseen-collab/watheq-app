@@ -8,7 +8,8 @@
 -- نفس العدّ في لوحة الإدارة.
 --
 -- لا تغيير على: باقة المسوّق (399 سنويًا)، وباقات الجمعيات الشهرية (59/99/149).
--- الحساب المزدوج إن جدّد الاثنين معًا: سعر شريحته + 12 × سعر باقة الجمعيات الشهري (بلا خصم).
+-- الحساب المزدوج (قرار عبيد 10 ديسمبر): اشتراك المكتب يعطي اتحاد الملاك اشتراكًا مجانيًا بنفس المدة
+-- (الباقة الشاملة) — السعر سعر الشريحة وحده، والطلب يُحفظ بباقة جمعيات «full».
 -- لا شهري للأملاك بعد الآن، وباقة «المالك» (basic) لا تُطلب من جديد.
 --
 -- القاعدة هي الحَكَم: المبلغ يُحسب هنا من عدد الوحدات الفعلي — لا يُقبل من المتصفح.
@@ -66,9 +67,9 @@ begin
     return case when p_months = 12 and p_hoa is null then 399 else null end;
   end if;
 
-  if p_prop is not null then                                   -- الأملاك: سنوي بالشريحة فقط
+  if p_prop is not null then                                   -- الأملاك: سنوي بالشريحة فقط، والجمعيات معها مجانًا
     if p_prop <> 'full' or p_months <> 12 then return null; end if;
-    return watheq_unit_tier_price(watheq_office_units(p_uid)) + coalesce(hoa_m * 12, 0);
+    return watheq_unit_tier_price(watheq_office_units(p_uid));
   end if;
 
   return case when p_months = 1 then hoa_m else null end;      -- الجمعيات وحدها: شهري كما كانت
@@ -100,6 +101,8 @@ begin
   if at = 'both' and pp = 'marketer' then return 'bad_plan'; end if;
   -- (v78) المسوّق: باقته marketer وحدها، سنويًّا
   if at = 'marketer' and (pp is distinct from 'marketer' or hp is not null or p_months <> 12) then return 'bad_plan'; end if;
+  -- (10 ديسمبر) المزدوج: اشتراك المكتب يشمل اتحاد الملاك مجانًا بنفس المدة — الشاملة
+  if at = 'both' and pp = 'full' then hp := 'full'; end if;
   u := case when pp in ('full', 'basic') then watheq_office_units(uid) else null end;
   price := watheq_sub_price2(uid, pp, hp, p_months);
   if price is null then return 'bad_plan'; end if;

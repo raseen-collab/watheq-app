@@ -48,8 +48,7 @@ export function subPrice(prop: PropPlan | null, hoa: HoaPlan | null, months: num
   if (prop === "marketer") return months === 12 && !hoa ? MARKETER_YEARLY : null;
   if (prop) {
     if (prop !== "full" || months !== 12) return null;   // لا شهري ولا «باقة المالك» بعد v115
-    const t = unitTierPrice(units);
-    return t === null ? null : t + (h ? h.monthly * 12 : 0);
+    return unitTierPrice(units);                          // (10 ديسمبر) الجمعيات معها مجانًا بنفس المدة
   }
   return months === 1 ? h!.monthly : null;               // الجمعيات وحدها: شهري كما كانت
 }

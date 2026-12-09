@@ -89,6 +89,8 @@ async function applySubPayment(input: PaymentInput): Promise<RecordResult> {
     return { ok: false, error: "هذا الحساب بلا باقة مدفوعة — اختر الباقة قبل التسجيل، وإلا يبقى في وضع التجربة عند صاحبه." };
   }
   if (hoaPlan && !isBoth) return { ok: false, error: "باقة الجمعيات المنفصلة للحساب المزدوج فقط." };
+  /* (قرار عبيد 10 ديسمبر) اشتراك المكتب في الحساب المزدوج يعطي اتحاد الملاك اشتراكًا مجانيًا بنفس المدة */
+  const effHoa = hoaPlan || (isBoth && plan === "full" ? "full" : null);
 
   // التمديد من أبعد الثلاثة: اليوم، نهاية الاشتراك الساري، نهاية التجربة السارية —
   // فلا يخسر أيامه من جدّد مبكرًا، ولا من اشترك وتجربته لم تنتهِ (تدقيق 9 ديسمبر:
@@ -130,7 +132,7 @@ async function applySubPayment(input: PaymentInput): Promise<RecordResult> {
       amount,
       plan,
       method: input.method || null,
-      note: [input.note || "", hoaPlan ? `باقة الجمعيات: ${hoaPlan}` : ""].filter(Boolean).join(" · ") || null,
+      note: [input.note || "", effHoa ? `باقة الجمعيات: ${effHoa}${!hoaPlan ? " (مجانًا مع باقة المكتب)" : ""}` : ""].filter(Boolean).join(" · ") || null,
       extended_to: extended.toISOString(),
     }).select("id").single();
     if (!ie) { paymentId = (ins as any)?.id ?? null; break; }
@@ -143,7 +145,7 @@ async function applySubPayment(input: PaymentInput): Promise<RecordResult> {
      المحاولة فتُسجَّل دفعتان لتجديد واحد. الذرّية الكاملة تحتاج دالة SQL واحدة. */
   const patch: Record<string, any> = { subscribed_until: extended.toISOString() };
   if (plan) patch.plan = plan;
-  if (hoaPlan) patch.hoa_plan = hoaPlan;
+  if (effHoa) patch.hoa_plan = effHoa;
   const { error: ue } = await db.from("profiles").update(patch).eq("id", input.userId);
   if (ue) {
     const { error: rb } = await db.from("subscription_payments").delete().eq("id", paymentId);

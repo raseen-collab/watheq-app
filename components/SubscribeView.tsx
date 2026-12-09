@@ -68,7 +68,9 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
      والاثنان معًا سنة كاملة (الجمعيات 12 × سعرها الشهري) — نفس watheq_sub_price2 */
   const effMonths = prop ? 12 : 1;
   const tier = unitTier(units);
-  const total = useMemo(() => subPrice(prop, hoa, effMonths, units), [prop, hoa, effMonths, units]);
+  /* (10 ديسمبر) المزدوج مع باقة المكتب: الجمعيات مجانًا — القاعدة تحفظها «الشاملة» */
+  const sendHoa = accountType === "both" && prop ? null : hoa;
+  const total = useMemo(() => subPrice(prop, sendHoa, effMonths, units), [prop, sendHoa, effMonths, units]);
 
   const open = claims.find((c) => c.status === "pending" || c.status === "processing");
   const lastRejected = !open ? claims.find((c) => c.status === "rejected") : undefined;
@@ -88,7 +90,7 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
     try {
       const r = await fetch("/api/subscribe", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prop, hoa, months: effMonths, payer, ref, date }),
+        body: JSON.stringify({ prop, hoa: sendHoa, months: effMonths, payer, ref, date }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) { setErr(j.error || "تعذّر الإرسال — أعد المحاولة."); return; }
@@ -182,7 +184,14 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
             </section>
           )}
 
-          {hasHoa && (
+          {hasHoa && accountType === "both" && prop && (
+            <section className="bg-white border border-line rounded-2xl p-5">
+              <h2 className="font-display font-bold text-deep mb-2">2) اتحاد الملاك</h2>
+              <p className="text-sm text-deep">🎁 مشمول مجانًا مع باقة المكتب بنفس المدة — {HOA_PLANS.find((x) => x.id === "full")?.name} ({HOA_PLANS.find((x) => x.id === "full")?.note}).</p>
+            </section>
+          )}
+
+          {hasHoa && !(accountType === "both" && prop) && (
             <section className="bg-white border border-line rounded-2xl p-5">
               <h2 className="font-display font-bold text-deep mb-3">{accountType === "both" ? "2) باقة اتحاد الملاك" : "1) اختر الباقة"}</h2>
               <div className="grid sm:grid-cols-2 gap-3">
@@ -200,7 +209,6 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
           {!marketer && <section className="bg-white border border-line rounded-2xl p-5 text-lg">
             الإجمالي: <b className="text-deep">{total === null ? "—" : `${sar(total)} ريال`}</b>
             <span className="text-xs text-muted"> {effMonths === 12 ? "لمدة سنة" : "لمدة شهر"}</span>
-            {prop && hoa && <p className="text-xs text-muted mt-2">مع الأملاك تُجدَّد الجمعيات سنة كاملة أيضًا (12 × سعرها الشهري).</p>}
           </section>}
           {marketer && (
             <section className="bg-white border border-line rounded-2xl p-5 text-lg">

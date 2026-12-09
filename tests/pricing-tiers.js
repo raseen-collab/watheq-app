@@ -17,7 +17,7 @@ t("مكتب سنوي 72", P.subPrice("full", null, 12, 72) === 990);
 t("مكتب شهري ممنوع", P.subPrice("full", null, 1, 72) === null);
 t("باقة المالك القديمة لا تُطلب", P.subPrice("basic", null, 12, 5) === null);
 t("بلا عدد وحدات لا سعر", P.subPrice("full", null, 12, null) === null);
-t("مزدوج: 990 + 12×149 = 2778", P.subPrice("full", "full", 12, 72) === 2778);
+t("مزدوج: اتحاد الملاك مجانًا مع المكتب ← 990", P.subPrice("full", "full", 12, 72) === 990);
 t("مزدوج شهري ممنوع", P.subPrice("full", "pro", 1, 72) === null);
 t("جمعيات وحدها شهري 99", P.subPrice(null, "pro", 1, null) === 99);
 t("جمعيات وحدها سنوي غير متاح", P.subPrice(null, "pro", 12, null) === null);
