@@ -76,7 +76,7 @@ export default function OfficeChat() {
   // فهرس الأسماء: تُعرض «شقة 106 — سعود · عمارة قباء» بجانب كل رسالة أينما كنت
   useEffect(() => {
     let alive = true;
-    supabase.from("properties").select("id, name, property_type, tenants(id, name, unit)").limit(500)
+    supabase.from("properties").select("id, name, property_type, tenants(id, name, unit)").is("archived_at", null).limit(500)
       .then(({ data }) => {
         if (!alive) return;
         const props: Record<string, string> = {}; const tenants: Record<string, string> = {};

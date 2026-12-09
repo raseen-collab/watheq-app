@@ -114,6 +114,7 @@ export async function GET(req: Request) {
     const { data: props } = await db
       .from("properties").select("*, tenants(*)").eq("user_id", p.id)
       .eq("is_demo", false)                                   // التجريبي لا يوقظ أحدًا فجرًا
+      .is("archived_at", null)                                // (v117) المؤرشف لا يُبلَّغ عنه
       // مكتب بمئات الوحدات: بلا هذا الحدّ الصريح قد تُقصّ الوحدات بصمت فيخرج ملخّص ناقص
       .limit(2000, { referencedTable: "tenants" });
     /* 30 سبتمبر 2026: كان يخرج هنا لكل حساب بلا عقارات — فمدير الجمعية لا يصله ملخّص

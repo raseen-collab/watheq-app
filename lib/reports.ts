@@ -98,7 +98,7 @@ type Enriched = {
 
 /** يجلب كل مستأجري المالك مع حالتهم المحسوبة بنفس منطق اللوحة */
 async function enrichedTenants(db: DB, profile: any): Promise<{ properties: any[]; rows: Enriched[] }> {
-  const { data: props } = await db.from("properties").select("*, tenants(*)").eq("user_id", profile.id);
+  const { data: props } = await db.from("properties").select("*, tenants(*)").eq("user_id", profile.id).is("archived_at", null);   // (v117)
   const properties = props || [];
   const rows: Enriched[] = [];
   properties.forEach((p: any) => {

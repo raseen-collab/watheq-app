@@ -95,7 +95,7 @@ export default function TeamSection() {
       supabase.from("team_invites").select("*")
         .eq("owner_id", user.id).is("used_at", null).gt("expires_at", new Date().toISOString())
         .order("created_at", { ascending: false }),
-      supabase.from("properties").select("id, name").eq("user_id", user.id).order("name").limit(2000),
+      supabase.from("properties").select("id, name").eq("user_id", user.id).is("archived_at", null).order("name").limit(2000),
     ]);
     setProps((p.data as Prop[]) || []);
     setMembers((m.data as Member[]) || []);

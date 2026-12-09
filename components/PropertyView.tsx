@@ -1159,6 +1159,19 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     return true;
   }
 
+  /** (v117) أرشفة بدل الحذف: يختفي من اللوحة والتذكيرات، وتبقى دفعاته وتقاريره ودفتر المكتب كما هي */
+  async function archiveProperty() {
+    if (!active) return;
+    if (!(await wqConfirm(`أرشفة «${active.name}»؟\n\nيختفي من اللوحة والتذكيرات والتقرير اليومي، ولا يُعدّ في وحدات اشتراكك.\nتبقى دفعاته ومصروفاته وسنداته وتقارير أشهره السابقة كما هي، وتسترجعه متى شئت من «العقارات المؤرشفة» أسفل اللوحة.`))) return;
+    const { data, error } = await supabase.from("properties").update({ archived_at: new Date().toISOString() }).eq("id", active.id).select("id");
+    if (error) { console.error("Watheq archive error:", error); return notify("err", friendlyError(error.message)); }
+    if (!data?.length) return notify("err", "الأرشفة تحتاج صلاحية تعديل العقار — اطلبها من صاحب المكتب.");
+    const rest = items.filter((p) => p.id !== active.id);
+    setItems(rest); setActiveId(rest[0]?.id || null); setModal(null);
+    notify("ok", `أُرشف «${active.name}» — تجده في «العقارات المؤرشفة» أسفل اللوحة.`);
+    router.refresh();
+  }
+
   async function deleteProperty() {
     if (!active) return;
     /**
@@ -1167,7 +1180,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
      * نسمّي ما سيضيع بالأرقام ونطلب كتابة اسم العقار حرفيًّا.
      */
     const n = active.tenants.length;
-    const warn = `⚠️ حذف نهائي لا رجعة فيه\n\nالعقار: ${active.name}\nسيُحذف معه: ${n} ${n === 1 ? ul : ul + " (وكل عقودها)"}, وكل الدفعات والمصروفات والملاحظات المرتبطة به.\n\nلا يُحذف عقار فيه أمانات برصيد، ولا عقار قديم فيه دفعات أشهر سابقة (تتغيّر تقاريرها).\n\nإن كنت تريد نسخة، صدّرها أولًا من الإعدادات.\n\nاكتب اسم العقار للتأكيد:`;
+    const warn = `⚠️ حذف نهائي لا رجعة فيه\n\nالعقار: ${active.name}\nسيُحذف معه: ${n} ${n === 1 ? ul : ul + " (وكل عقودها)"}, وكل الدفعات والمصروفات والملاحظات المرتبطة به.\n\nلا يُحذف عقار فيه أمانات برصيد، ولا عقار قديم فيه دفعات أشهر سابقة (تتغيّر تقاريرها) — أرشفه بدلًا من ذلك.\n\nإن كنت تريد نسخة، صدّرها أولًا من الإعدادات.\n\nاكتب اسم العقار للتأكيد:`;
     const typed = prompt(warn);
     if (typed === null) return;
     if (typed.trim() !== active.name.trim()) return notify("err", "الاسم غير مطابق — أُلغي الحذف.");
@@ -3294,7 +3307,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       )}
       {modal?.kind === "editProp" && active && (
         <PropertyModal open initial={active} orgName={orgName} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
-          onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} />
+          onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} onArchive={demo ? undefined : archiveProperty} />
       )}
       {modal?.kind === "afterProp" && active && active.id === modal.id && (
         <AfterPropModal propertyName={active.name} unitWord={ul} demo={demo}
@@ -4546,9 +4559,9 @@ function MetersEditor({ value, onChange }: { value: PropertyMeter[] | null | und
   );
 }
 
-function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 10, officeImminent = 5, officeExpiring = 60, onClose, onSubmit, onDelete }: {
+function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 10, officeImminent = 5, officeExpiring = 60, onClose, onSubmit, onDelete, onArchive }: {
   open: boolean; initial?: Property; orgName: string; ownerNames?: string[]; officeSoon?: number; officeImminent?: number; officeExpiring?: number; onClose: () => void;
-  onSubmit: (d: any) => void | Promise<void>; onDelete?: () => void;
+  onSubmit: (d: any) => void | Promise<void>; onDelete?: () => void; onArchive?: () => void;
 }) {
   const [d, setD] = useState<any>(initial || { property_type: "residential", manager: orgName });
   /* v78: ضغطتان سريعتان على «حفظ» كانتا تُنشئان عقارين — الزر يتعطّل حتى ينتهي الحفظ */
@@ -4746,8 +4759,17 @@ function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 1
       {/* كان رابطًا أحمر ملاصقًا لزرّي حفظ وإلغاء بلا فاصل — وحذف العقار
           يأخذ وحداته وعقوده ودفعاته. نفس معالجة «حذف الحساب» في الإعدادات:
           قسم مستقلّ بإطار وتحذير وتوجيه لتصدير نسخة أولًا. */}
+      {onArchive && (
+        <div className="mt-6 border border-line bg-white rounded-xl p-3.5">
+          <div className="text-sm font-bold text-deep mb-1">🗄️ لم تعد تدير هذا العقار؟</div>
+          <p className="text-xs text-muted leading-relaxed mb-3">
+            أرشفه بدل حذفه: يختفي من اللوحة والتذكيرات ولا يُعدّ في وحدات اشتراكك، وتبقى دفعاته وتقاريره وسنداته كما هي. تسترجعه متى شئت.
+          </p>
+          <button type="button" className="btn btn-ghost text-xs" onClick={onArchive}>أرشفة العقار</button>
+        </div>
+      )}
       {onDelete && (
-        <div className="mt-6 border border-[#F5C6C2] bg-[#FFF5F4] rounded-xl p-3.5">
+        <div className={`${onArchive ? "mt-3" : "mt-6"} border border-[#F5C6C2] bg-[#FFF5F4] rounded-xl p-3.5`}>
           <div className="text-sm font-bold text-[#a5322c] mb-1">⚠️ منطقة خطرة</div>
           <p className="text-xs text-[#7a3b36] leading-relaxed mb-3">
             حذف العقار يأخذ معه كل وحداته وعقودها ودفعاتها ومصروفاتها وملاحظاتها — بلا رجعة.
