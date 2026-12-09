@@ -68,6 +68,16 @@ t("summary vat 1500", S[0].vat === 1500);
 t("summary total 14500", S[0].total === 14500);
 t("summary taxable base 10000 (vat rows only)", S[0].taxableBase === 10000);
 
+/* (تدقيق 9 ديسمبر #3) بائعان في الشهر نفسه: إيجار باسم المالك 10,000+1,500 وأتعاب المكتب 1,000+150 ← صفّان */
+{
+  const mk = (seller, vat, base, v) => ({ issue_date: "2026-11-05", base, vat: v, total: base + v, seller, seller_vat: vat, voided: false, cancelledByNote: false });
+  const S2 = monthlySummary([mk("سعد المالك", "311111111111113", 10000, 1500), mk("مكتب التجربة", "300000000000003", 1000, 150)]);
+  const office = S2.find((r) => r.seller_vat === "300000000000003"), owner = S2.find((r) => r.seller_vat === "311111111111113");
+  t("summary split by seller: 2 rows", S2.length === 2);
+  t("office VAT 150 only", office && office.vat === 150 && office.base === 1000);
+  t("owner VAT 1500 in owner's row", owner && owner.vat === 1500 && owner.seller === "سعد المالك");
+}
+
 /* 9) المستأجر وقت الفاتورة (holderOf) يغلب ساكن الوحدة الحالي */
 L = exportLines({ invoices: [inv({ no: "INV-14", d: "2026-11-03", a: 3000, t: "T2", p: "P2", ve: false })], tenants, props, issuer,
   holderOf: () => ({ name: "مستأجر سابق", unit: "103" }) });

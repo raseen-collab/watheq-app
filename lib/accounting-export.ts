@@ -114,16 +114,21 @@ export function exportLines(input: {
  * - فاتورة ملغاة قبل v95 (بلا إشعار): خارج المجاميع كما كانت.
  */
 export function monthlySummary(lines: ExportLine[]) {
-  const m = new Map<string, { month: string; count: number; base: number; vat: number; total: number; taxableBase: number }>();
+  /* (تدقيق 9 ديسمبر #3) صف لكل (شهر، بائع): ضريبة إيجار «الفاتورة باسم المالك» تخصّ إقرار المالك
+     لا إقرار المكتب — كانت تُجمع مع ضريبة أتعاب المكتب في رقم واحد. */
+  type Row = { month: string; seller: string; seller_vat: string; count: number; base: number; vat: number; total: number; taxableBase: number };
+  const m = new Map<string, Row>();
   for (const l of lines) {
     if (l.voided && !l.cancelledByNote) continue;
-    const k = l.issue_date.slice(0, 7) || "—";
-    const s = m.get(k) || { month: k, count: 0, base: 0, vat: 0, total: 0, taxableBase: 0 };
+    const month = l.issue_date.slice(0, 7) || "—";
+    const sv = (l.seller_vat || "").trim();
+    const k = `${month}|${sv || "name:" + (l.seller || "").trim()}`;
+    const s = m.get(k) || { month, seller: l.seller || "", seller_vat: sv, count: 0, base: 0, vat: 0, total: 0, taxableBase: 0 };
     s.count++; s.base = r2(s.base + l.base); s.vat = r2(s.vat + l.vat); s.total = r2(s.total + l.total);
     if (l.vat !== 0) s.taxableBase = r2(s.taxableBase + l.base);
     m.set(k, s);
   }
-  return [...m.values()].sort((a, b) => a.month.localeCompare(b.month));
+  return [...m.values()].sort((a, b) => a.month.localeCompare(b.month) || a.seller.localeCompare(b.seller));
 }
 
 export const EXPORT_HEAD = ["رقم الفاتورة", "تاريخ الإصدار", "تاريخ الاستحقاق", "نوع المستند في وثيق", "العميل", "العقار", "المالك", "الوحدة", "البيان",
