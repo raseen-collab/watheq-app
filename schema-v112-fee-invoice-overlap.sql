@@ -12,7 +12,7 @@
 create or replace function public.watheq_fee_invoice_no_overlap()
 returns trigger
 language plpgsql
-security definer
+security invoker   -- يقرأ فواتير العقار نفسه فقط — تكفيه صلاحيات المستخدم (RLS)
 set search_path = public
 as $$
 declare clash record;
