@@ -2226,7 +2226,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           <a href={waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")} target="_blank" rel="noreferrer"
              className="btn btn-wa text-xs mt-2" onClick={(e) => { e.preventDefault(); openExternal(waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")); }}>💬 أرسل بياناتك على واتساب</a>
         </div>
-        <PropertyModal open={modal?.kind === "newProp"} orgName={orgName} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
+        <PropertyModal open={modal?.kind === "newProp"} orgName={orgName} officeVat={issuer?.vat_number || null} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       </div>
     );
   }
@@ -2468,7 +2468,17 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           </div>
         );
         const act = "btn btn-ghost text-xs bg-white min-h-[36px]";
+        /* (محاكاة 10 ديسمبر 🔴) ضريبة مفعّلة بلا رقم ضريبي صحيح للمؤجّر: التقارير تطرحها والتذكير يذكرها */
+        const vatNoSeller = !!p.vat_enabled && !isValidVatNo((p as any).rent_seller === "owner" ? (p as any).owner_vat_number : issuer?.vat_number)
+          && (p.tenants || []).some((t) => unitVatApplies(t as any, p as any));
         return (
+          <>
+          {vatNoSeller && (
+            <div className="mb-3 rounded-xl px-3 py-2.5 border text-sm bg-[#FBE9E7] border-[#F5C6C2] text-[#8f2b26] flex flex-wrap items-center gap-2">
+              <span className="flex-1 min-w-[12rem] leading-relaxed">⚠️ الضريبة مفعّلة على هذا العقار ولا رقم ضريبي صحيح {(p as any).rent_seller === "owner" ? "للمالك" : "للمكتب"} — من لم يسجّل لا يحصّلها، وتقرير المالك يطرحها والتذكير يذكرها. أضف الرقم أو أطفئ الضريبة.</span>
+              {isManager && <button type="button" className="btn btn-ghost text-xs bg-white min-h-[36px]" onClick={() => setModal({ kind: "editProp" })}>بيانات العقار</button>}
+            </div>
+          )}
           <section className="bg-white border border-line rounded-2xl shadow-sm p-4 max-sm:p-3 mb-4 max-sm:mb-3" aria-labelledby="today-h">
             {/* (25 نوفمبر — التقييم الثالث) على الجوال: سطر ملخّص ينفتح بلمسة — كان «اليوم» وحده
                 يدفع أول مستأجر ~300px. على الكمبيوتر مفتوح دائمًا كما كان. */}
@@ -2550,6 +2560,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
             )}
             </div>
           </section>
+          </>
         );
       })()}
       {/**
@@ -3312,10 +3323,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           كان يبقى مركَّبًا ويكتفي بإخفاء نفسه، فتبقى بيانات آخر إدخال ظاهرة
           في المرة التالية — لأن useState لا يُعاد تشغيله إلا عند التركيب. */}
       {modal?.kind === "newProp" && (
-        <PropertyModal open orgName={orgName} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
+        <PropertyModal open orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       )}
       {modal?.kind === "editProp" && active && (
-        <PropertyModal open initial={active} orgName={orgName} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
+        <PropertyModal open initial={active} orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
           onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} onArchive={demo ? undefined : archiveProperty} />
       )}
       {modal?.kind === "afterProp" && active && active.id === modal.id && (
@@ -4572,8 +4583,8 @@ function MetersEditor({ value, onChange }: { value: PropertyMeter[] | null | und
   );
 }
 
-function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 10, officeImminent = 5, officeExpiring = 60, onClose, onSubmit, onDelete, onArchive }: {
-  open: boolean; initial?: Property; orgName: string; ownerNames?: string[]; officeSoon?: number; officeImminent?: number; officeExpiring?: number; onClose: () => void;
+function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = [], officeSoon = 10, officeImminent = 5, officeExpiring = 60, onClose, onSubmit, onDelete, onArchive }: {
+  open: boolean; initial?: Property; orgName: string; officeVat?: string | null; ownerNames?: string[]; officeSoon?: number; officeImminent?: number; officeExpiring?: number; onClose: () => void;
   onSubmit: (d: any) => void | Promise<void>; onDelete?: () => void; onArchive?: () => void;
 }) {
   const [d, setD] = useState<any>(initial || { property_type: "residential", manager: orgName });
@@ -4704,6 +4715,13 @@ function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 1
             تُفصل قيمة الإيجار الأساسي عن الضريبة في كشوف الحساب والفواتير.
             {isCommercial(d.property_type) ? " الإيجار التجاري خاضع للضريبة إن كان المؤجّر مسجّلًا فيها؛ والسكني معفى." : ""}
           </p>
+          {/* (محاكاة 10 ديسمبر 🔴) الضريبة تُحسب في التقارير والتذكير حتى بلا رقم ضريبي للمؤجّر — من لم يسجّل لا يحصّلها */}
+          {d.vat_enabled && !isValidVatNo(d.rent_seller === "owner" ? d.owner_vat_number : officeVat) && (
+            <p className="text-xs mt-2 rounded-lg px-3 py-2 bg-[#FBE9E7] border border-[#F5C6C2] text-[#a5322c] leading-relaxed">
+              ⚠️ لا رقم ضريبي صحيح {d.rent_seller === "owner" ? "للمالك (أضفه في بيانات المالك)" : "للمكتب (أضفه من الإعدادات ← بيانات المكتب)"}.
+              من لم يسجّل في ضريبة القيمة المضافة لا يحصّلها: بدونه تُطرح الضريبة من صافي المالك وتُذكر في رسائل التذكير بلا وجه. أضف الرقم أو أطفئ الضريبة.
+            </p>
+          )}
           {d.vat_enabled && (
             <div className="mt-3 border-t border-line pt-3">
               <span className="block text-sm font-semibold mb-1">المطالبة/الفاتورة باسم من؟</span>
