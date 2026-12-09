@@ -51,7 +51,11 @@ t("تهريب اسم المكتب والعقار والمستأجر", m.includes
 t("مهمة متأخرة", m.includes("(متأخرة منذ 3 أيام)"));
 t("الثوابت بسطر", m.includes("في التنفيذ القضائي: عقدان") && m.includes("ديون على مستأجرين سابقين: 1"));
 t("لا رابط خام ولا /late نصًّا", !m.includes("https://") && !m.includes("/late"));
-t("لا أخبار ⇒ لا إرسال", !G.digestHasNews({ ...base, late: { ...base.late, count: 0, fresh: [] }, dueSoon: { within: 5, items: [] }, expiring: [] }));
+t("لا أخبار ⇒ لا إرسال", !G.digestHasNews({ ...base, late: { ...base.late, count: 0, fresh: [] }, dueSoon: { within: 5, items: [] }, expiring: [], tasks: [] }));
+/* (محاكاة 10 ديسمبر) يوم فيه مهمة فقط يُرسَل، وصيغة الجرّ بعد «على» */
+t("مهمة وحدها ⇒ إرسال", G.digestHasNews({ ...base, late: { ...base.late, count: 0, fresh: [] }, dueSoon: { within: 5, items: [] }, expiring: [] }));
+t("على عقدين / على وحدتين", G.formatDigest({ ...base, late: { ...base.late, count: 2 }, carried: { amount: 7500, count: 2 } }).includes("على عقدين")
+  && G.formatDigest({ ...base, carried: { amount: 7500, count: 2 } }).includes("على وحدتين"));
 t("لا متأخرات", G.formatDigest({ ...base, late: { count: 0, total: 0, fresh: [], sinceLast: false } }).includes("🟢 لا متأخرات"));
 const jm = G.formatDigest({ ...base, hasProps: false, yesterday: null, hoa: ["🏗️ <b>جمعيات الملاك (1)</b>", "🔴 ملّاك متأخرون: <b>2</b>"] });
 t("جمعية وحدها: بلا خلاصة عقارات", !jm.includes("تحصيل أمس") && jm.includes("جمعيات الملاك"));

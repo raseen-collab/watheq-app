@@ -100,6 +100,8 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
 }) {
   // تبويبان: المعروضات (ما عندك) والطلبات (ما يبحث عنه الناس) — والمطابقة تربطهما
   const [tab, setTab] = useState<"listings" | "requests">("listings");
+  /* (محاكاة 10 ديسمبر) الطلبات حالة حيّة هنا: إضافتها أو إغلاقها تظهر فورًا في المطابقة وبعد تبديل التبويب */
+  const [reqs, setReqs] = useState<SeekerRequest[]>(requests || []);
   const supabase = createClient();
   const router = useRouter();
   const [items, setItems] = useState<Listing[]>(initial || []);
@@ -177,9 +179,11 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
   async function confirmAvailable(l: Listing) {
     setBusy(l.id);
     const d = today();
-    const { error } = await supabase.from("listings").update({ last_confirmed_at: d }).eq("id", l.id);
+    const { data: _up, error } = await supabase.from("listings").update({ last_confirmed_at: d }).eq("id", l.id).select("id");
     setBusy(null);
     if (error) return handleErr(error);
+    /* (محاكاة 10 ديسمبر) تحديث رفضته السياسات يرجع بلا خطأ وبصفر صفوف — لا نجاح وهمي */
+    if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === l.id ? { ...x, last_confirmed_at: d } : x)));
   }
 
@@ -187,17 +191,21 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
   async function ackAuthorization(l: Listing, ack: boolean) {
     setBusy(l.id);
     const v = ack ? new Date().toISOString() : null;
-    const { error } = await supabase.from("listings").update({ authorization_ack_at: v }).eq("id", l.id);
+    const { data: _up, error } = await supabase.from("listings").update({ authorization_ack_at: v }).eq("id", l.id).select("id");
     setBusy(null);
     if (error) return handleErr(error);
+    /* (محاكاة 10 ديسمبر) تحديث رفضته السياسات يرجع بلا خطأ وبصفر صفوف — لا نجاح وهمي */
+    if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === l.id ? { ...x, authorization_ack_at: v } : x)));
   }
 
   async function setStatus(l: Listing, status: ListingStatus) {
     setBusy(l.id);
-    const { error } = await supabase.from("listings").update({ status }).eq("id", l.id);
+    const { data: _up, error } = await supabase.from("listings").update({ status }).eq("id", l.id).select("id");
     setBusy(null);
     if (error) return handleErr(error);
+    /* (محاكاة 10 ديسمبر) تحديث رفضته السياسات يرجع بلا خطأ وبصفر صفوف — لا نجاح وهمي */
+    if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === l.id ? { ...x, status } : x)));
   }
 
@@ -217,7 +225,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
     );
   }
 
-  const activeReq = requests.filter((r) => String(r.status || "active") === "active").length;
+  const activeReq = reqs.filter((r) => String(r.status || "active") === "active").length;
 
   return (
     <div>
@@ -278,7 +286,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
       )}
 
       {tab === "requests" ? (
-        <div className="mt-4"><RequestsPanel initial={requests} listings={items} prefill={prefill} onPrefillUsed={() => setPrefill(null)} /></div>
+        <div className="mt-4"><RequestsPanel initial={reqs} listings={items} prefill={prefill} onPrefillUsed={() => setPrefill(null)} onChange={setReqs} /></div>
       ) : (<>
 
       {/* الأرقام التي تهمّ فعلًا — وكل رقم يفتح ما يعدّه */}
@@ -345,7 +353,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
         </div>
 
         <div className="flex items-center gap-2 mt-3 pt-3 border-t border-line flex-wrap">
-          <span className="text-sm font-semibold text-deep">{shown.length} {shown.length === 1 ? "معروض" : "معروضًا"}</span>
+          <span className="text-sm font-semibold text-deep">{shown.length} {shown.length === 1 ? "معروض" : shown.length % 100 >= 3 && shown.length % 100 <= 10 ? "معروضات" : "معروضًا"}</span>
           {filtered && <button className="text-xs text-muted underline underline-offset-4 min-h-[36px]" onClick={clearFilters}>مسح الفلاتر</button>}
           <div className="grid grid-cols-[1fr_1fr_auto] sm:flex items-center gap-2 w-full sm:w-auto sm:ms-auto">
             <label className="flex items-center gap-1.5 text-xs text-muted min-w-0">
@@ -402,7 +410,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
         <div className={view === "cards" ? "mt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3" : "mt-3 flex flex-col gap-2"}>
           {shown.map((l) => (
             <Card key={l.id} l={l} compact={view === "list"} cover={covers[l.id]} adOrg={orgName} adPhone={issuer?.billing_phone} marketer={marketer} issuer={issuer}
-              brokerages={brokerages} requests={requests} busy={busy === l.id}
+              brokerages={brokerages} requests={reqs} busy={busy === l.id}
               onConfirm={() => confirmAvailable(l)} onEdit={() => setForm({ editing: l })} onAck={(a) => ackAuthorization(l, a)}
               onStatus={(st) => setStatus(l, st)} onRemove={() => remove(l)} onPhotosClosed={refreshCovers} />
           ))}
@@ -897,7 +905,7 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
           </div>
         </F>
 
-        <F label="ملاحظة" hint="اختياري">
+        <F label="ملاحظة داخلية" hint="لا تظهر للزبون ولا في الإعلانات">
           <input className="fld" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} />
         </F>
 

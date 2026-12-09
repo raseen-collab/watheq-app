@@ -983,6 +983,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       name: "", phone: "", national_id: "", vat_number: null, billing_address: null, contract_no: "", contract_start: today(), contract_end: null,
       first_due: null, paid_periods: 0, partial_amount: 0, carried_debt: 0, carried_debt_note: null,
       status: "active", move_out_date: null,
+      /* (محاكاة 10 ديسمبر) المدة والتقويم كانا يُورثان من العقد السابق («2 شهرًا» هجري) فيمرّ عقد قصير بصمت.
+         المدة الافتراضية لدورة السداد، والتقويم ميلادي إلا إن غيّره المكتب أو أدخل البداية بالهجري */
+      contract_periods: null, calendar: "gregorian", last_installment: null,
       /* قراءة التسليم للجديد = قراءة الخروج للسابق */
       meter_elec_in: x.meter_elec_out || x.meter_elec_in || "", meter_water_in: x.meter_water_out || x.meter_water_in || "",
     } } as any);
@@ -2291,10 +2294,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const pct = allRows.length ? Math.round(((allRows.length - lateRows.length) / allRows.length) * 100) : 100;
 
 
-  /* المنتهي ولم يُجدَّد يتقدّم على ما يقترب (أيام سالبة أولًا) — كان الشريط لا يذكره أصلًا */
-  const expiringSoon = allRows
-    .filter((r) => renewalDue(r.t, r.st) && !r.t.litigation)
-    .sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0))[0];
+  /* (محاكاة 10 ديسمبر) الأقرب انتهاءً مما يمكن التصرّف فيه أولًا (0 فأكثر)، وإلا الأحدث انتهاءً —
+     كان يعرض «انتهى منذ 98 يومًا» ويخفي «ينتهي بعد 4 أيام» */
+  const renewRows = allRows.filter((r) => renewalDue(r.t, r.st) && !r.t.litigation);
+  const expiringSoon = renewRows.filter((r) => (r.st.daysToEnd ?? 0) >= 0).sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0))[0]
+    || renewRows.slice().sort((a, b) => (b.st.daysToEnd || 0) - (a.st.daysToEnd || 0))[0];
   const editingBase = modal?.kind === "tenant" && modal.id ? tenants.find((t) => t.id === modal.id) : undefined;
   /* عند التأجير الجديد نمرّر الدين المرحَّل مُهيّأً في النموذج فلا يُنسى */
   const editing = editingBase && (modal as any)?.preset
@@ -4417,7 +4421,7 @@ function AddNote({ onAdd, unitWord }: {
             الآن يرتبط بالخانة نفسها بمعرّفها (30 سبتمبر 2026) */}
         <div className="flex items-center gap-1.5 text-[11px] text-muted ms-auto">
           <label htmlFor="note-due">ذكّرني في</label>
-          <span className="w-44"><DateField id="note-due" value={due} onChange={(v) => setDue(v)} /></span>
+          <span className="w-full sm:w-52"><DateField id="note-due" value={due} onChange={(v) => setDue(v)} /></span>
         </div>
       </div>
       <p className="text-[10px] text-muted mt-1.5">

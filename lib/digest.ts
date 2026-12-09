@@ -119,8 +119,11 @@ export function groupedLines(items: DigestItem[], line: (it: DigestItem) => stri
 const countAr = (n: number, one: string, two: string, few: string, many = one) =>
   n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? `${n} ${few}` : `${n} ${many}`;
 export const contractsAr = (n: number) => countAr(n, "عقد واحد", "عقدان", "عقود", "عقدًا");
+/** صيغة الجرّ بعد «على»: «على عقدين» لا «على عقدان» */
+export const contractsGenAr = (n: number) => countAr(n, "عقد واحد", "عقدين", "عقود", "عقدًا");
 export const paymentsAr = (n: number) => countAr(n, "دفعة واحدة", "دفعتان", "دفعات", "دفعة");
 export const unitsAr = (n: number) => countAr(n, "وحدة واحدة", "وحدتان", "وحدات", "وحدة");
+export const unitsGenAr = (n: number) => countAr(n, "وحدة واحدة", "وحدتين", "وحدات", "وحدة");
 /** «يوم» · «يومين» · «5 أيام» · «14 يومًا» — المدة في سطر «يستحق خلال …» */
 export const withinAr = (n: number) => (n === 1 ? "يوم" : n === 2 ? "يومين" : n % 100 >= 3 && n % 100 <= 10 ? `${n} أيام` : `${n} يومًا`);
 
@@ -146,7 +149,8 @@ export type DigestData = {
 
 /** هل في الملخّص ما يستحق إرساله؟ (نفس شرط الإرسال السابق) */
 export function digestHasNews(d: DigestData): boolean {
-  return !!(d.dueSoon.items.length || d.late.count || d.expiring.length || d.compliance.length || d.listings.length || d.matches.length || d.hoa.length);
+  /* (محاكاة 10 ديسمبر) المهام وحدها تكفي للإرسال — نموذج المهمة يَعِد بظهورها في تليجرام حتى تُغلق */
+  return !!(d.dueSoon.items.length || d.late.count || d.expiring.length || d.compliance.length || d.listings.length || d.matches.length || d.hoa.length || (d.tasks?.length || 0));
 }
 
 /** نص الملخّص اليومي */
@@ -161,8 +165,8 @@ export function formatDigest(d: DigestData): string {
     if (d.yesterday) S.push(d.yesterday.count
       ? `💰 تحصيل أمس: <b>${sar(d.yesterday.amount)}</b> ريال (${paymentsAr(d.yesterday.count)})`
       : `💰 تحصيل أمس: لا دفعات مسجّلة`);
-    S.push(d.late.count ? `🔴 متأخر: <b>${sar(d.late.total)}</b> ريال على ${contractsAr(d.late.count)}` : `🟢 لا متأخرات`);
-    if (d.carried && d.carried.amount > 0) S.push(`💼 متأخرات سابقة: <b>${sar(d.carried.amount)}</b> ريال على ${unitsAr(d.carried.count)}`);
+    S.push(d.late.count ? `🔴 متأخر: <b>${sar(d.late.total)}</b> ريال على ${contractsGenAr(d.late.count)}` : `🟢 لا متأخرات`);
+    if (d.carried && d.carried.amount > 0) S.push(`💼 متأخرات سابقة: <b>${sar(d.carried.amount)}</b> ريال على ${unitsGenAr(d.carried.count)}`);
     if (d.dueSoon.items.length) {
       const sum = d.dueSoon.items.reduce((s, x) => s + (Number(x.amount) || 0), 0);
       S.push(`🟡 يستحق خلال ${withinAr(d.dueSoon.within)}: ${paymentsAr(d.dueSoon.items.length)} · <b>${sar(sum)}</b> ريال`);

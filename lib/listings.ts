@@ -162,7 +162,7 @@ export function freshness(l: Listing, asOf?: Date): Freshness {
   if (d === null) return { stale: true, days: null, label: "لم يُؤكَّد بعد", tone: "warn" };
   if (d >= STALE_DAYS) return { stale: true, days: d, label: `آخر تأكيد قبل ${daysAr(d)} — راجعه`, tone: "warn" };
   if (d === 0) return { stale: false, days: 0, label: "أُكِّد اليوم", tone: "ok" };
-  return { stale: false, days: d, label: `أُكِّد قبل ${d} يومًا`, tone: "ok" };
+  return { stale: false, days: d, label: `أُكِّد قبل ${daysAr(d)}`, tone: "ok" };
 }
 
 /** سعر المتر — يُحسب ولا يُكتب، فهو ما يُفاوَض ويُقارَن به */
@@ -300,7 +300,9 @@ function normAr(s: string): string {
 
 export function filterListings(items: Listing[], f: ListingQuery, asOf?: Date): Listing[] {
   const status = f.status || "open";
+  /* (محاكاة 10 ديسمبر) الزبون يقول «ش101» أو «ش 101» — الكود يُطابَق بلا شرطة ولا مسافة */
   const needle = normAr(f.q || "").replace(/^ال/, "");
+  const codeNeedle = needle.replace(/[\s\-ـ]/g, "");
   const roomsMin = Number(f.roomsMin) || 0;
   const priceMax = Number(f.priceMax) || 0;
   return (items || []).filter((l) => {
@@ -321,7 +323,8 @@ export function filterListings(items: Listing[], f: ListingQuery, asOf?: Date): 
     if (needle) {
       const hay = [l.code, l.title, l.district, l.city, l.owner_name, l.owner_phone, l.deed_no, l.plan_no, l.parcel_no, l.unit_no, l.note]
         .filter(Boolean).map((x) => normAr(String(x))).join(" | ");
-      if (!hay.includes(needle)) return false;
+      const codeHit = codeNeedle.length >= 2 && normAr(String(l.code || "")).replace(/[\s\-ـ]/g, "") === codeNeedle;
+      if (!hay.includes(needle) && !codeHit) return false;
     }
     return true;
   });

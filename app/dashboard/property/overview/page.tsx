@@ -24,7 +24,8 @@ export default async function OverviewPage() {
 
   // الوحدات على دفعات — لا قصّ صامت عند 1000 صف (انظر lib/fetch-all.ts)
   const { data: propsRaw } = await supabase
-    .from("properties").select("*").is("archived_at", null).order("created_at", { ascending: false });   // (v117) المؤرشف خارج النظرة العامة
+    .from("properties").select("*, property_notes(id, text, due_date, done_at, unit)").is("archived_at", null)
+    .order("created_at", { ascending: false }).limit(200, { referencedTable: "property_notes" });   // (v117) المؤرشف خارج النظرة العامة
   const allTenants = await fetchAllRows(supabase, "tenants", "*");
   const byProp: Record<string, any[]> = {};
   allTenants.forEach((t: any) => { (byProp[t.property_id] ||= []).push(t); });

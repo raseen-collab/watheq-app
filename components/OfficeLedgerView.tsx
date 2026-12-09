@@ -58,8 +58,16 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
   /* ?add=income&cat=brokerage&amount=… — يفتح النموذج معبّأً مرة واحدة */
   useEffect(() => {
     const pre = prefillFromQuery(search as any);
-    if (pre && pre.kind) { setDraft(pre); setAdding(pre.kind); }
+    if (pre && pre.kind) {
+      setDraft(pre); setAdding(pre.kind);
+      /* (محاكاة 10 ديسمبر) «سجّل السعي» من المعروض يُضغط مرتين بلا مانع — نبحث عن قيد بالمرجع نفسه */
+      if (pre.reference) {
+        void supabase.from("office_ledger").select("entry_on, amount").eq("reference", pre.reference).limit(1)
+          .then(({ data }: any) => { if (data?.[0]) setDupRef(`سُجّل قيد بالمرجع نفسه «${pre.reference}» بتاريخ ${data[0].entry_on} بمبلغ ${Number(data[0].amount).toLocaleString("en-US")} ريال — تأكد قبل الحفظ حتى لا يُحسب السعي مرتين.`); });
+      }
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [dupRef, setDupRef] = useState<string | null>(null);
 
   async function load() {
     if (!bounds) return;
@@ -278,6 +286,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
 
       {msg && <div className={`text-sm rounded-lg px-3 py-2 ${msg.k === "ok" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>{msg.m}</div>}
 
+      {adding && dupRef && !draft?.id && <div className="text-xs rounded-lg px-3 py-2 bg-[#FBF1DF] border border-gold print:hidden">⚠️ {dupRef}</div>}
       {adding && <EntryForm key={draft?.id || `new-${adding}`} kind={adding} props={props} busy={busy} initial={draft} onCancel={() => { setAdding(null); setDraft(null); }} onSave={save} />}
 
       {missing && (

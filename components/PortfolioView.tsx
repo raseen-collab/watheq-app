@@ -218,6 +218,15 @@ export default function PortfolioView({ properties, windows, compliance, orgName
   /* المنتهي (أيام سالبة) أولًا ثم الأقرب انتهاءً */
   const expiring = rows.filter(({ t, st }) => renewalDue(t, st) && !t.litigation).sort((a, b) => (a.st.daysToEnd ?? 0) - (b.st.daysToEnd ?? 0));
   const vacant = rows.filter(({ t }) => isVacant(t));
+  /* (محاكاة 10 ديسمبر) المهام المستحقة من كل العقارات — كانت لا تظهر هنا فيفتح المكتب كل عمارة ليعرفها */
+  const tasksDue = useMemo(() => {
+    const to = today();
+    const out: { id: string; p: Property; text: string; due: string; unit?: string | null }[] = [];
+    (properties || []).forEach((p: any) => (Array.isArray(p.property_notes) ? p.property_notes : []).forEach((n: any) => {
+      if (n?.due_date && !n.done_at && String(n.due_date).slice(0, 10) <= to) out.push({ id: n.id, p, text: String(n.text || ""), due: String(n.due_date).slice(0, 10), unit: n.unit });
+    }));
+    return out.sort((a, b) => a.due.localeCompare(b.due));
+  }, [properties]);
 
   const perProperty = properties.map((p) => {
     const mine = rows.filter((r) => r.p.id === p.id);
@@ -501,11 +510,16 @@ export default function PortfolioView({ properties, windows, compliance, orgName
       {/* ═══ يحتاج إجراء ═══ */}
       <div className="bg-deep text-[#EAF1EE] rounded-2xl p-5 mb-4">
         <div className="font-display font-bold text-goldSoft mb-3">يحتاج إجراء — من كل العقارات</div>
-        {!late.length && !due.length && !expiring.length && !vacant.length ? <p className="text-sm opacity-80">لا شيء عاجل في المحفظة كلها.</p> : (
+        {!late.length && !due.length && !expiring.length && !vacant.length && !tasksDue.length ? <p className="text-sm opacity-80">لا شيء عاجل في المحفظة كلها.</p> : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 [&>*]:min-w-0">
             {late.length > 0 && <div><div className="text-xs opacity-80 mb-1.5">🔴 متأخرون ({late.length}) — {sar(totals.overdue)} ريال</div><div className="space-y-1.5">{cut("late", late).map(({ p, t, st }) => <Item key={t.id} p={p} t={t} st={st} tone="late" note={`${st.statusLabel} · ${sar(dueWithVat(st, t, p))} ريال`} />)}<More k="late" n={late.length} /></div></div>}
             {due.length > 0 && <div><div className="text-xs opacity-80 mb-1.5">🟠 مستحق خلال {daysAr(windows.imminent)} ({due.length})</div><div className="space-y-1.5">{cut("due", due).map(({ p, t, st }) => <Item key={t.id} p={p} t={t} st={st} tone="due" note={`${st.statusLabel} · ${st.nextDueDate ? `${arDate(st.nextDueDate)} (${hijriShort(st.nextDueDate)})` : "—"}`} />)}<More k="due" n={due.length} /></div></div>}
             {expiring.length > 0 && <div><div className="text-xs opacity-80 mb-1.5">⏳ عقود انتهت أو تنتهي خلال {daysAr(windows.expiring)} — جدّدها أو سجّل الإخلاء ({expiring.length})</div><div className="space-y-1.5">{cut("exp", expiring).map(({ p, t, st }) => <Item key={t.id} p={p} t={t} st={st} tone="exp" note={(st.daysToEnd ?? 0) < 0 ? `انتهى ${st.endDate ? arDate(st.endDate) : "—"} (منذ ${daysAr(-(st.daysToEnd ?? 0))}) ولم يُجدَّد` : `ينتهي ${st.endDate ? arDate(st.endDate) : "—"} (بعد ${daysAr(st.daysToEnd)})`} />)}<More k="exp" n={expiring.length} /></div></div>}
+            {tasksDue.length > 0 && <div><div className="text-xs opacity-80 mb-1.5">📝 مهام مستحقة ({tasksDue.length})</div><div className="space-y-1.5">{cut("tasks", tasksDue).map((n) => (
+              <div key={n.id} className="flex items-center justify-between gap-3 bg-white text-deep border border-line rounded-lg px-3 py-2 text-sm min-w-0">
+                <div className="min-w-0 flex-1"><div className="font-semibold truncate text-deep">{n.text.slice(0, 80)}</div><div className={`text-[11px] truncate ${n.due < today() ? "text-late font-semibold" : "text-[#9A4B00]"}`}>{n.p.name}{n.unit ? ` · ${n.unit}` : ""} · {n.due < today() ? `متأخرة منذ ${arDate(n.due)}` : "اليوم"}</div></div>
+                <OpenBtn pid={n.p.id} className="btn btn-ghost text-xs shrink-0" />
+              </div>))}<More k="tasks" n={tasksDue.length} /></div></div>}
             {vacant.length > 0 && <div><div className="text-xs opacity-80 mb-1.5">⚪ شاغرة ({vacant.length})</div><div className="space-y-1.5">{cut("vac", vacant).map(({ p, t, st }) => <Item key={t.id} p={p} t={t} st={st} note={t.move_out_date ? `شاغرة منذ ${arDate(t.move_out_date)}` : "شاغرة"} />)}<More k="vac" n={vacant.length} /></div></div>}
           </div>
         )}
