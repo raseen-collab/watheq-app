@@ -3632,7 +3632,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
           <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(remaining))}>إكمال الدفعة ({sar(remaining)})</button>
         )}
         <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(rent))}>دفعة كاملة ({sar(rent)})</button>
-        {lateN > 1 && lateDue > 0 && <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(lateDue))}>كل المتأخر ({sar(lateDue)})</button>}
+        {lateN > 1 && lateDue > 0 && <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(lateDue))}>كل المتأخر ({sar(lateDue)}{vat?.enabled && vat?.inclusive === false ? " قبل الضريبة المضافة" : ""})</button>}
         <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(Math.round(rent / 2)))}>نصف الدفعة</button>
       </div>
 

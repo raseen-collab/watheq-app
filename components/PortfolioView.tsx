@@ -150,9 +150,11 @@ export default function PortfolioView({ properties, windows, compliance, orgName
   }, [properties, windows]);
 
   const totals = useMemo(() => {
-    const T = { units: 0, vacant: 0, late: 0, overdue: 0, due: 0, soon: 0, expiring: 0, partial: 0, monthly: 0, litigation: 0 };
+    const T = { units: 0, vacant: 0, late: 0, overdue: 0, due: 0, soon: 0, expiring: 0, partial: 0, monthly: 0, litigation: 0, carried: 0 };
     rows.forEach(({ p, t, st }) => {
       T.units++;
+      /* (تدقيق R2) المتأخرات السابقة: محمولة على الوحدة — تُجمع قبل استثناء الشاغرة كما في arrearsOf */
+      T.carried += Number((st as any).carriedDebt) || 0;
       if (isVacant(t)) { T.vacant++; return; }
       if (t.litigation) T.litigation++;
       else if (st.status === "late") { isPartialOnly(st) ? T.partial++ : T.late++; T.overdue += dueWithVat(st, t, p); }
@@ -211,7 +213,8 @@ export default function PortfolioView({ properties, windows, compliance, orgName
       .some((v) => v && normalizeSearch(v).includes(needle))) : [];
 
   const late = rows.filter(({ t, st }) => !isVacant(t) && !t.litigation && st.status === "late").sort((a, b) => dueWithVat(b.st, b.t, b.p) - dueWithVat(a.st, a.t, a.p));
-  const due = rows.filter(({ t, st }) => !isVacant(t) && st.status === "soon" && st.soonTier !== "near").sort((a, b) => (a.st.daysToNextDue ?? 0) - (b.st.daysToNextDue ?? 0));
+  /* (تدقيق R7) بلا وحدات التنفيذ القضائي — لا تُذكَّر بالدفع، وإجمالي «تستحق» يستثنيها أصلًا */
+  const due = rows.filter(({ t, st }) => !isVacant(t) && !t.litigation && st.status === "soon" && st.soonTier !== "near").sort((a, b) => (a.st.daysToNextDue ?? 0) - (b.st.daysToNextDue ?? 0));
   /* المنتهي (أيام سالبة) أولًا ثم الأقرب انتهاءً */
   const expiring = rows.filter(({ t, st }) => renewalDue(t, st) && !t.litigation).sort((a, b) => (a.st.daysToEnd ?? 0) - (b.st.daysToEnd ?? 0));
   const vacant = rows.filter(({ t }) => isVacant(t));
@@ -225,7 +228,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
       /* نفس قاعدة arrearsOf التي تحسب بها إجماليات الأعلى — كان العمود
          يضمّ وحدات التنفيذ فيخالف الإجمالي فوقه في الصفحة نفسها */
       overdue: occ.reduce((a, r) => a + (!r.t.litigation && r.st.status === "late" ? dueWithVat(r.st, r.t, r.p) : 0), 0),
-      due: occ.filter((r) => r.st.status === "soon").length,
+      due: occ.filter((r) => r.st.status === "soon" && !r.t.litigation).length,
       expiring: occ.filter((r) => renewalDue(r.t, r.st) && !r.t.litigation).length,
       monthly: occ.reduce((a, r) => a + (Number(r.t.rent_amount) || 0) * (PER_MONTH[r.t.payment_frequency || "monthly"] || 1), 0),
       /* عقار بلا دفعات هذا الشهر غائب عن الخريطة: صفر لا «…» (كان يبقى «…» للأبد) */
@@ -478,7 +481,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
         {[
           { v: `${properties.length}`, l: "عقار", s: `${totals.units} وحدة · ${totals.units ? Math.round(((totals.units - totals.vacant) / totals.units) * 100) : 0}% إشغال` },
-          { v: sar(totals.overdue), l: "ريال متأخر", s: `${totals.late} متأخر · ${totals.partial} جزئي`, tone: totals.overdue ? "bad" : "" },
+          { v: sar(totals.overdue), l: "ريال متأخر", s: `${totals.late} متأخر · ${totals.partial} جزئي${totals.carried > 0 ? ` · + ${sar(Math.round(totals.carried * 100) / 100)} متأخرات سابقة` : ""}`, tone: totals.overdue ? "bad" : "" },
           { v: `${totals.due + totals.soon}`, l: `تستحق خلال ${daysAr(windows.soon)}`, s: `${totals.due} مستحق · ${totals.soon} قريب`, tone: totals.due ? "warn" : "" },
           /* كانت «محصَّل هذا الشهر» مكررة من الخلية فوق، وتبدو أكبر من «المتوقع شهريًّا» بلا تفسير
              (المحصَّل يشمل متأخرات سابقة ودفعات ربعية وسنوية). مكانها العقود القريبة من الانتهاء. */
@@ -536,7 +539,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
               </td></tr></tbody>
             )}
             <tfoot className="bg-paper text-xs">
-              <tr><td className="px-3 py-2 font-semibold">الإجمالي</td><td className="px-3 py-2 text-center tabular-nums">{totals.units - totals.vacant}/{totals.units}</td><td className="px-3 py-2 text-center tabular-nums text-late font-bold">{totals.late || "—"}</td><td className="px-3 py-2 text-center tabular-nums text-late font-bold">{totals.overdue ? sar(totals.overdue) : "—"}</td><td className="px-3 py-2 text-center tabular-nums">{totals.due + totals.soon || "—"}</td><td className="px-3 py-2 text-center tabular-nums">{totals.expiring || "—"}</td><td className="px-3 py-2 text-center tabular-nums text-[#137a50] font-bold">{collectedTotal === null ? "…" : sar(Math.round(collectedTotal))}</td><td className="px-3 py-2 text-center tabular-nums">{sar(Math.round(totals.monthly))}</td><td></td></tr>
+              <tr><td className="px-3 py-2 font-semibold">الإجمالي</td><td className="px-3 py-2 text-center tabular-nums">{totals.units - totals.vacant}/{totals.units}</td><td className="px-3 py-2 text-center tabular-nums text-late font-bold">{totals.late + totals.partial || "—"}</td><td className="px-3 py-2 text-center tabular-nums text-late font-bold">{totals.overdue ? sar(totals.overdue) : "—"}</td><td className="px-3 py-2 text-center tabular-nums">{totals.due + totals.soon || "—"}</td><td className="px-3 py-2 text-center tabular-nums">{totals.expiring || "—"}</td><td className="px-3 py-2 text-center tabular-nums text-[#137a50] font-bold">{collectedTotal === null ? "…" : sar(Math.round(collectedTotal))}</td><td className="px-3 py-2 text-center tabular-nums">{sar(Math.round(totals.monthly))}</td><td></td></tr>
             </tfoot>
           </table>
         </div>

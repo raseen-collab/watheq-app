@@ -120,6 +120,9 @@ const countAr = (n: number, one: string, two: string, few: string, many = one) =
   n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? `${n} ${few}` : `${n} ${many}`;
 export const contractsAr = (n: number) => countAr(n, "عقد واحد", "عقدان", "عقود", "عقدًا");
 export const paymentsAr = (n: number) => countAr(n, "دفعة واحدة", "دفعتان", "دفعات", "دفعة");
+export const unitsAr = (n: number) => countAr(n, "وحدة واحدة", "وحدتان", "وحدات", "وحدة");
+/** «يوم» · «يومين» · «5 أيام» · «14 يومًا» — المدة في سطر «يستحق خلال …» */
+export const withinAr = (n: number) => (n === 1 ? "يوم" : n === 2 ? "يومين" : n % 100 >= 3 && n % 100 <= 10 ? `${n} أيام` : `${n} يومًا`);
 
 export type DigestData = {
   office?: string | null;
@@ -131,6 +134,9 @@ export type DigestData = {
   tasks: { prop: string; unit?: string | null; text: string; icon: string; lateDays: number }[];
   legacyCount: number;
   litigationCount: number;
+  /** (9 ديسمبر — تدقيق R2) المتأخرات السابقة على المستأجرين (carried_debt) — كانت غائبة عن الملخّص
+   *  بينما صفحة العقار و/summary تعرضها؛ اختيارية حتى لا تنكسر الاستدعاءات القديمة */
+  carried?: { amount: number; count: number };
   compliance: string[];   // أسطر جاهزة (مُهرَّبة)
   listings: string[];
   matches: string[];
@@ -156,9 +162,10 @@ export function formatDigest(d: DigestData): string {
       ? `💰 تحصيل أمس: <b>${sar(d.yesterday.amount)}</b> ريال (${paymentsAr(d.yesterday.count)})`
       : `💰 تحصيل أمس: لا دفعات مسجّلة`);
     S.push(d.late.count ? `🔴 متأخر: <b>${sar(d.late.total)}</b> ريال على ${contractsAr(d.late.count)}` : `🟢 لا متأخرات`);
+    if (d.carried && d.carried.amount > 0) S.push(`💼 متأخرات سابقة: <b>${sar(d.carried.amount)}</b> ريال على ${unitsAr(d.carried.count)}`);
     if (d.dueSoon.items.length) {
       const sum = d.dueSoon.items.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-      S.push(`🟡 يستحق خلال ${d.dueSoon.within === 1 ? "يوم" : `${d.dueSoon.within} أيام`}: ${paymentsAr(d.dueSoon.items.length)} · <b>${sar(sum)}</b> ريال`);
+      S.push(`🟡 يستحق خلال ${withinAr(d.dueSoon.within)}: ${paymentsAr(d.dueSoon.items.length)} · <b>${sar(sum)}</b> ريال`);
     }
     if (d.expiring.length) S.push(`📄 للتجديد أو الإخلاء: ${contractsAr(d.expiring.length)}`);
     P.push("", ...S);

@@ -128,6 +128,7 @@ export async function GET(req: Request) {
     const newLate: DigestItem[] = [];
     const expiring: DigestItem[] = [];
     let lateCount = 0, legacyCount = 0, litigationCount = 0;
+    let carriedTotal = 0, carriedCount = 0;
     let totalDue = 0;
 
     for (const prop of (props || []) as any[]) {
@@ -137,6 +138,10 @@ export async function GET(req: Request) {
         /* المبالغ كما يُطالَب بها — شاملة الضريبة في «مضافة فوق الإيجار» (كاللوحة والكشف) */
         const owed = withVat(st.amountDue, t, prop);
         const base = { prop: prop.name || "عقار", unit: unitText(t.unit, t.unit_type, prop.property_type), name: t.name || "—" };
+        /* (تدقيق R2) المتأخرات السابقة محمولة على الوحدة لا على المدة — تُجمع لكل وحدة
+           (مشغولة أو شاغرة أو تحت التنفيذ) كما يجمعها arrearsOf في صفحة العقار */
+        const carried = Number(st.carriedDebt) || 0;
+        if (carried > 0) { carriedTotal += carried; carriedCount++; }
         /* الوحدة المُخلاة لا تُذكَّر كإيجار متأخر كل صباح — ما عليها دين على من غادر */
         if (st.vacant) {
           if (st.legacyArrears > 0) legacyCount++;
@@ -152,6 +157,10 @@ export async function GET(req: Request) {
           /* «جديد»: أقدم قسط غير مدفوع تجاوز مهلة السماح بعد آخر ملخّص (0 = اليوم) */
           const daysLate = st.daysToNextDue === null ? -1 : -st.daysToNextDue - ((Number(prop.grace_days) || 0) + 1);
           if (daysLate >= 0 && daysLate < gap) newLate.push({ ...base, amount: owed });
+        } else if (st.status === "soon" && st.daysToNextDue !== null && st.daysToNextDue < 0) {
+          /* (تدقيق R5) استحق وما زال داخل مهلة السماح: كانت تختفي من الملخّص أيام المهلة كلها
+             بينما «نظرة عامة» تعدّها «مستحق». المبلغ = المستحق فعلًا عليه الآن */
+          dueSoon.push({ ...base, amount: owed, date: st.nextDueDate, days: st.daysToNextDue });
         } else if (st.daysToNextDue !== null && st.daysToNextDue >= 0 && st.daysToNextDue <= within) {
           dueSoon.push({ ...base, amount: withVat(Number(t.rent_amount) || 0, t, prop), date: st.nextDueDate, days: st.daysToNextDue });
         }
@@ -234,6 +243,7 @@ export async function GET(req: Request) {
       office: p.org_name || null, today: t0, yesterday,
       late: { count: lateCount, total: totalDue, fresh: newLate, sinceLast: gap > 1 },
       dueSoon: { within, items: dueSoon }, expiring, tasks, legacyCount, litigationCount,
+      carried: { amount: Math.round(carriedTotal * 100) / 100, count: carriedCount },
       compliance, listings, matches: matchLines, hoa, hasProps: !!props?.length,
     };
     if (!digestHasNews(data)) return "skip";

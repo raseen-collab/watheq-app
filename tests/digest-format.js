@@ -56,6 +56,15 @@ t("لا متأخرات", G.formatDigest({ ...base, late: { count: 0, total: 0, f
 const jm = G.formatDigest({ ...base, hasProps: false, yesterday: null, hoa: ["🏗️ <b>جمعيات الملاك (1)</b>", "🔴 ملّاك متأخرون: <b>2</b>"] });
 t("جمعية وحدها: بلا خلاصة عقارات", !jm.includes("تحصيل أمس") && jm.includes("جمعيات الملاك"));
 
+// (تدقيق 9 ديسمبر) المتأخرات السابقة، «يومين/14 يومًا»، ووحدة داخل مهلة السماح
+t("withinAr", G.withinAr(1) === "يوم" && G.withinAr(2) === "يومين" && G.withinAr(5) === "5 أيام" && G.withinAr(14) === "14 يومًا");
+const cm = G.formatDigest({ ...base, carried: { amount: 44334, count: 3 }, dueSoon: { within: 2, items: base.dueSoon.items } });
+t("سطر المتأخرات السابقة", cm.includes("💼 متأخرات سابقة: <b>44,334</b> ريال على 3 وحدات"));
+t("يستحق خلال يومين", cm.includes("يستحق خلال يومين:") && !cm.includes("2 أيام"));
+t("بلا متأخرات سابقة = بلا سطر", !G.formatDigest({ ...base, carried: { amount: 0, count: 0 } }).includes("متأخرات سابقة:"));
+const gm = G.formatDigest({ ...base, dueSoon: { within: 5, items: [{ prop: "عمارة النخيل", unit: "شقة 4", name: "سعد", amount: 2500, date: "2026-12-08", days: -1 }] } });
+t("داخل المهلة: استحق أمس", gm.includes("<b>استحق أمس</b>"));
+
 // الأزرار: تقارير في رسالة جديدة (new:) + رابط اللوحة
 const b = G.digestButtons(true).flat();
 t("أزرار new:", b.filter((x) => String(x.callback_data || "").startsWith("new:")).length === 3);
