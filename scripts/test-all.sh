@@ -49,6 +49,7 @@ npx esbuild lib/funnel.ts --bundle --format=cjs --platform=node --alias:@=. --ou
 npx esbuild lib/importParse.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/importParse.js
 npx esbuild lib/importPayload.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/importPayload.js
 npx esbuild lib/listingPublic.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/lpub.js
+npx esbuild lib/digest.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/digest.js
 npx esbuild lib/listings.ts     --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/listings.js
 npx esbuild lib/listings.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/listings.js
 npx esbuild lib/maintenance.ts  --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/maint.js

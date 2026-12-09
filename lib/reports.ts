@@ -5,6 +5,7 @@
  *  ============================================================ */
 
 import { productState, LIMIT_MSG } from "./entitlements";
+import { groupedLines, unitText, shortName, dueWhen, paymentsAr, contractsAr, type DigestItem } from "@/lib/digest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { statusWindows } from "./contract-state";
 import { contractState, renewContract as renewFields, freqShort, applyPayment, defaultTermPeriods, splitVat, unitVatApplies, unitVat, withVat, type Frequency } from "@/lib/contracts";
@@ -120,6 +121,9 @@ const rowLabel = (r: Enriched) => {
   return [r.propName, unit].filter(Boolean).join(" · ") || (r.t.name || "عقد");
 };
 
+/** بند بصيغة lib/digest — اسم الوحدة بنوعها («شقة 101»، «محل 2») لا «وحدة 101» */
+const digestItem = (r: Enriched): DigestItem => ({ prop: r.propName, unit: unitText(r.t.unit, r.t.unit_type, r.p?.property_type), name: r.t.name || "—" });
+
 /** (20 أكتوبر 2026) «قسط واحد» = ما يُكمل الدفعة الحالية. كان البوت يسجّل الإيجار كاملًا
     (3,000) والمستأجر دفع منه 1,000 سابقًا — فيُضاف للمحصَّل 1,000 لم تصل. نفس منطق اللوحة. */
 export function oneInstallment(t: any): number {
@@ -180,12 +184,13 @@ export async function todayReport(db: DB, profile: any): Promise<string> {
       const soon = rows.filter((r) => r.key === "due_soon")
         .sort((a, b) => (a.st.daysToNextDue || 0) - (b.st.daysToNextDue || 0));
       const win = Number(profile?.due_soon_days) || 10;   /* نافذة «قريب» الفعلية — كانت «7 أيام» ثابتة */
-      if (!soon.length) return tgClip(`📅 <b>استحقاقات قريبة</b>\n\nلا توجد دفعات مستحقة خلال ${daysAr(win)} ✅`);
+      if (!soon.length) return tgClip(`📅 <b>يستحق قريبًا</b>\n\nلا دفعات مستحقة خلال ${daysAr(win)} ✅`);
       const total = soon.reduce((s, r) => s + withVat(Number(r.t.rent_amount) || 0, r.t, r.p), 0);
-      const lines = soon.map((r) =>
-        `• <b>${esc(rowLabel(r))}</b> — ${esc(r.t.name)} — <b>${sar(withVat(Number(r.t.rent_amount) || 0, r.t, r.p))}</b> ريال — ${arDate(r.st.nextDueDate)}`
-      ).join("\n");
-      return tgClip(`📅 <b>استحقاقات قريبة</b> (خلال ${daysAr(win)})\n\n${capList(lines.split("\n"), soon.length, "دفعة")}\n\n— الإجمالي: <b>${sar(total)}</b> ريال · ${arPlural(soon.length, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}`);
+      /* (9 ديسمبر 2026) نفس شكل الملخّص اليومي: مجمّع تحت العقار، سطر قصير لكل وحدة */
+      const t0 = todayISO();
+      const lines = groupedLines(soon.map((r) => ({ ...digestItem(r), amount: withVat(Number(r.t.rent_amount) || 0, r.t, r.p), date: r.st.nextDueDate, days: r.st.daysToNextDue })),
+        (x) => `${esc(x.unit)} — ${esc(shortName(x.name))} · <b>${sar(x.amount || 0)}</b> · ${dueWhen(x.days, x.date, t0)}`, TOP_N);
+      return tgClip([`📅 <b>يستحق قريبًا</b> — خلال ${daysAr(win)}`, `<i>${paymentsAr(soon.length)} · ${sar(total)} ريال</i>`, "", ...lines].join("\n"));
     }
     const { assocs, owners } = await assocContext(db, profile);
     /* 30 سبتمبر 2026: الشهادة المنتهية كانت تُخفى (الفلتر ≥ اليوم) — وهي أخطر ما في
@@ -210,12 +215,11 @@ export async function lateReport(db: DB, profile: any): Promise<string> {
       const { rows } = await enrichedTenants(db, profile);
       const late = rows.filter((r) => r.key === "arrears")
         .sort((a, b) => dueOf(b) - dueOf(a));
-      if (!late.length) return tgClip(`⚠️ <b>المتأخرات</b>\n\nلا توجد متأخرات — ممتاز 👏`);
+      if (!late.length) return tgClip(`🔴 <b>المتأخرات</b>\n\nلا متأخرات — ممتاز 👏`);
       const total = late.reduce((s, r) => s + dueOf(r), 0);
-      const lines = late.map((r) =>
-        `• <b>${esc(rowLabel(r))}</b> — ${esc(r.t.name)} — متأخر <b>${arPlural(r.st.unpaid, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}</b> — <b>${sar(dueOf(r))}</b> ريال`
-      ).join("\n");
-      return tgClip(`⚠️ <b>المتأخرات</b>\n\n${capList(lines.split("\n"), late.length, "عقد")}\n\n— إجمالي المتأخر: <b>${sar(total)}</b> ريال · ${late.length} عقد`);
+      const lines = groupedLines(late.map((r) => ({ ...digestItem(r), amount: dueOf(r), note: arPlural(r.st.unpaid, "قسط واحد", "قسطان", "أقساط", "قسطًا") })),
+        (x) => `${esc(x.unit)} — ${esc(shortName(x.name))} · ${x.note} · <b>${sar(x.amount || 0)}</b>`, TOP_N);
+      return tgClip([`🔴 <b>المتأخرات</b>`, `<i>${sar(total)} ريال على ${contractsAr(late.length)}</i>`, "", ...lines].join("\n"));
     }
     const { assocById, owners } = await assocContext(db, profile);
     const late = owners.filter((o: any) => (Number(o.months_late) || 0) > 0)

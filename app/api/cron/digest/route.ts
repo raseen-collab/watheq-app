@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { allExpired } from "@/lib/entitlements";
 import * as Sentry from "@sentry/nextjs";
 import { createClient as createAdmin } from "@supabase/supabase-js";
-import { sendTelegram } from "@/lib/telegram";
+import { sendTelegram, tgSend } from "@/lib/telegram";
+import { formatDigest, digestButtons, digestHasNews, unitText, type DigestData, type DigestItem } from "@/lib/digest";
 import { statusWindows, renewalDue } from "@/lib/contract-state";
 import { contractState, withVat } from "@/lib/contracts";
-import { unitLabel } from "@/lib/domain";
 import { complianceDigestLines, type ComplianceItem } from "@/lib/compliance";
 import { listingsDigestLines, type Listing } from "@/lib/listings";
 import { requestsDigestLines, type SeekerRequest } from "@/lib/requests";
@@ -122,46 +122,40 @@ export async function GET(req: Request) {
     if (!props?.length && !hoa.length) return "skip";
 
     const within = p.notify_days_before ?? 5;
-    const dueSoon: string[] = [];
-    const lateList: string[] = [];
-    const newLate: string[] = [];
-    const legacyList: string[] = [];
-    const litigationList: string[] = [];
-    const expiring: string[] = [];
+    /* (9 ديسمبر 2026) بنود منظَّمة لا أسطر جاهزة — التنسيق كله في lib/digest (خلاصة، ترتيب
+       بالأهمية، تجميع تحت اسم العقار، أزرار). المنطق المالي هنا كما هو حرفيًّا. */
+    const dueSoon: DigestItem[] = [];
+    const newLate: DigestItem[] = [];
+    const expiring: DigestItem[] = [];
+    let lateCount = 0, legacyCount = 0, litigationCount = 0;
     let totalDue = 0;
 
     for (const prop of (props || []) as any[]) {
-      const ul = unitLabel(prop.property_type);
       for (const t of prop.tenants || []) {
         // فترة السماح نفسها التي تعتمدها اللوحة — وإلا وصلت رسالة «متأخر» لمستأجر لوحته تقول «فترة سماح»
         const st = contractState(t, statusWindows(prop, p));
         /* المبالغ كما يُطالَب بها — شاملة الضريبة في «مضافة فوق الإيجار» (كاللوحة والكشف) */
-        const owed = withVat(st.amountDue, t, prop), leg = withVat(st.legacyArrears, t, prop);
+        const owed = withVat(st.amountDue, t, prop);
+        const base = { prop: prop.name || "عقار", unit: unitText(t.unit, t.unit_type, prop.property_type), name: t.name || "—" };
         /* الوحدة المُخلاة لا تُذكَّر كإيجار متأخر كل صباح — ما عليها دين على من غادر */
         if (st.vacant) {
-          if (st.legacyArrears > 0) legacyList.push(`• ${ul} ${esc(t.unit || "—")} (${esc(prop.name)}) — على المستأجر السابق ${esc(t.name)}: <b>${sar(leg)}</b> ريال`);
+          if (st.legacyArrears > 0) legacyCount++;
           continue;
         }
         if (t.litigation) {
-          if (st.amountDue > 0) litigationList.push(`• ${esc(t.name)} — ${ul} ${esc(t.unit || "—")} (${esc(prop.name)}) — <b>${sar(owed)}</b> ريال${t.enforcement_no ? ` — طلب ${esc(String(t.enforcement_no))}` : ""}`);
+          if (st.amountDue > 0) litigationCount++;
           continue;
         }
         if (st.status === "late") {
           totalDue += owed;
-          lateList.push(`• ${esc(t.name)} — ${ul} ${esc(t.unit || "—")} (${esc(prop.name)}) — <b>${sar(owed)}</b> ريال`);
+          lateCount++;
           /* «جديد»: أقدم قسط غير مدفوع تجاوز مهلة السماح بعد آخر ملخّص (0 = اليوم) */
           const daysLate = st.daysToNextDue === null ? -1 : -st.daysToNextDue - ((Number(prop.grace_days) || 0) + 1);
-          if (daysLate >= 0 && daysLate < gap)
-            newLate.push(`• ${esc(t.name)} — ${ul} ${esc(t.unit || "—")} (${esc(prop.name)}) — <b>${sar(owed)}</b> ريال`);
+          if (daysLate >= 0 && daysLate < gap) newLate.push({ ...base, amount: owed });
         } else if (st.daysToNextDue !== null && st.daysToNextDue >= 0 && st.daysToNextDue <= within) {
-          dueSoon.push(`• ${esc(t.name)} — ${ul} ${esc(t.unit || "—")} — ${sar(withVat(Number(t.rent_amount) || 0, t, prop))} ريال بتاريخ ${arDate(st.nextDueDate)}`);
+          dueSoon.push({ ...base, amount: withVat(Number(t.rent_amount) || 0, t, prop), date: st.nextDueDate, days: st.daysToNextDue });
         }
-        if (renewalDue(t, st)) {
-          const d = st.daysToEnd ?? 0;
-          expiring.push(d < 0
-            ? `• ${esc(t.name)} — ${ul} ${esc(t.unit || "—")} (${esc(prop.name)}) — <b>انتهى العقد منذ ${-d} يومًا</b> (${arDate(st.endDate)}) ولم يُجدَّد ولا سُجّل إخلاء`
-            : `• ${esc(t.name)} — ${ul} ${esc(t.unit || "—")} (${esc(prop.name)}) — ينتهي خلال ${d} يومًا (${arDate(st.endDate)})`);
-        }
+        if (renewalDue(t, st)) expiring.push({ ...base, date: st.endDate, days: st.daysToEnd ?? 0 });
       }
     }
 
@@ -169,7 +163,7 @@ export async function GET(req: Request) {
     // داخل try حتى لا يُسقط غيابُ جدول schema-v6 الملخّصَ اليومي كله.
     /* مهام العقار المفتوحة: مصدر طلب المكتب — «مشاكل وإصلاحات وتكون تذكير».
        الملاحظة بلا موعد أرشيف؛ وبموعد تصير سطرًا في ملخص الصباح حتى تُغلق. */
-    let tasks: string[] = [];
+    let tasks: DigestData["tasks"] = [];
     try {
       const propIds = (props || []).map((x: any) => x.id);
       if (propIds.length) {
@@ -180,12 +174,11 @@ export async function GET(req: Request) {
         const nameOf: Record<string, string> = {};
         (props || []).forEach((x: any) => { nameOf[x.id] = x.name; });
         const KIND: Record<string, string> = { maintenance: "🔧", renewal: "🔁", government: "🏛️", financial: "💰", other: "📌" };
-        tasks = (notes || []).map((n: any) => {
-          const late = String(n.due_date) < todayISO();
-          const days = Math.round((Date.parse(todayISO()) - Date.parse(String(n.due_date))) / 86400000);
-          return `• ${KIND[String(n.kind)] || "📌"} <b>${esc(nameOf[n.property_id] || "عقار")}</b>${n.unit ? ` · ${esc(n.unit)}` : ""} — ${esc(String(n.text).slice(0, 80))}`
-            + (late ? ` <i>(متأخرة ${days} يومًا)</i>` : " <i>(اليوم)</i>");
-        });
+        tasks = (notes || []).map((n: any) => ({
+          prop: nameOf[n.property_id] || "عقار", unit: n.unit || null, text: String(n.text || ""),
+          icon: KIND[String(n.kind)] || "📌",
+          lateDays: Math.max(0, Math.round((Date.parse(todayISO()) - Date.parse(String(n.due_date))) / 86400000)),
+        }));
       }
     } catch { /* التذكيرات ثانوية — لا تُعطّل الملخص */ }
 
@@ -222,7 +215,7 @@ export async function GET(req: Request) {
 
     /* تحصيل أمس (10 أكتوبر 2026 — طلب مكتب التميز): سطر واحد أول الملخّص. بتاريخ الدفع
        المسجَّل وبعد طرح التراجعات، كـ«المحصَّل هذا الشهر» في اللوحة. داخل try: لا يُسقط الملخّص. */
-    let yLine = "";
+    let yesterday: DigestData["yesterday"] = null;
     try {
       const propIds = (props || []).map((x: any) => x.id);
       if (propIds.length) {
@@ -233,39 +226,20 @@ export async function GET(req: Request) {
         /* دفعة عُكست في اليوم نفسه لا تُعدّ (المجموع صحيح بالسالب أصلًا) */
         const rev = new Set(yRows.filter((r: any) => r.reverses).map((r: any) => String(r.reverses)));
         const n = yRows.filter((r: any) => (Number(r.amount) || 0) > 0 && !rev.has(String(r.id))).length;
-        yLine = n ? `💰 <b>تحصيل أمس: ${sar(net)} ريال</b> (${n} ${n === 1 ? "دفعة" : "دفعات"})` : "💰 تحصيل أمس: لا دفعات مسجّلة";
+        yesterday = { amount: net, count: n };
       }
     } catch { /* ثانوي */ }
 
-    if (!dueSoon.length && !lateList.length && !expiring.length && !compliance.length && !listings.length && !matchLines.length && !hoa.length) return "skip";
-
-    const parts = [`🗂️ <b>ملخّص وثيق اليومي</b>${p.org_name ? ` — ${esc(p.org_name)}` : ""}`, ""];
-    if (yLine) parts.push(yLine, "");
-    // أقصى 12 سطرًا لكل قسم مع ذكر المتبقي — مكتب كبير لا يظن أن القائمة اكتملت
-    const more = (n: number) => n > 12 ? [`… و${n - 12} أخرى في اللوحة`] : [];
-    if (dueSoon.length) parts.push(`🟡 <b>تستحق خلال ${daysAr(within)} (${dueSoon.length})</b>`, ...dueSoon.slice(0, 12), ...more(dueSoon.length), "");
-    /* المتأخرون: عدد وإجمالي، وبالاسم الجدد اليوم فقط. كانت القائمة كاملة كل صباح —
-       فمتأخر منذ شهرين يظهر ستين صباحًا، ويتعلّم صاحب المكتب تجاهل الرسالة كلها
-       ومعها الجديد. القائمة الكاملة بأمر /late. */
-    if (lateList.length) parts.push(
-      `🔴 <b>متأخرة: ${lateList.length}</b> — إجمالي ${sar(totalDue)} ريال`,
-      ...(newLate.length ? [gap > 1 ? `<i>تأخّر منذ آخر ملخّص:</i>` : `<i>تأخّر اليوم:</i>`, ...newLate.slice(0, 12), ...more(newLate.length)] : [gap > 1 ? `<i>لا متأخر جديد منذ آخر ملخّص.</i>` : `<i>لا متأخر جديد اليوم.</i>`]),
-      `القائمة كاملة: /late`, "");
-    if (expiring.length) parts.push(`📄 <b>عقود انتهت أو تنتهي قريبًا — جدّد أو سجّل الإخلاء (${expiring.length})</b>`, ...expiring.slice(0, 12), ...more(expiring.length), "");
-    /* الثابت لا يُكرَّر بالأسماء كل صباح — سطر واحد، والتفاصيل من اللوحة */
-    if (legacyList.length) parts.push(`💼 ديون على مستأجرين سابقين: <b>${legacyList.length}</b> — «المتأخرات السابقة» في اللوحة`, "");
-    if (tasks.length) parts.push(`🔧 <b>مهام العقارات (${tasks.length})</b>`, ...tasks.slice(0, 10), ...more(tasks.length), "");
-    if (litigationList.length) parts.push(`⚖️ في التنفيذ القضائي: <b>${litigationList.length}</b> — لا تُرسل لهم تذكيرات`, "");
-    if (compliance.length) parts.push(`⚖️ <b>التزامات المكتب (${compliance.length})</b>`, ...compliance.slice(0, 12), "");
-    if (listings.length) parts.push(`📋 <b>المعروضات</b>`, ...listings, "");
-    if (matchLines.length) parts.push(...matchLines, "");
-    if (hoa.length) parts.push(...hoa, "");
-    parts.push("", props?.length
-      ? "افتح لوحتك: https://app.watheqapp.com/dashboard/property"
-      : "افتح لوحتك: https://app.watheqapp.com/dashboard/association");
+    const data: DigestData = {
+      office: p.org_name || null, today: t0, yesterday,
+      late: { count: lateCount, total: totalDue, fresh: newLate, sinceLast: gap > 1 },
+      dueSoon: { within, items: dueSoon }, expiring, tasks, legacyCount, litigationCount,
+      compliance, listings, matches: matchLines, hoa, hasProps: !!props?.length,
+    };
+    if (!digestHasNews(data)) return "skip";
 
     /* حد تليجرام 4096: القصّ الآمن نفسه المستعمل في تقارير البوت */
-    const r = await sendTelegram(p.telegram_chat_id as string, tgClip(parts.join("\n")));
+    const r = await tgSend(p.telegram_chat_id as string, tgClip(formatDigest(data)), digestButtons(!!props?.length));
     if (r.ok) {
       await db.from("profiles").update({ last_digest_at: new Date().toISOString() }).eq("id", p.id);
       return "sent";
