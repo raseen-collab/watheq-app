@@ -207,6 +207,8 @@ function addHijriMonths(date: Date, months: number, anchorDay?: number | null): 
 
 /** إضافة (n) فترة إلى تاريخ — يراعي اختلاف أطوال الأشهر، وبالهجري إن كان العقد هجريًّا */
 export function addPeriods(date: Date, freq: Frequency, n: number, anchorDay?: number | null, cal?: ContractCalendar | null): Date {
+  /* (محاكاة 10 ديسمبر) نموذج العقد يمرّر العدد نصًّا: «10 + "5"» = 105 يومًا في اليومي */
+  n = Number(n) || 0;
   const d = new Date(date.getTime());
   if (cal === "hijri" && freq !== "daily" && freq !== "weekly") {
     const months = freqMonths(freq) || 1;

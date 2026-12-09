@@ -7,7 +7,7 @@ import { hijriText, hijriShort } from "@/lib/hijri";
 import { annualRentRoll } from "./income";
 import { defaultTermPeriods, vatOnAmount } from "./contracts";
 import { unitStatus, unitStatusLabel, arrearsOf, statusWindows, isPartialOnly, renewalDue } from "./contract-state";
-import { daysAr, monthsAr, today as riyadhTodayISO } from "./utils";
+import { daysAr, monthsAr, today as riyadhTodayISO, riyadhDate } from "./utils";
 import { moneySigned } from "./hoaMoney";
 import { metersCountLine, METER_TYPE_AR, type PropertyMeter } from "./meters";
 import { riyalsInWords } from "./tafqit";
@@ -3169,7 +3169,7 @@ ${exp.length ? `<div class="scrollx"><table>
       <td>${catLabel(x.category)}</td>
       <td>${x.unit || "—"}</td>
       <td><b>${sar(Number(x.amount) || 0)}</b></td>
-      <td>${x.note ? escH(x.note) : "—"}</td>
+      <td>${x.note ? escH(x.note) : "—"}${(x as any).status === "due" ? ` <span style="font-size:.72rem;color:#9A4B00">(مستحقة — محجوزة لسداد المورّد)</span>` : ""}</td>
     </tr>`).join("")}
     <tr><td colspan="3"><b>إجمالي المصروفات</b></td><td><b>${sar(fin.expenses)}</b></td><td>${sumByCategory(exp).map((c) => `${c.label} ${sar(c.total)}`).join(" · ") || "—"}</td></tr>
   </tbody>
@@ -3190,7 +3190,7 @@ ${exp.length ? `<div class="scrollx"><table>
   </tbody>
 </table>
 ` : ""}
-${mode === "full" && exp.length ? `
+${mode === "full" && exp.length && !showFinance ? `
 <h1 style="font-size:1rem">تفصيل مصروفات الفترة</h1>
 <div class="scrollx"><table>
   <thead><tr><th>التاريخ</th><th>${unitLabel(p.property_type)}</th><th>التصنيف</th><th>المبلغ</th><th>ملاحظة</th></tr></thead>
@@ -4278,7 +4278,7 @@ ${reversed ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:cent
 
 <div class="sign">
   <div>عن ${who}<br><br>التوقيع والختم: ________________</div>
-  <div>تاريخ التسجيل: ${arDate(pay.created_at ? String(pay.created_at).slice(0, 10) : pay.paid_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""}<br><br>رقم السند: <span dir="ltr">${pay.receipt_no || "—"}</span></div>
+  <div>تاريخ التسجيل: ${arDate(pay.created_at ? riyadhDate(pay.created_at) : pay.paid_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""}<br><br>رقم السند: <span dir="ltr">${pay.receipt_no || "—"}</span></div>
 </div>
 ${footer(issuer)}`;
   return SHELL(`${reversed ? "سند معكوس" : "سند قبض"} ${pay.receipt_no || ""} — ${pay.payer_name || t.name}`, body, markOf(issuer),
@@ -4324,7 +4324,7 @@ ${header("سند قبض", no, issuer, e.entry_on)}
 
 <div class="sign">
   <div>عن ${who}<br><br>التوقيع والختم: ________________</div>
-  <div>تاريخ التسجيل: ${arDate(e.created_at ? String(e.created_at).slice(0, 10) : e.entry_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""}<br><br>رقم السند: <span dir="ltr">${no}</span></div>
+  <div>تاريخ التسجيل: ${arDate(e.created_at ? riyadhDate(e.created_at) : e.entry_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""}<br><br>رقم السند: <span dir="ltr">${no}</span></div>
 </div>
 ${footer(issuer)}`;
   return SHELL(`سند قبض ${e.receipt_no || ""} — ${e.party || e.categoryLabel}`, body, markOf(issuer));
@@ -4367,7 +4367,7 @@ ${header("سند صرف", no, issuer, e.entry_on)}
   <div>توقيع المستلم: ________________<br><br>الاسم: ${e.party || "________________"}</div>
   <div>عن ${who}<br><br>التوقيع والختم: ________________</div>
 </div>
-<div class="note" style="margin-top:6px">تاريخ التسجيل: ${arDate(e.created_at ? String(e.created_at).slice(0, 10) : e.entry_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""} · رقم السند: <span dir="ltr">${no}</span></div>
+<div class="note" style="margin-top:6px">تاريخ التسجيل: ${arDate(e.created_at ? riyadhDate(e.created_at) : e.entry_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""} · رقم السند: <span dir="ltr">${no}</span></div>
 ${footer(issuer)}`;
   return SHELL(`سند صرف ${e.voucher_no || ""} — ${e.party || e.categoryLabel}`, body, markOf(issuer));
 }
@@ -4410,7 +4410,7 @@ ${reversed ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:cent
 
 <div class="sign">
   <div>For <span dir="auto">${who}</span><br><br>Signature &amp; stamp: ________________</div>
-  <div>Recorded on: ${enDate(pay.created_at ? String(pay.created_at).slice(0, 10) : pay.paid_on)}${issueTime ? ` at <span dir="ltr">${issueTime}</span>` : ""}<br><br>Receipt no.: <span dir="ltr">${pay.receipt_no || "—"}</span></div>
+  <div>Recorded on: ${enDate(pay.created_at ? riyadhDate(pay.created_at) : pay.paid_on)}${issueTime ? ` at <span dir="ltr">${issueTime}</span>` : ""}<br><br>Receipt no.: <span dir="ltr">${pay.receipt_no || "—"}</span></div>
 </div>
 ${footerEn(issuer)}`;
   return { title: `${title} ${pay.receipt_no || ""} — ${pay.payer_name || t.name}`, inner };

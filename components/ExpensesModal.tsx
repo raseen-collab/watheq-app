@@ -356,7 +356,7 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints }: {
       {!d.voucher && <label className="flex items-center gap-2 text-sm cursor-pointer">
         <input type="checkbox" className="w-4 h-4" checked={d.status === "due"}
           onChange={(e) => setD({ ...d, status: e.target.checked ? "due" : "paid" })} />
-        <span>مستحقة ولم تُدفع بعد <span className="text-[11px] text-muted">— تظهر تنبيهًا ولا تُعدّ نقدًا خارجًا</span></span>
+        <span>مستحقة ولم تُدفع بعد <span className="text-[11px] text-muted">— تظهر تنبيهًا، وتُخصم من صافي المالك محجوزةً لسداد المورّد</span></span>
       </label>}
 
       <label className="block"><span className="block text-sm font-semibold mb-1">{d.voucher ? "البيان" : "ملاحظة"} <span className="text-muted text-xs font-normal">— {d.voucher ? "يُطبع في السند" : "اختياري"}</span></span>

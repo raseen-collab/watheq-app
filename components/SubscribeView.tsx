@@ -165,7 +165,7 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
                 <PlanCard active onClick={() => setProp("marketer")} title={MARKETER_PLAN.name}
                   price={`${sar(MARKETER_PLAN.yearly)} ريال / سنويًا`} note={MARKETER_PLAN.note} />
               </div>
-              <p className="text-xs text-muted mt-3">باقة واحدة سنوية بلا شهري. تحتاج عقارات ووحدات مؤجّرة؟ راسلنا ونحوّل حسابك إلى باقة المالك أو المكتب.</p>
+              <p className="text-xs text-muted mt-3">باقة واحدة سنوية بلا شهري. تحتاج عقارات ووحدات مؤجّرة؟ راسلنا ونحوّل حسابك إلى اشتراك الأملاك.</p>
             </section>
           )}
 
@@ -176,7 +176,7 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
                 {accountType === "both" && (
                   <PlanCard active={prop === null} onClick={() => setProp(null)} title="بلا تجديد الآن" price="" note="أجدّد الجمعيات فقط" />
                 )}
-                <PlanCard active={prop === "full"} onClick={() => setProp("full")} title="باقة المكتب — كل المزايا"
+                <PlanCard active={prop === "full"} onClick={() => setProp("full")} title="اشتراك وثيق — كل المزايا"
                   price={tier ? `${sar(tier.yearly)} ريال / سنويًا` : "—"}
                   note={units === null ? "تعذّر حساب وحداتك الآن — راسلنا ونرسل لك المبلغ" : `حسب وحدات حسابك الآن: ${sar(units)} وحدة (${tier?.label})`} />
               </div>

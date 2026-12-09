@@ -1,6 +1,6 @@
 "use client";
 import { friendlyError } from "@/lib/friendlyError";
-import { today } from "@/lib/utils";
+import { today, riyadhDate } from "@/lib/utils";
 import { customMonths } from "@/lib/contracts";
 import { feeLabel, catLabel as expCatLabel } from "@/lib/expenses";
 import { typeLabel } from "@/lib/domain";
@@ -339,7 +339,7 @@ export default function ExportData() {
       add("سجل التصحيحات", adjustments.map((x: any) => {
         const tn = x.tenant_id ? tById[x.tenant_id] : null;
         return {
-          "التاريخ": String(x.created_at || "").slice(0, 10),
+          "التاريخ": riyadhDate(x.created_at || ""),
           "العقار": pName[x.property_id] || "", "الوحدة": tn?.unit || "",
           "النوع": ({ repair: "تصحيح/شطب", counter: "تعديل العدّاد", opening: "رصيد افتتاحي", renewal: "تجديد", relet: "إعادة تأجير" } as any)[x.kind] || x.kind || "",
           "المبلغ": Number(x.amount) || 0, "تغيّر العدّاد": Number(x.delta) || 0, "البيان": x.note || "",
@@ -348,7 +348,7 @@ export default function ExportData() {
       }), [12, 22, 10, 16, 12, 12, 60, 16, 18]);
 
       add("الفواتير", invoices.map((x) => ({
-        "رقم الفاتورة": x.invoice_no, "التاريخ": (x.created_at || "").slice(0, 10), "العقار": pName[x.property_id] || "",
+        "رقم الفاتورة": x.invoice_no, "التاريخ": riyadhDate(x.created_at || ""), "العقار": pName[x.property_id] || "",
         /* فاتورة صدرت قبل أرشفة مستأجرٍ من هذه الوحدة هي فاتورته هو — لا فاتورة
            الساكن الحالي (إعادة التأجير تُبقي صفّ الوحدة نفسه) */
         "المستأجر": invoiceHolder(x)?.name || tById[x.tenant_id]?.name || "",
@@ -456,7 +456,7 @@ export default function ExportData() {
       })), [12, 26, 16, 12, 12, 10, 20, 18, 10, 8, 14, 10, 12, 30]);
 
       add("طلبات الصيانة", tReqs.map((r: any) => ({
-        "التاريخ": String(r.created_at || "").slice(0, 10), "العقار": pName[r.property_id] || "",
+        "التاريخ": riyadhDate(r.created_at || ""), "العقار": pName[r.property_id] || "",
         "الوحدة": r.unit || tById[r.tenant_id]?.unit || "", "المستأجر": r.tenant_name || tById[r.tenant_id]?.name || "",
         "النوع": REQ_CAT_AR[r.category] || r.category || "", "المكان": r.location === "common" ? "مرافق مشتركة" : "داخل الوحدة",
         "الوصف": r.description || "", "الحالة": REQ_ST_AR[r.status] || r.status || "", "ملاحظة المكتب": r.manager_note || "",
@@ -510,7 +510,7 @@ export default function ExportData() {
       })), [16, 16, 12, 12, 18]);
 
       add("بلاغات الحوالات", tClaims.map((c: any) => ({
-        "تاريخ البلاغ": String(c.created_at || "").slice(0, 10), "العقار": pName[c.property_id] || "",
+        "تاريخ البلاغ": riyadhDate(c.created_at || ""), "العقار": pName[c.property_id] || "",
         "الوحدة": c.unit || tById[c.tenant_id]?.unit || "", "المستأجر": c.tenant_name || tById[c.tenant_id]?.name || "",
         "المبلغ": Number(c.amount) || 0, "تاريخ الحوالة": c.transfer_date || "", "مرجع البنك": c.bank_ref || "",
         "ملاحظة المستأجر": c.note || "", "الحالة": CLAIM_ST_AR[c.status] || c.status || "",
