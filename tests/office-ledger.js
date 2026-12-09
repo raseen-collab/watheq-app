@@ -66,6 +66,16 @@ t("manual fee counted & flagged when auto fee exists", m1.income.manualFees === 
 const m2 = L.ledgerSummary({ fees: { fee: 0 }, entries: [{ id: "f", kind: "income", category: "management_fee", amount: 700, entry_on: "2026-11-02" }], propertyExpenses: [] });
 t("manual fee alone → no flag, labeled", m2.feeDoubleRisk === false && m2.income.byCat[0].label === "أتعاب إدارة (مسجَّلة يدويًّا)");
 t("no manual fee → no flag", s.feeDoubleRisk === false && s.income.manualFees === 0);
+// (تدقيق 9 ديسمبر #9) التنبيه لكل عقار: (أ) 5% محتسب 1,000، (ب) بلا نسبة وقيد يدوي 500 ← لا تنبيه
+const pp = { pa: "عمارة أ", pb: "عمارة ب" };
+const m3 = L.ledgerSummary({ fees: { fee: 1000 }, entries: [{ id: "f", kind: "income", category: "management_fee", amount: 500, entry_on: "2026-11-02", property_id: "pb" }], propertyExpenses: [], propertyNames: pp, feePropertyIds: ["pa"] });
+t("manual fee on no-fee property → no flag", m3.feeDoubleRisk === false && m3.income.total === 1500);
+const m4 = L.ledgerSummary({ fees: { fee: 1000 }, entries: [{ id: "f", kind: "income", category: "management_fee", amount: 500, entry_on: "2026-11-02", property_id: "pa" }], propertyExpenses: [], propertyNames: pp, feePropertyIds: ["pa"] });
+t("manual fee on fee property → flag names it", m4.feeDoubleRisk === true && m4.feeDoubleProps.join() === "عمارة أ");
+const m5 = L.ledgerSummary({ fees: { fee: 1000 }, entries: [{ id: "f", kind: "income", category: "management_fee", amount: 500, entry_on: "2026-11-02" }], propertyExpenses: [], propertyNames: pp, feePropertyIds: ["pa"] });
+t("manual fee without property while auto fee exists → flag", m5.feeDoubleRisk === true && m5.feeDoubleProps.join() === "بلا عقار محدد");
+const future = new Date(Date.now() + 3 * 3600e3 + 2 * 86400e3).toISOString().slice(0, 10);
+t("validate rejects future date", L.validateEntry({ kind: "income", category: "brokerage", amount: 5, entry_on: future }) !== null);
 t("validate accepts management_fee income", L.validateEntry({ kind: "income", category: "management_fee", amount: 5, entry_on: "2026-11-01" }) === null);
 
 // CSV
@@ -73,6 +83,10 @@ const csv = L.ledgerCSV(s.lines, "نوفمبر 2026");
 t("csv has BOM + header + one row per line", csv.charCodeAt(0) === 0xFEFF && csv.split("\n").length === s.lines.length + 1 && /^\uFEFFالفترة,التاريخ/.test(csv));
 t("csv negative for expense, escapes quotes", /,-3000,/.test(csv) && L.ledgerCSV([{ source: "ledger", kind: "income", category: "x", label: 'a"b', amount: 1, date: "2026-01-01" }], "p").includes('"a""b"'));
 
+// (تدقيق 9 ديسمبر #13) رقم السند والمرجع + سطر ضريبة الأتعاب
+const s2 = L.ledgerSummary({ fees: { fee: 1000, feeVat: 150 }, entries: [{ id: "o", kind: "income", category: "brokerage", amount: 2500, entry_on: "2026-11-03", receipt_no: "OR-2026-0007", reference: "عقد 55" }], propertyExpenses: [] });
+const csv2 = L.ledgerCSV(s2.lines, "نوفمبر 2026", { feeVat: s2.income.feeVat });
+t("csv doc no + reference + fee VAT line", /رقم السند,المرجع/.test(csv2) && /,OR-2026-0007,عقد 55/.test(csv2) && /ضريبة القيمة المضافة على الأتعاب.*,150,/.test(csv2));
 // تعبئة من الرابط
 const q = new URLSearchParams("add=income&cat=brokerage&amount=6250.5&note=سعي شقة 3&ref=معروض L-12&property=p1&unit=ش3");
 const pre = L.prefillFromQuery(q);

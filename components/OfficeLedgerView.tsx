@@ -104,7 +104,9 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       }
 
       const pn: Record<string, string> = Object.fromEntries(real.map((p: any) => [p.id, p.name]));
-      setSum(ledgerSummary({ fees, entries: (lq.data || []) as LedgerEntry[], propertyExpenses: exps || [], propertyNames: pn, propCatLabel: catLabel }));
+      /* عقارات لها أتعاب محتسبة (نسبة أو مبلغ ثابت) — التنبيه لكل عقار لا للمكتب كله */
+      const feePropertyIds = real.filter((p: any) => p.mgmt_fee_mode === "fixed" ? Number(p.mgmt_fee_amount) > 0 : Number(p.mgmt_fee_pct) > 0).map((p: any) => p.id);
+      setSum(ledgerSummary({ fees, entries: (lq.data || []) as LedgerEntry[], propertyExpenses: exps || [], propertyNames: pn, propCatLabel: catLabel, feePropertyIds }));
     } catch (e: any) {
       setErr(String(e?.message || e));
     } finally { setLoading(false); }
@@ -241,7 +243,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
 
   function exportCSV() {
     if (!sum) return;
-    const blob = new Blob([ledgerCSV(sum.lines, bounds?.label || period)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([ledgerCSV(sum.lines, bounds?.label || period, { feeVat: sum.income.feeVat })], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = `حسابات-المكتب-${period}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -302,7 +304,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
           )}
           {sum.feeDoubleRisk && (
             <div className="text-xs rounded-lg px-3 py-2 bg-[#FBF1DF] border border-gold">
-              ⚠️ في هذه الفترة أتعاب محتسبة تلقائيًّا ({sar(sum.income.fees)}) وأتعاب مسجَّلة يدويًّا ({sar(sum.income.manualFees)}). الأتعاب اليدوية لعقار بلا نسبة أتعاب فقط — وإلا تُحسب مرتين.
+              ⚠️ أتعاب مسجَّلة يدويًّا على: <b>{sum.feeDoubleProps.join("، ")}</b> — {sum.feeDoubleProps.some((n) => n === "بلا عقار محدد") ? "قيد بلا عقار والمكتب فيه أتعاب محتسبة تلقائيًّا؛ اختر العقار في القيد ليتضح." : "وهذه العقارات لها أتعاب محتسبة تلقائيًّا من المحصَّل، فقد تُحسب مرتين."} الأتعاب اليدوية لعقار بلا نسبة أتعاب فقط.
             </div>
           )}
 
@@ -409,6 +411,8 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
   const cats = kind === "income" ? INCOME_CATS : EXPENSE_CATS_OFFICE;
   const first = Object.keys(cats)[0];
   const editing = !!initial?.id;
+  /* (v113) بعد صدور سند OR/OV: المبلغ والتاريخ والطرف مقفلة في القاعدة — نقفلها هنا بدل رفض بعد الحفظ */
+  const docNo = editing ? (initial?.receipt_no || initial?.voucher_no || null) : null;
   const [d, setD] = useState<any>({
     category: initial?.category && cats[initial.category] ? initial.category : first,
     amount: initial?.amount ?? "", entry_on: initial?.entry_on || today(), property_id: initial?.property_id || "",
@@ -418,6 +422,11 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
   return (
     <div className="card p-4 border-gold bg-[#FBF1DF] space-y-3 print:hidden">
       <div className="font-semibold">{editing ? "تعديل قيد — " : ""}{kind === "income" ? "دخل للمكتب" : "مصروف على المكتب"}</div>
+      {docNo && (
+        <p className="text-xs rounded-lg px-3 py-2 bg-white border border-line">
+          🔒 صدر لهذا القيد السند <b dir="ltr">{docNo}</b>، فالمبلغ والتاريخ والطرف لا تتغيّر. لتصحيحها احذف القيد وسجّله من جديد (يصدر سند برقم جديد).
+        </p>
+      )}
       <div>
         <span className="block text-sm font-semibold mb-1">النوع</span>
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
@@ -432,9 +441,9 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">المبلغ (ريال)</span>
-          <input className="fld" type="number" min={1} step="0.01" value={d.amount} onChange={(e) => setD({ ...d, amount: e.target.value })} placeholder={kind === "income" ? "2500" : "1200"} /></label>
+          <input className="fld disabled:opacity-60" type="number" min={1} step="0.01" value={d.amount} disabled={!!docNo} onChange={(e) => setD({ ...d, amount: e.target.value })} placeholder={kind === "income" ? "2500" : "1200"} /></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">التاريخ</span>
-          <DateField value={d.entry_on} onChange={(iso) => setD({ ...d, entry_on: iso })} /></label>
+          {docNo ? <div className="fld opacity-60" dir="ltr">{d.entry_on}</div> : <DateField value={d.entry_on} onChange={(iso) => setD({ ...d, entry_on: iso })} />}</label>
         <label className="block"><span className="block text-sm font-semibold mb-1">يخص عقارًا <span className="text-muted text-xs font-normal">— اختياري، للإشارة فقط</span></span>
           <div className="flex gap-2">
             <select className="fld" value={d.property_id} onChange={(e) => setD({ ...d, property_id: e.target.value, unit: e.target.value ? d.unit : "" })}>
@@ -446,7 +455,7 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">{kind === "income" ? "من (الطرف الدافع)" : "لمن (المستفيد)"} <span className="text-muted text-xs font-normal">— اختياري</span></span>
-          <input className="fld" value={d.party} maxLength={160} onChange={(e) => setD({ ...d, party: e.target.value })} placeholder={kind === "income" ? "اسم المستأجر أو المالك" : "اسم الجهة"} /></label>
+          <input className="fld disabled:opacity-60" value={d.party} maxLength={160} disabled={!!docNo} onChange={(e) => setD({ ...d, party: e.target.value })} placeholder={kind === "income" ? "اسم المستأجر أو المالك" : "اسم الجهة"} /></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">البيان <span className="text-muted text-xs font-normal">— اختياري</span></span>
           <input className="fld" value={d.note} maxLength={300} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder={kind === "income" ? "سعي تأجير شقة 3" : "إيجار المكتب — نوفمبر"} /></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">مرجع <span className="text-muted text-xs font-normal">— رقم عقد/فاتورة/حوالة</span></span>

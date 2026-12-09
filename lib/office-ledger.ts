@@ -51,6 +51,8 @@ export const ledgerCatLabel = (kind: LedgerKind, c: string) =>
 export const ledgerCatIcon = (kind: LedgerKind, c: string) =>
   (kind === "income" ? INCOME_CATS : EXPENSE_CATS_OFFICE)[c]?.icon || (kind === "income" ? "💼" : "📦");
 
+/** اليوم بتوقيت الرياض (UTC+3 بلا توقيت صيفي) */
+const ymdRiyadh = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
 /** هل القيد صالح للحفظ؟ يُرجع رسالة الخطأ أو null */
@@ -60,6 +62,8 @@ export function validateEntry(e: Partial<LedgerEntry>): string | null {
   if (!e.category || !cats[e.category]) return "اختر التصنيف";
   if (!(Number(e.amount) > 0)) return "المبلغ مطلوب وأكبر من صفر";
   if (!e.entry_on || !/^\d{4}-\d{2}-\d{2}$/.test(e.entry_on)) return "التاريخ مطلوب";
+  /* (تدقيق 9 ديسمبر) لا قيد بتاريخ مستقبلي — مثل الأمانات (lib/trust.ts). اليوم بتوقيت الرياض */
+  if (e.entry_on > ymdRiyadh()) return "التاريخ في المستقبل — سجّل القيد يوم حدوثه";
   if (e.note && e.note.length > 300) return "البيان طويل (300 حرف كحد أقصى)";
   if (e.party && e.party.length > 160) return "اسم الطرف طويل";
   return null;
@@ -80,12 +84,17 @@ export type LedgerLine = {
   party?: string | null;
   note?: string | null;
   id?: string;
+  /** رقم سند القبض OR أو الصرف OV إن صدر */
+  docNo?: string | null;
+  reference?: string | null;
 };
 
 export type LedgerSummary = {
   income: { fees: number; feeVat: number; manual: number; manualFees: number; total: number; byCat: { category: string; label: string; total: number }[] };
-  /** أتعاب محتسبة ويدوية في الفترة نفسها — احتمال احتساب مرتين، يُعرض تنبيهًا */
+  /** قيد أتعاب يدوي على عقار له نسبة/مبلغ أتعاب (أو بلا عقار والمكتب فيه أتعاب محتسبة) — احتمال احتساب مرتين */
   feeDoubleRisk: boolean;
+  /** أسماء العقارات التي سبّبت التنبيه («بلا عقار» إن كان القيد بلا عقار) */
+  feeDoubleProps: string[];
   expense: { manual: number; property: number; total: number; byCat: { category: string; label: string; total: number }[] };
   net: number;
   /** سلف دفعها المكتب عن الملّاك وتُستردّ من التحصيل — ليست مصروف مكتب، لكنها نقد خرج منه */
@@ -107,6 +116,9 @@ export function ledgerSummary(input: {
   propertyNames?: Record<string, string>;
   /** اسم التصنيف لمصروفات العقار (من lib/expenses) — اختياري لإبقاء الدالة بلا اعتماد */
   propCatLabel?: (c: string) => string;
+  /** (تدقيق 9 ديسمبر #9) معرّفات العقارات التي لها أتعاب محتسبة (نسبة أو مبلغ ثابت).
+      بدونها يبقى التنبيه على مستوى المكتب كما كان */
+  feePropertyIds?: string[];
 }): LedgerSummary {
   const pn = input.propertyNames || {};
   const pcl = input.propCatLabel || ((c: string) => c || "أخرى");
@@ -119,13 +131,20 @@ export function ledgerSummary(input: {
   const incomeBy: Record<string, number> = {};
   const expenseBy: Record<string, number> = {};
   let manualIncome = 0, manualExpense = 0, manualFees = 0;
+  const feeIds = input.feePropertyIds ? new Set(input.feePropertyIds) : null;
+  const doubleProps = new Set<string>();
   for (const e of input.entries || []) {
     const amt = r2(e.amount);
     if (!(amt > 0)) continue;
-    if (e.kind === "income" && e.category === "management_fee") manualFees += amt;
+    if (e.kind === "income" && e.category === "management_fee") {
+      manualFees += amt;
+      const risky = !feeIds ? fee > 0 : e.property_id ? feeIds.has(e.property_id) : fee > 0;
+      if (risky) doubleProps.add(e.property_id ? (pn[e.property_id] || "عقار") : "بلا عقار محدد");
+    }
     const label = ledgerCatLabel(e.kind, e.category);
     lines.push({ source: "ledger", kind: e.kind, category: e.category, label, amount: amt, date: e.entry_on,
-      property: e.property_id ? (pn[e.property_id] || null) : null, unit: e.unit || null, party: e.party || null, note: e.note || null, id: e.id });
+      property: e.property_id ? (pn[e.property_id] || null) : null, unit: e.unit || null, party: e.party || null, note: e.note || null, id: e.id,
+      docNo: e.receipt_no || e.voucher_no || null, reference: e.reference || null });
     if (e.kind === "income") { manualIncome += amt; incomeBy[e.category] = (incomeBy[e.category] || 0) + amt; }
     else { manualExpense += amt; expenseBy[e.category] = (expenseBy[e.category] || 0) + amt; }
   }
@@ -159,7 +178,8 @@ export function ledgerSummary(input: {
   lines.sort((a, b) => (b.date || "9999").localeCompare(a.date || "9999"));
   return {
     income: { fees: fee, feeVat, manual: r2(manualIncome), manualFees: r2(manualFees), total: incomeTotal, byCat: incomeCats },
-    feeDoubleRisk: fee > 0 && manualFees > 0,
+    feeDoubleRisk: doubleProps.size > 0,
+    feeDoubleProps: Array.from(doubleProps),
     expense: { manual: r2(manualExpense), property: r2(propertyExpense), total: expenseTotal, byCat: byCat(expenseBy, "expense") },
     net: r2(incomeTotal - expenseTotal),
     advances: r2(advances),
@@ -181,11 +201,13 @@ export function periodBounds(key: string): { from: string; to: string; label: st
 }
 
 /** صفوف CSV للتصدير (UTF-8 مع BOM يفتحه Excel عربيًّا) */
-export function ledgerCSV(lines: LedgerLine[], periodLabel: string): string {
+export function ledgerCSV(lines: LedgerLine[], periodLabel: string, opts?: { feeVat?: number }): string {
   const esc = (v: any) => { const t = String(v ?? "").replace(/"/g, '""'); return /[",\n]/.test(t) ? `"${t}"` : t; };
-  const head = ["الفترة", "التاريخ", "النوع", "التصنيف", "البيان", "العقار", "الوحدة", "الطرف", "المبلغ", "المصدر"];
+  /* (تدقيق 9 ديسمبر #13) رقم السند والمرجع ليطابق المحاسب السطر بالسند الورقي، وضريبة الأتعاب سطرًا منفصلًا */
+  const head = ["الفترة", "التاريخ", "النوع", "التصنيف", "البيان", "العقار", "الوحدة", "الطرف", "المبلغ", "المصدر", "رقم السند", "المرجع"];
   const rows = lines.map((l) => [periodLabel, l.date || "الفترة كلها", l.kind === "income" ? "دخل" : "مصروف", l.label, l.note || "", l.property || "", l.unit || "", l.party || "",
-    (l.kind === "income" ? 1 : -1) * l.amount, l.source === "fee" ? "محتسب" : l.source === "property" ? "مصروف عقار" : "قيد مكتب"]);
+    (l.kind === "income" ? 1 : -1) * l.amount, l.source === "fee" ? "محتسب" : l.source === "property" ? "مصروف عقار" : "قيد مكتب", l.docNo || "", l.reference || ""]);
+  if (opts?.feeVat && opts.feeVat > 0) rows.push([periodLabel, "الفترة كلها", "أمانة", "ضريبة القيمة المضافة على الأتعاب", "محصَّلة لحساب الهيئة — ليست دخلًا", "", "", "", opts.feeVat, "محتسب", "", ""]);
   return "\uFEFF" + [head, ...rows].map((r) => r.map(esc).join(",")).join("\n");
 }
 
