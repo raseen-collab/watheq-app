@@ -123,7 +123,10 @@ export function buildCollection(input: {
   // ── المصروفات والصافي بمعادلة تقرير المالك، لكل عقار ثم المجموع ──
   const billable = (expenses || []).filter((e: any) => e.billable !== false);
   const expRows = billable.map((e: any) => ({ note: e.note, category: e.category, amount: Number(e.amount) || 0 }));
-  const fin = { gross: 0, vat: 0, collected: 0, expenses: 0, fee: 0, feeVat: 0, net: 0, ownerPaid: 0, direct: 0, feePcts: [] as number[] };
+  const fin = { gross: 0, vat: 0, collected: 0, expenses: 0, fee: 0, feeVat: 0, net: 0, ownerPaid: 0, direct: 0, feePcts: [] as number[],
+    /** (تدقيق الجزء 2 #7) المستحق لكل مالك على حدة — نطاق «كل العقارات» كان يقاصّ بين ملّاك مختلفين في رقم واحد */
+    byOwner: [] as { owner: string; value: number }[] };
+  const ownerAcc: Record<string, number> = {};
   for (const p of properties || []) {
     const pays = (periodPayments || []).filter((x: any) => x.property_id === p.id);
     const unitOf: Record<string, string> = Object.fromEntries((tenants || []).filter((t: any) => t.property_id === p.id).map((t: any) => [t.id, t.unit]));
@@ -136,9 +139,13 @@ export function buildCollection(input: {
     fin.expenses += f.expenses; fin.fee += f.feeBase ?? f.fee; fin.feeVat += f.feeVat ?? 0; fin.net += f.net;
     fin.ownerPaid += exps.filter((e: any) => e.paid_by === "owner").reduce((a: number, e: any) => a + (Number(e.amount) || 0), 0);
     /* (v107) ما استلمه المالك مباشرة — العكس يرث القيمة فيتصفّى */
-    fin.direct += pays.filter((x: any) => x.received_by === "owner").reduce((a: number, x: any) => a + (Number(x.amount) || 0), 0);
+    const dir = pays.filter((x: any) => x.received_by === "owner").reduce((a: number, x: any) => a + (Number(x.amount) || 0), 0);
+    fin.direct += dir;
+    const oKey = String(p.owner_name || "").trim() || `(${p.name || "عقار"})`;
+    ownerAcc[oKey] = (ownerAcc[oKey] || 0) + f.net + exps.filter((e: any) => e.paid_by === "owner").reduce((a: number, e: any) => a + (Number(e.amount) || 0), 0) - dir;
     if (f.feePct !== null && !fin.feePcts.includes(f.feePct)) fin.feePcts.push(f.feePct);
   }
   for (const k of ["gross", "vat", "collected", "expenses", "fee", "feeVat", "net", "ownerPaid", "direct"] as const) (fin as any)[k] = r2((fin as any)[k]);
+  fin.byOwner = Object.entries(ownerAcc).map(([owner, v]) => ({ owner, value: r2(v) }));
   return { rows, expRows, fin };
 }
