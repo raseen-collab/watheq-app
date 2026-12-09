@@ -87,7 +87,7 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
     setOffice(o.officeId);
     setPerms(o.isOwner === false ? (o.perms || {}) : OWNER_PERMS);
     const [p, t] = await Promise.all([
-      db.from("properties").select("id,name").eq("user_id", o.officeId).order("name"),
+      db.from("properties").select("id,name").eq("user_id", o.officeId).is("archived_at", null).order("name"),
       db.from("tenants").select("id,property_id,name,unit,phone,status").limit(5000),
     ]);
     setProps((p.data || []) as Prop[]);

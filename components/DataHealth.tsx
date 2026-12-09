@@ -38,7 +38,7 @@ export default function DataHealth({ initial }: { initial: any[] }) {
     setBusy(true); setRunErr(null);
     try {
       const [pr, pa, ex] = await Promise.all([
-        supabase.from("properties").select("*, tenants(*)").eq("is_demo", false).limit(2000, { referencedTable: "tenants" }),
+        supabase.from("properties").select("*, tenants(*)").eq("is_demo", false).is("archived_at", null).limit(2000, { referencedTable: "tenants" }),
         /* كل الدفعات والمصروفات على دفعات — فحصٌ على جزء منها يطمئن كذبًا */
         fetchAllRows(supabase as any, "payments", "id,tenant_id,property_id,amount,paid_on,applies_to,created_at")
           .then((data) => ({ data, error: null as any })).catch((e) => ({ data: null as any, error: e })),

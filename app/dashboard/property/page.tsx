@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase-server";
+import ArchivedProperties from "@/components/ArchivedProperties";
 import PropertyView from "@/components/PropertyView";
 import { redirect } from "next/navigation";
 import { normalizeAccountType, canAccess, isMarketer } from "@/lib/roles";
@@ -67,7 +68,10 @@ export default async function PropertyPage() {
     (q: any) => q.order("created_at", { ascending: true }));
   const byProp: Record<string, any[]> = {};
   allTenants.forEach((t: any) => { (byProp[t.property_id] ||= []).push(t); });
-  const properties = (propsRaw || []).map((p: any) => ({ ...p, tenants: byProp[p.id] || [] }));
+  /* (v117) المؤرشف خارج اللوحة كلها — يُعرض في قائمة «المؤرشفة» تحتها للاسترجاع */
+  const properties = (propsRaw || []).filter((p: any) => !p.archived_at).map((p: any) => ({ ...p, tenants: byProp[p.id] || [] }));
+  const archived = (propsRaw || []).filter((p: any) => p.archived_at)
+    .map((p: any) => ({ id: p.id as string, name: (p.name || "عقار") as string, archived_at: p.archived_at as string, units: (byProp[p.id] || []).length }));
 
   const { data: { user } } = await supabase.auth.getUser();
   /* ملف المكتب لا ملف المستخدم: الموظف يُصدر مستندات مكتبه بباقته وهويته */
@@ -81,6 +85,9 @@ export default async function PropertyPage() {
 
   // ⚖️ التزامات المكتب انتقلت إلى «نظرة عامة» — للمكتب كله لا لعقار واحد.
 
-  return <PropertyView dueSoonDays={(profile as any)?.due_soon_days} dueImminentDays={(profile as any)?.due_imminent_days} expiringDays={(profile as any)?.expiring_days} initial={properties} orgName={profile?.org_name || ""}
-    issuer={{ ...(profile || {}), trial, expired }} limits={limits} />;
+  return <>
+    <PropertyView dueSoonDays={(profile as any)?.due_soon_days} dueImminentDays={(profile as any)?.due_imminent_days} expiringDays={(profile as any)?.expiring_days} initial={properties} orgName={profile?.org_name || ""}
+    issuer={{ ...(profile || {}), trial, expired }} limits={limits} />
+    <ArchivedProperties items={archived} />
+  </>;
 }

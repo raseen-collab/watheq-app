@@ -101,7 +101,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: { vie
      فيها كصفحات اللوحة، فإعادة المحاولة هنا هي الفرق بين أرقام وفراغ. */
   const [profilesRes, propsRes, tenantsRes, assocRes, ownersRes, paysRes, subsRes, teamRes, authRes] = await Promise.all([
     withClockSkewRetry(() => db.from("profiles").select("id,full_name,org_name,account_type,created_at,trial_ends_at,subscribed_until,plan,telegram_chat_id,billing_phone,last_digest_at,signup_source").order("created_at", { ascending: false }).limit(1000)),
-    withClockSkewRetry(() => page(db, "properties", "id,user_id,created_at,is_demo")),
+    withClockSkewRetry(() => page(db, "properties", "id,user_id,created_at,is_demo,archived_at")),
     withClockSkewRetry(() => page(db, "tenants", "id,status,property_id,created_at")),
     withClockSkewRetry(() => db.from("associations").select("id,user_id,created_at")),
     withClockSkewRetry(() => page(db, "owners", "id,association_id,created_at")),
@@ -156,6 +156,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: { vie
     splitDemo(properties, tenants, payments, associations);
 
   const propOwner: Record<string, string> = {}; properties.forEach((p) => (propOwner[p.id] = p.user_id));
+  const archivedProp = new Set(properties.filter((p: any) => p.archived_at).map((p: any) => p.id));
   const assocOwner: Record<string, string> = {}; associations.forEach((a) => (assocOwner[a.id] = a.user_id));
   const memberOf: Record<string, { owner: string; role: string }> = {}; team.forEach((t) => (memberOf[t.member_id] = { owner: t.owner_id, role: t.role }));
   const staffCount: Record<string, number> = {}; team.forEach((t) => (staffCount[t.owner_id] = (staffCount[t.owner_id] || 0) + 1));
@@ -172,7 +173,8 @@ export default async function AdminPage({ searchParams }: { searchParams?: { vie
   }
 
   function buildRow(p: any) {
-    const units = realTenants.filter((t) => propOwner[t.property_id] === p.id).length;
+    /* وحدات العقارات الفعّالة — المؤرشف (v117) خارج شريحة الاشتراك كما في watheq_office_units */
+    const units = realTenants.filter((t) => propOwner[t.property_id] === p.id && !archivedProp.has(t.property_id)).length;
     const props = realProperties.filter((x) => x.user_id === p.id).length + associations.filter((a) => a.user_id === p.id).length;
     const pays = realPayments.filter((x) => x.user_id === p.id).length;
     const onlyDemo = demoOnly(p.id);
