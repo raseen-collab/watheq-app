@@ -2863,7 +2863,8 @@ export function subscriptionInvoiceHTML(inv: SubInvoice) {
   // تعقيم المدخلات (انظر scrub أعلاه)
   inv = scrub(inv);
   const rate = Number(inv.vat_rate ?? 15);
-  const hasVat = !!inv.vat_number;
+  /* (تدقيق 9 ديسمبر #14) رقم ضريبي سعودي صالح فقط: 15 رقمًا يبدأ وينتهي بـ3 */
+  const hasVat = /^3\d{13}3$/.test(String(inv.vat_number || "").replace(/\s+/g, ""));
   const total = Number(inv.amount) || 0;
   const base = hasVat ? Math.round((total / (1 + rate / 100)) * 100) / 100 : total;
   const vat = Math.round((total - base) * 100) / 100;
@@ -2925,7 +2926,7 @@ ${hasVat ? zatcaQrBlock("وثيق", String(inv.vat_number), total, vat, inv.paid
 ${hasVat ? `<div class="note" style="border-inline-start-color:#D0453F;background:#FBE9E7;color:#a5322c">
   ${/* (30 سبتمبر 2026) الاسم الرسمي «هيئة الزكاة والضريبة والجمارك» منذ 2021؛ وكان
        التنويه ينفي وجود رمز QR مطبوع في الصفحة نفسها. */ ""}
-  <b>تنويه:</b> فاتورة ضريبية مبسطة وفق متطلبات مرحلة الإصدار، برمز الاستجابة السريعة أعلاه؛
+  <b>تنويه:</b> فاتورة ضريبية مبسطة برمز الاستجابة السريعة أعلاه، تصدر من وثيق؛
   ولا تشمل الربط والتكامل مع منصة «فاتورة» لدى هيئة الزكاة والضريبة والجمارك.
 </div>` : `<div class="note">
   <b>لا تشمل هذه الفاتورة ضريبة القيمة المضافة</b> — المُصدِر غير مسجَّل في ضريبة القيمة المضافة،

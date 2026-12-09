@@ -48,6 +48,14 @@ export default async function SubscribePage() {
   if (error) ready = !/does not exist|schema cache|Could not find/i.test(error.message || "");
   else claims = (rows || []) as SubscribeClaim[];
 
+  /* (v115) سعر الأملاك بشريحة الوحدات — العدد من القاعدة نفسها التي تحسب مبلغ الطلب */
+  let units: number | null = null;
+  if (accountType !== "hoa_manager" && accountType !== "marketer") {
+    const { data: q } = await supabase.rpc("watheq_my_sub_quote");
+    const n = Number((q as any)?.units);
+    units = q && Number.isFinite(n) ? n : null;
+  }
+
   const iban = (process.env.WATHEQ_IBAN || "").trim();
   const bank: SubscribeBank | null = iban
     ? { iban, bank: (process.env.WATHEQ_BANK || "").trim(), name: (process.env.WATHEQ_ACCOUNT_NAME || "").trim() }
@@ -67,6 +75,7 @@ export default async function SubscribePage() {
       bank={bank}
       ready={ready}
       today={riyadhDate(new Date())}
+      units={units}
     />
   );
 }

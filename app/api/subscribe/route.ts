@@ -46,7 +46,7 @@ export async function POST(req: Request) {
 
   // الطلب المحفوظ (المبلغ كما حسبته القاعدة) + اسم المكتب للتنبيه
   const [{ data: claim }, { data: prof }] = await Promise.all([
-    supabase.from("subscription_claims").select("prop_plan,hoa_plan,months,amount,payer_name,bank_ref,transfer_date")
+    supabase.from("subscription_claims").select("prop_plan,hoa_plan,months,amount,payer_name,bank_ref,transfer_date,units")
       .eq("user_id", user.id).eq("status", "pending").maybeSingle(),
     supabase.from("profiles").select("org_name,full_name,billing_phone").eq("id", user.id).maybeSingle(),
   ]);
@@ -63,7 +63,7 @@ export async function POST(req: Request) {
       `👤 ${escT(p.org_name || p.full_name || user.email || "—")}`,
       `📧 ${escT(user.email || "—")}${p.billing_phone ? ` · 📱 ${escT(p.billing_phone)}` : ""}`,
       `📦 ${escT(plans)} · ${c.months === 12 ? "سنوي" : "شهري"}`,
-      `💰 المبلغ: <b>${Number(c.amount).toLocaleString("en-US")} ريال</b>`,
+      `💰 المبلغ: <b>${Number(c.amount).toLocaleString("en-US")} ريال</b>${c.units !== null && c.units !== undefined ? ` · ${c.units} وحدة يوم الطلب` : ""}`,
       `🧾 المحوِّل: ${escT(c.payer_name)}${c.bank_ref ? ` · المرجع: ${escT(c.bank_ref)}` : ""}`,
       `📅 تاريخ التحويل: ${escT(c.transfer_date)}`, "",
       "طابقها مع كشف البنك ثم فعّل أو ارفض من لوحة الاشتراكات.",

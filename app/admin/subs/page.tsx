@@ -88,7 +88,7 @@ export default async function AdminSubsPage() {
 
   /* طلبات «أرسلت الحوالة» من /subscribe (v71). قبل تشغيل الترحيل: لا شيء يُعرض */
   const { data: claimRows } = await withClockSkewRetry(() => db.from("subscription_claims")
-    .select("id,user_id,account_type,prop_plan,hoa_plan,months,amount,payer_name,bank_ref,transfer_date,status,created_at")
+    .select("id,user_id,account_type,prop_plan,hoa_plan,months,amount,payer_name,bank_ref,transfer_date,status,created_at,units")
     .in("status", ["pending", "processing"])
     .order("created_at", { ascending: true }));
   const nameOf = (id: string) => {
