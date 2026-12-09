@@ -37,6 +37,7 @@ npx esbuild lib/office-copy.ts --bundle --format=cjs --platform=node --alias:@=.
 npx esbuild lib/msg-lang.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/msgLang.js
 npx esbuild lib/doc-search.ts --bundle --format=cjs --platform=node --outfile=/tmp/b/docSearch.js
 npx esbuild lib/tenant-messages.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/tenantMessages.js
+npx esbuild lib/tafqit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/tafqit.js
 npx esbuild lib/einvoice.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/einvoice.js
 npx esbuild lib/fee-invoice.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/fee-invoice.js
 npx esbuild lib/help-ai.ts lib/help-kb.ts --bundle --format=cjs --platform=node --alias:@=. --outdir=/tmp/b/helpai

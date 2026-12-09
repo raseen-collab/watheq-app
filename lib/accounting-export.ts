@@ -31,7 +31,7 @@ export type ExportProp = { id: string; name?: string | null; owner_name?: string
 export type Issuer = { billing_name?: string | null; org_name?: string | null; vat_number?: string | null; cr_number?: string | null };
 
 export type ExportLine = {
-  invoice_no: string; issue_date: string; due_date: string; kind: "ضريبية" | "غير ضريبية" | "إشعار دائن";
+  invoice_no: string; issue_date: string; due_date: string; kind: "مطالبة (خاضعة)" | "فاتورة (غير خاضعة)" | "إشعار دائن";
   customer: string; property: string; owner: string; unit: string; description: string;
   base: number; vat_rate: number; vat: number; total: number; status: string; voided: boolean;
   seller: string; seller_vat: string;
@@ -88,7 +88,8 @@ export function exportLines(input: {
     const propName = inv.property_name || p?.name || "";
     out.push({
       invoice_no: inv.invoice_no, issue_date: day, due_date: cn ? "" : inv.due_date || "",
-      kind: cn ? "إشعار دائن" : isTax ? "ضريبية" : "غير ضريبية",
+      /* (تدقيق الجزء 3 #7) المستند في وثيق «مطالبة خاضعة» لا فاتورة ضريبية — المحاسب يُصدر الضريبية من نظامه */
+      kind: cn ? "إشعار دائن" : isTax ? "مطالبة (خاضعة)" : "فاتورة (غير خاضعة)",
       customer: inv.buyer_name || holder?.name || t?.name || "", property: propName, owner: p?.owner_name || "", unit,
       description: cn
         ? `إشعار دائن يلغي ${ref?.invoice_no || "فاتورة"}${inv.reason ? ` — ${inv.reason}` : ""}`
@@ -125,9 +126,9 @@ export function monthlySummary(lines: ExportLine[]) {
   return [...m.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
 
-export const EXPORT_HEAD = ["رقم الفاتورة", "تاريخ الإصدار", "تاريخ الاستحقاق", "نوع الفاتورة", "العميل (المستأجر)", "العقار", "المالك", "الوحدة", "البيان",
+export const EXPORT_HEAD = ["رقم الفاتورة", "تاريخ الإصدار", "تاريخ الاستحقاق", "نوع المستند في وثيق", "العميل", "العقار", "المالك", "الوحدة", "البيان",
   "المبلغ قبل الضريبة", "نسبة الضريبة %", "مبلغ الضريبة", "الإجمالي", "الحالة", "البائع", "الرقم الضريبي للبائع",
-  "قياسية / مبسطة", "الرقم الضريبي للعميل"] as const;
+  "الفاتورة الضريبية المطلوبة (قياسية / مبسطة)", "الرقم الضريبي للعميل"] as const;
 
 export const lineCells = (l: ExportLine) => [l.invoice_no, l.issue_date, l.due_date, l.kind, l.customer, l.property, l.owner, l.unit, l.description,
   l.base, l.vat_rate, l.vat, l.total, l.status, l.seller, l.seller_vat, l.tax_type, l.buyer_vat];

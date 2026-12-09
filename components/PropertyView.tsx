@@ -1875,7 +1875,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         body: `${period} — ${t.name}\n${list}`,
         options: [
           { value: "reprint", label: "أعد طباعة الفاتورة الموجودة", hint: "يفتح سجل فواتير الوحدة — بلا رقم جديد.", tone: "primary" },
-          { value: "new", label: "أصدر فاتورة جديدة برقم جديد", hint: "فاتورة ضريبية ثانية لنفس الفترة — فقط إن كان ذلك مقصودًا." },
+          { value: "new", label: "أصدر فاتورة جديدة برقم جديد", hint: "مستند ثانٍ لنفس الفترة — فقط إن كان ذلك مقصودًا." },
         ],
       });
       if (!pick) return;
@@ -4673,7 +4673,7 @@ function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 1
           </p>
           {d.vat_enabled && (
             <div className="mt-3 border-t border-line pt-3">
-              <span className="block text-sm font-semibold mb-1">الفاتورة الضريبية باسم من؟</span>
+              <span className="block text-sm font-semibold mb-1">المطالبة/الفاتورة باسم من؟</span>
               <div className="flex gap-2 flex-wrap">
                 {([["office", "المكتب — عقد الإيجار باسم المكتب"], ["owner", "المالك — المكتب وكيل عنه"]] as const).map(([k, l]) => (
                   <button key={k} type="button" onClick={() => setD({ ...d, rent_seller: k })}

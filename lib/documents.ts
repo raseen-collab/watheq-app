@@ -1298,8 +1298,8 @@ ${isCN ? "" : `<div class="note">
   ${isTax ? "" : "فاتورة صادرة عن المؤجّر لغرض التوثيق بين الطرفين. "}السداد يتم مباشرةً للمؤجّر بالوسيلة المتفق عليها.
 </div>`}
 ${isTax && !voided ? `<div class="note">
-  <b>عن الفوترة الإلكترونية:</b> ${isCN ? "إشعار دائن" : taxWord} برمز الاستجابة السريعة وفق متطلبات المرحلة الأولى (الإصدار) من الفوترة الإلكترونية.
-  الربط والتكامل مع منصة «فاتورة» (المرحلة الثانية) لا يتم عبر وثيق — إن كانت المنشأة مشمولة به فتُصدر فواتيرها الضريبية من حلّ مرتبط.
+  <b>عن الفوترة الإلكترونية:</b> هذا المستند ${isCN ? "إشعار دائن لمطالبة" : "مطالبة"} وليس فاتورة ضريبية — وثيق لا يُصدر فواتير ضريبية ولا يرتبط بمنصة «فاتورة».
+  إن كانت المنشأة مسجّلة في الضريبة فتُصدر فاتورتها الضريبية من نظام فوترة مرتبط.
 </div>` : ""}
 
 <div class="sign">
@@ -1383,7 +1383,7 @@ ${v.enabled ? `<table style="max-width:340px;margin-inline-start:auto">
 ${pm && !isCN ? `<div class="sub" style="margin-top:6px">Payment means: <b>${PAYMENT_MEANS_EN[pm]}</b></div>` : ""}
 
 ${claimNoteEn}
-${isTax && !voided ? `<div class="note">Tax invoices in Saudi Arabia must be issued in Arabic: the Arabic version of this document (same number) is the binding one; this English copy is for reference.</div>` : ""}
+${isTax && !voided ? `<div class="note">This is a payment request, not a tax invoice. The Arabic version of this document (same number) is the binding one; this English copy is for reference.</div>` : ""}
 
 ${snapOnNoVatNo && !voided ? `<div class="note"><b>Copy of a document issued as a tax invoice:</b> no valid VAT number is stored, so the QR code is not drawn on this copy.</div>` : ""}
 ${vatNoWarn ? `<div class="note" style="border-inline-start-color:#D0453F;background:#FBE9E7;color:#a5322c">
@@ -1514,8 +1514,7 @@ ${claimNoteAr}
   <b>كيف حُسبت:</b> ${explain.map((l) => `<div>• ${l}</div>`).join("")}
 </div>
 ${isTax && !voided ? `<div class="note">
-  <b>عن الفوترة الإلكترونية:</b> ${isCN ? "إشعار دائن" : taxWord} برمز الاستجابة السريعة وفق متطلبات المرحلة الأولى (الإصدار) من الفوترة الإلكترونية.
-  الربط والتكامل مع منصة «فاتورة» (المرحلة الثانية) لا يتم عبر وثيق.
+  <b>عن الفوترة الإلكترونية:</b> هذا المستند ${isCN ? "إشعار دائن لمطالبة أتعاب" : "مطالبة أتعاب"} وليس فاتورة ضريبية — وثيق لا يُصدر فواتير ضريبية ولا يرتبط بمنصة «فاتورة».
 </div>` : vatOn ? "" : `<div class="note">فاتورة صادرة عن المكتب لتوثيق أتعاب الإدارة بين الطرفين، بلا ضريبة قيمة مضافة لأن المكتب غير مسجَّل في الضريبة.</div>`}
 
 <div class="sign">
