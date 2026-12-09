@@ -520,7 +520,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     if (!pay.receipt_no && (active as any).is_demo) return notify("err", "في المكتب التجريبي لا تصدر سندات قبض مرقّمة، حتى لا تُستهلك أرقام سنداتك الحقيقية. سجّل دفعة في عقارك ويصدر سندها برقمه.");
     if (!pay.receipt_no) return notify("err", "هذه دفعة قديمة سُجّلت قبل ترقيم السندات، فلا يصدر لها سند قبض. الدفعات الجديدة كلها لها سند.");
     const { data: rv } = await supabase.from("payments").select("created_at").eq("reverses", pay.id).limit(1);
-    const rh = receiptHTML({ ...pay, reversed_on: rv && rv[0] ? rv[0].created_at : null }, t as any, active as any, issuer || {});
+    /* (تدقيق الجزء 3 #3) دفعة عُدّل مبلغها بعد صدور سندها: السند المعاد يقول ذلك صراحةً بدل نسختين مختلفتين بالرقم نفسه */
+    let amount_edits: { from: number; to: number; at: string }[] = [];
+    try {
+      const { data: ed } = await supabase.from("payment_edits").select("edited_at, before, after").eq("payment_id", pay.id).order("edited_at", { ascending: true }).limit(20);
+      amount_edits = (ed || []).filter((e: any) => e?.before?.amount != null && e?.after?.amount != null && Math.abs(Number(e.before.amount) - Number(e.after.amount)) > 0.005)
+        .map((e: any) => ({ from: Number(e.before.amount), to: Number(e.after.amount), at: String(e.edited_at) }));
+    } catch { /* السجل ثانوي — السند يصدر بدونه */ }
+    const rh = receiptHTML({ ...pay, reversed_on: rv && rv[0] ? rv[0].created_at : null, amount_edits }, t as any, active as any, issuer || {});
     openDoc(normLang(t.msg_lang) === "en" ? startInEnglish(rh) : rh);
   }
 
