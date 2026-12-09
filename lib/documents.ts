@@ -162,7 +162,9 @@ export function directToOwnerOf(pays: { amount: number; received_by?: string | n
  *  سالب = للمكتب على المالك (أتعاب على مبالغ لم تمرّ بالمكتب). */
 export function ownerTransferOf(net: number, ownerPaid: number, direct: number) {
   const v = Math.round((net + (ownerPaid || 0) - (direct || 0)) * 100) / 100;
-  return { value: v, label: v >= 0 ? "المستحق تحويله للمالك" : "المستحق للمكتب من المالك", abs: Math.abs(v), show: (ownerPaid || 0) > 0.005 || (direct || 0) > 0.005 };
+  return { value: v, label: v >= 0 ? "المستحق تحويله للمالك" : "المستحق للمكتب من المالك", abs: Math.abs(v),
+    /* (تدقيق الجزء 2 #9) صافٍ سالب يُكتب صراحةً «المستحق للمكتب من المالك» — كان يقف عند «صافي المالك −5,000» */
+    show: (ownerPaid || 0) > 0.005 || (direct || 0) > 0.005 || v < -0.005 };
 }
 const METHOD_AR: Record<string, string> = {
   transfer: "تحويل بنكي", ejar: "منصة إيجار", cash: "نقدًا", pos: "شبكة", card: "بطاقة", cheque: "شيك", other: "أخرى",
@@ -2944,6 +2946,12 @@ ${footer()}`;
 // ============================================================
 
 export type OwnerReportPayment = PaymentRow & { tenant_name?: string | null; unit?: string | null };
+/** (تدقيق الجزء 2 #1) صفّ دفعة → صفّ تقرير المالك — مصدر واحد للنافذة والرابط، حتى لا تسقط
+ *  حقول مثل received_by من نسخة دون أخرى (أسقطتها النافذة فاختلف رقم المكتب عن رقم المالك) */
+export function toOwnerReportPayment(x: any, byId: Record<string, any>): OwnerReportPayment {
+  const t = x?.tenant_id ? byId[x.tenant_id] : null;
+  return { ...x, received_by: x?.received_by || "office", tenant_name: t?.name || x?.payer_name || null, unit: t?.unit || x?.unit_label || null };
+}
 
 /**
  * (v99) الأرقام المالية لتقرير المالك — مصدر واحد يستعمله التقرير وفاتورة الأتعاب:

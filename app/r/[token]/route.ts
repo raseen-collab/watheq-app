@@ -1,7 +1,7 @@
 import { today } from "@/lib/utils";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/fetch-all";
-import { ownerReportHTML, termRentPaidOf, pastVatOf, type PastVat, ownerConsolidatedStatementHTML, type OwnerStatementSection } from "@/lib/documents";
+import { ownerReportHTML, termRentPaidOf, pastVatOf, type PastVat, ownerConsolidatedStatementHTML, toOwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
 import { issuerMarks } from "@/lib/subscription";
 import { noStoreFetch } from "@/lib/no-store-fetch";
 
@@ -137,8 +137,10 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
       const out: any[] = [];
       for (let i = 0; ; i += 1000) {
         /* الحصر بالمكتب أيضًا: صفّ كتبه مكتبٌ آخر بمعرّف عقار هذا المكتب لا يظهر للمالك */
-        const { data } = await db.from(table).select(select).in("property_id", ids).eq("user_id", link.user_id)
+        const { data, error } = await db.from(table).select(select).in("property_id", ids).eq("user_id", link.user_id)
           .gte(dateCol, from).lte(dateCol, to).order(dateCol, { ascending: true }).order("id", { ascending: true }).range(i, i + 999);
+        /* (تدقيق الجزء 2 #5) فشل الجلب كان يُنهي الحلقة بصمت فيرى المالك كشفًا ناقصًا — يرمي الآن */
+        if (error) throw new Error(`${table}: ${error.message}`);
         out.push(...(data || []));
         if (!data || data.length < 1000 || out.length > 50000) break;
       }
@@ -161,9 +163,7 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
       (p.tenants || []).forEach((t: any) => { byId[t.id] = t; });
       return {
         property: p,
-        payments: pays.filter((x) => x.property_id === p.id).map((x) => ({
-          ...x, tenant_name: (x.tenant_id && byId[x.tenant_id]?.name) || x.payer_name || null, unit: (x.tenant_id && byId[x.tenant_id]?.unit) || x.unit_label || null,
-        })),
+        payments: pays.filter((x) => x.property_id === p.id).map((x) => toOwnerReportPayment(x, byId)),
         expenses: exps.filter((x) => x.property_id === p.id),
         fee_pct: p.mgmt_fee_pct,
         pastVat,
