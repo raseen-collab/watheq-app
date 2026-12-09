@@ -15,7 +15,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { createClient } from "@/lib/supabase-client";
-import { contractState, isVacant, splitVat, unitVatApplies, dueWithVat, defaultTermPeriods, freqMonths, type Frequency } from "@/lib/contracts";
+import { contractState, isVacant, splitVat, unitVatApplies, dueWithVat, defaultTermPeriods, freqMonths, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
 import { annualRentRoll } from "@/lib/income";
 import { isPartialOnly, renewalDue } from "@/lib/contract-state";
 import { sar, waLink, today, daysAr, normalizeSearch } from "@/lib/utils";
@@ -239,13 +239,15 @@ export default function PortfolioView({ properties, windows, compliance, orgName
   /* (24 نوفمبر 2026) التذكير نفسه في لوحة العقار (lib/tenant-messages) — بلغة المستأجر (v105) */
   const remind = (p: Property, t: Tenant, st: any) => {
     const v = { enabled: unitVatApplies(t, p), rate: Number((p as any).vat_rate) || 15, inclusive: (p as any).vat_inclusive !== false };
-    const one = splitVat(Number(t.rent_amount) || 0, v);
+    /* (تدقيق R4) الدفعة القادمة بقيمتها الفعلية والمسدَّد منها مقدّمًا */
+    const one = splitVat(st.unpaid === 0 ? installmentAt(t as any, Number(t.paid_periods) || 0) : Number(t.rent_amount) || 0, v);
+    const oneLeft = splitVat(nextInstallmentDue(t as any), v);
     const ri: ReminderInput = {
       tenantName: t.name || "", unitText: `${UNIT_AR[p.property_type] || "الوحدة"} (${t.unit || "—"})`,
       unitTextEn: `${unitWordEn(t.unit_type, p.property_type)} (${t.unit || "—"})`, propertyName: p.name,
       hijri: t.calendar === "hijri", unpaid: Number(st.unpaid) || 0, nextDueDate: st.nextDueDate || null,
       daysToNextDue: st.daysToNextDue ?? null, upcomingDate: st.upcomingDate || null,
-      instalment: one.total, instalmentVat: one.vat, partial: st.hasPartial ? Number(st.partial) || 0 : 0,
+      instalment: one.total, instalmentVat: one.vat, instalmentLeft: st.unpaid === 0 ? oneLeft.total : undefined, partial: st.hasPartial ? Number(st.partial) || 0 : 0,
       owed: v.enabled ? splitVat(Number(st.amountDue) || 0, v).total : (Number(st.amountDue) || 0), owedVat: v.enabled,
       carried: Math.max(0, Number(t.carried_debt) || 0),
       endDate: st.endDate || null, daysToEnd: st.daysToEnd ?? null, expiringSoon: !!st.expiringSoon,
@@ -256,7 +258,8 @@ export default function PortfolioView({ properties, windows, compliance, orgName
 
   const endNotice = (p: Property, t: Tenant, st: any) => {
     const v = { enabled: unitVatApplies(t, p), rate: Number((p as any).vat_rate) || 15, inclusive: (p as any).vat_inclusive !== false };
-    const one = splitVat(Number(t.rent_amount) || 0, v);
+    /* (تدقيق R4) القسط القادم بقيمته الفعلية */
+    const one = splitVat(st.unpaid === 0 ? nextInstallmentDue(t as any) : installmentAt(t as any, (Number(t.paid_periods) || 0) + (Number(st.unpaid) || 0)), v);
     const ni: any = {
       mode: "end", tenantName: t.name || "", unitTextEn: `${unitWordEn(t.unit_type, p.property_type)} (${t.unit || "—"})`,
       unitText: `${UNIT_AR[p.property_type] || "الوحدة"} (${t.unit || "—"})`, propertyName: p.name,

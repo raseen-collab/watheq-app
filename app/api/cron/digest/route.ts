@@ -5,7 +5,7 @@ import { createClient as createAdmin } from "@supabase/supabase-js";
 import { sendTelegram, tgSend } from "@/lib/telegram";
 import { formatDigest, digestButtons, digestHasNews, unitText, type DigestData, type DigestItem } from "@/lib/digest";
 import { statusWindows, renewalDue } from "@/lib/contract-state";
-import { contractState, withVat } from "@/lib/contracts";
+import { contractState, withVat, nextInstallmentDue } from "@/lib/contracts";
 import { complianceDigestLines, type ComplianceItem } from "@/lib/compliance";
 import { listingsDigestLines, type Listing } from "@/lib/listings";
 import { requestsDigestLines, type SeekerRequest } from "@/lib/requests";
@@ -162,7 +162,8 @@ export async function GET(req: Request) {
              بينما «نظرة عامة» تعدّها «مستحق». المبلغ = المستحق فعلًا عليه الآن */
           dueSoon.push({ ...base, amount: owed, date: st.nextDueDate, days: st.daysToNextDue });
         } else if (st.daysToNextDue !== null && st.daysToNextDue >= 0 && st.daysToNextDue <= within) {
-          dueSoon.push({ ...base, amount: withVat(Number(t.rent_amount) || 0, t, prop), date: st.nextDueDate, days: st.daysToNextDue });
+          /* (تدقيق R3) المستحق القادم فعلًا: القسط الأخير بقيمته وناقص المسدَّد مقدّمًا */
+          dueSoon.push({ ...base, amount: withVat(nextInstallmentDue(t), t, prop), date: st.nextDueDate, days: st.daysToNextDue });
         }
         if (renewalDue(t, st)) expiring.push({ ...base, date: st.endDate, days: st.daysToEnd ?? 0 });
       }

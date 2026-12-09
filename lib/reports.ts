@@ -7,8 +7,8 @@
 import { productState, LIMIT_MSG } from "./entitlements";
 import { groupedLines, unitText, shortName, dueWhen, paymentsAr, contractsAr, type DigestItem } from "@/lib/digest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { statusWindows } from "./contract-state";
-import { contractState, renewContract as renewFields, freqShort, applyPayment, defaultTermPeriods, splitVat, unitVatApplies, unitVat, withVat, type Frequency } from "@/lib/contracts";
+import { statusWindows, contractRemaining, excessOverRemaining } from "./contract-state";
+import { nextInstallmentDue, installmentAt, contractState, renewContract as renewFields, freqShort, applyPayment, defaultTermPeriods, splitVat, unitVatApplies, unitVat, withVat, type Frequency } from "@/lib/contracts";
 import { today as riyadhToday, waNumber, daysAr } from "@/lib/utils";
 import { annualRentRoll } from "@/lib/income";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -127,9 +127,8 @@ const digestItem = (r: Enriched): DigestItem => ({ prop: r.propName, unit: unitT
 /** (20 أكتوبر 2026) «قسط واحد» = ما يُكمل الدفعة الحالية. كان البوت يسجّل الإيجار كاملًا
     (3,000) والمستأجر دفع منه 1,000 سابقًا — فيُضاف للمحصَّل 1,000 لم تصل. نفس منطق اللوحة. */
 export function oneInstallment(t: any): number {
-  const rent = Number(t?.rent_amount) || 0;
-  const part = Math.max(0, Math.min(rent, Number(t?.partial_amount) || 0));
-  return Math.round((rent - part) * 100) / 100;
+  /* (تدقيق R1) بقيمة القسط الأخير إن كان هو — كان يسجّل 1,667 حيث المستحق 796 */
+  return nextInstallmentDue(t || {});
 }
 
 const cardOf = (r: Enriched): ContractCard => ({
@@ -185,10 +184,11 @@ export async function todayReport(db: DB, profile: any): Promise<string> {
         .sort((a, b) => (a.st.daysToNextDue || 0) - (b.st.daysToNextDue || 0));
       const win = Number(profile?.due_soon_days) || 10;   /* نافذة «قريب» الفعلية — كانت «7 أيام» ثابتة */
       if (!soon.length) return tgClip(`📅 <b>يستحق قريبًا</b>\n\nلا دفعات مستحقة خلال ${daysAr(win)} ✅`);
-      const total = soon.reduce((s, r) => s + withVat(Number(r.t.rent_amount) || 0, r.t, r.p), 0);
+      /* (تدقيق R3) المستحق القادم فعلًا: القسط الأخير بقيمته وناقص المسدَّد مقدّمًا */
+      const total = soon.reduce((s, r) => s + withVat(nextInstallmentDue(r.t), r.t, r.p), 0);
       /* (9 ديسمبر 2026) نفس شكل الملخّص اليومي: مجمّع تحت العقار، سطر قصير لكل وحدة */
       const t0 = todayISO();
-      const lines = groupedLines(soon.map((r) => ({ ...digestItem(r), amount: withVat(Number(r.t.rent_amount) || 0, r.t, r.p), date: r.st.nextDueDate, days: r.st.daysToNextDue })),
+      const lines = groupedLines(soon.map((r) => ({ ...digestItem(r), amount: withVat(nextInstallmentDue(r.t), r.t, r.p), date: r.st.nextDueDate, days: r.st.daysToNextDue })),
         (x) => `${esc(x.unit)} — ${esc(shortName(x.name))} · <b>${sar(x.amount || 0)}</b> · ${dueWhen(x.days, x.date, t0)}`, TOP_N);
       return tgClip([`📅 <b>يستحق قريبًا</b> — خلال ${daysAr(win)}`, `<i>${paymentsAr(soon.length)} · ${sar(total)} ريال</i>`, "", ...lines].join("\n"));
     }
@@ -319,7 +319,7 @@ export async function getUnpaid(db: DB, profile: any, scope: string): Promise<Un
     const sel = rows.filter((r) => (scope === "late" ? r.key === "arrears" : r.key === "due_soon"));
     return sel.map((r) => ({
       id: r.t.id,
-      amount: scope === "late" ? (r.st.amountDue || 0) : (Number(r.t.rent_amount) || 0),
+      amount: scope === "late" ? (r.st.amountDue || 0) : nextInstallmentDue(r.t),
       due: r.st.nextDueDate || "",
       unit: rowLabel(r), tenant: r.t.name || "—", phone: r.t.phone || "", contractId: r.t.id, kind: "tenant" as const,
     }));
@@ -428,6 +428,9 @@ async function payTenant(db: DB, profile: any, tenantId: string, mode: "one" | "
   const st = contractState(t, statusWindows(prop, profile));
   const amount = mode === "all" && (st.amountDue || 0) > 0 ? Math.round((st.amountDue || 0) * 100) / 100 : oneInstallment(t);
   if (!(amount > 0)) return { ok: false, msg: "لا مبلغ مستحق على الدفعة الحالية — راجع العقد من اللوحة." };
+  /* (تدقيق R1) نفس حارس اللوحة: لا يُسجِّل البوت أكثر مما بقي من العقد — كانت بلا حارس */
+  const over = excessOverRemaining(amount, contractRemaining(t).remaining);
+  if (over > 0) return { ok: false, msg: `المبلغ (${sar(amount)}) يزيد على المتبقي من العقد بـ${sar(over)} ريال — لم يُسجَّل. سجّلها من اللوحة بالمبلغ الصحيح.` };
   const { data, error } = await db.rpc("watheq_record_payment", {
     p_tenant: tenantId, p_amount: amount, p_method: "other", p_note: BOT_NOTE,
     p_paid_on: todayISO(), p_actor: profile.id,
@@ -605,7 +608,8 @@ export async function buildNotice(db: DB, profile: any, tenantId: string, kind: 
       /* عدم التجديد / انتهاء العقد: النص المشترك مع اللوحة (lib/tenant-messages) —
          يذكر المستحقات صراحةً، لا «تسوية أي مستحقّات» دون أن يقول هل عليه شيء */
       title = kind === "expiry" ? "إشعار انتهاء العقد" : "إشعار عدم تجديد";
-      const one = splitVat(Number(t.rent_amount) || 0, { enabled: ow.vat, rate: Number(prop.vat_rate) || 15, inclusive: prop.vat_inclusive !== false });
+      /* (تدقيق R4) القسط القادم بقيمته الفعلية (الأخير المختلف، ناقص المسدَّد مقدّمًا) */
+      const one = splitVat(st.unpaid === 0 ? nextInstallmentDue(t) : installmentAt(t, (Number(t.paid_periods) || 0) + (Number(st.unpaid) || 0)), { enabled: ow.vat, rate: Number(prop.vat_rate) || 15, inclusive: prop.vat_inclusive !== false });
       msg = endNoticeText({
         mode: kind === "expiry" ? "end" : "nonrenewal",
         tenantName: t.name || "", unitText: unit, propertyName: prop.name || "",

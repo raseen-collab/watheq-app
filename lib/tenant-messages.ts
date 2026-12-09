@@ -344,6 +344,9 @@ export type ReminderInput = {
   daysToNextDue: number | null;
   upcomingDate?: string | null;
   instalment: number; instalmentVat: number;
+  /** (تدقيق R4) المتبقّي من الدفعة القادمة بعد ما سُدِّد منها مقدّمًا (بنفس وحدة instalment).
+   *  يُذكر سطر «المسدَّد مقدّمًا» فقط إن قلّ عن instalment — اختياري للاستدعاءات القديمة */
+  instalmentLeft?: number;
   partial?: number;
   owed: number; owedVat?: boolean;
   carried: number;
@@ -362,6 +365,10 @@ export function reminderText(i: ReminderInput): string {
     else L.push(`تذكير ودّي بأن الدفعة القادمة عن ${unit} بعقار ${i.propertyName} تستحق بتاريخ ${arDate(i.nextDueDate)}${hj(i.nextDueDate, i.hijri)}${
       i.daysToNextDue !== null && i.daysToNextDue > 0 ? ` — بعد ${arDays(i.daysToNextDue)}` : i.daysToNextDue === 0 ? " — اليوم" : ""}.`);
     if (i.instalment) L.push(`• دفعة الإيجار: ${sar(i.instalment)} ريال${i.instalmentVat > 0 ? ` (منها ${sar(i.instalmentVat)} ريال ضريبة قيمة مضافة)` : ""}`);
+    if (i.instalment && i.instalmentLeft != null && i.instalmentLeft < i.instalment - 0.005) {
+      L.push(`• المسدَّد منها مقدّمًا: ${sar(round2(i.instalment - i.instalmentLeft))} ريال`);
+      L.push(`• المتبقّي منها: ${sar(i.instalmentLeft)} ريال`);
+    }
     if (i.carried > 0) L.push(`• ويتبقّى عليكم متأخرات من مدة سابقة: ${sar(i.carried)} ريال`);
   } else {
     L.push(`نودّ تذكيركم بوجود مستحقّات غير مسدَّدة عن ${unit} بعقار ${i.propertyName}، وبيانها:`);
@@ -393,6 +400,10 @@ export function reminderTextEn(i: ReminderInput): string {
     else L.push(`A friendly reminder that your next rent instalment for ${where} is due on ${enDate(i.nextDueDate)}${
       i.daysToNextDue !== null && i.daysToNextDue > 0 ? ` — in ${daysEn(i.daysToNextDue)}` : i.daysToNextDue === 0 ? " — today" : ""}.`);
     if (i.instalment) L.push(`• Instalment amount: SAR ${sar(i.instalment)}${i.instalmentVat > 0 ? ` (incl. SAR ${sar(i.instalmentVat)} VAT)` : ""}`);
+    if (i.instalment && i.instalmentLeft != null && i.instalmentLeft < i.instalment - 0.005) {
+      L.push(`• Paid in advance: SAR ${sar(round2(i.instalment - i.instalmentLeft))}`);
+      L.push(`• Remaining: SAR ${sar(i.instalmentLeft)}`);
+    }
     if (i.carried > 0) L.push(`• Balance carried from a previous term: SAR ${sar(i.carried)}`);
   } else {
     L.push(`This is a reminder that the following amounts for ${where} remain unpaid:`);

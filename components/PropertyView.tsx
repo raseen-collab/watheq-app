@@ -23,7 +23,7 @@ import { endNoticeText, endNoticeTextEn, meterNoticeText, meterNoticeTextEn, not
 import { pickMsg, normLang, suggestLang, MSG_LANGS, langLabel, type MsgLang } from "@/lib/msg-lang";
 import { unitWordEn } from "@/lib/docEn";
 import { contractState, expectedNext12, buildSchedule, FREQUENCIES, freqLabel, freqShort, freqMonths, periodsPerYear, customMonths, normalizeFreq, derivedEndDate, renewContract, needsRenewal, applyPayment, splitVat, isCommercial, isVacant, settleDeposit, unitVatApplies,
-  vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, type Frequency } from "@/lib/contracts";
+  vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
 import { feeInvoiceCalc, feeInvoiceGaps, feeInvoiceExplain, feePeriodLabel } from "@/lib/fee-invoice";
@@ -761,7 +761,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
    * المبلغ بوحدة الإيجار كما يُسجَّل كل سداد (قبل الضريبة في وضع «مضافة»).
    */
   async function quickPay(t: Tenant, st: ReturnType<typeof contractState>) {
-    const rent = Number(t.rent_amount) || 0;
+    /* (تدقيق R1) بقيمة القسط الجاري — الأخير المختلف بقيمته — لا الإيجار */
+    const rent = installmentAt(t as any, Number(t.paid_periods) || 0);
     const part = st.hasPartial ? Math.min(rent, Math.max(0, Number(st.partial) || 0)) : 0;
     const amt = Math.round((rent - part) * 100) / 100;
     if (!(amt > 0)) return notify("err", `دفعة الإيجار غير محدَّدة — أدخل إيجار ${ul} ${t.unit || t.name} أولًا.`);
@@ -1935,7 +1936,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const unit = `${ul} (${t.unit || "—"})`;
     const v = { enabled: !!active.vat_enabled, rate: Number(active.vat_rate) || 15, inclusive: active.vat_inclusive !== false };
     const vUnit = active && unitVatApplies(t, active) ? v : { ...v, enabled: false };
-    const one = splitVat(Number(t.rent_amount) || 0, vUnit);
+    /* (تدقيق R4) الدفعة القادمة بقيمتها الفعلية: القسط الأخير المختلف بقيمته، والمسدَّد منها مقدّمًا يُذكر */
+    const one = splitVat(st.unpaid === 0 ? installmentAt(t as any, Number(t.paid_periods) || 0) : Number(t.rent_amount) || 0, vUnit);
+    const oneLeft = splitVat(nextInstallmentDue(t as any), vUnit);
     /* المطلوب كما في كشف المستأجر: متأخر المدة شاملًا الضريبة المضافة + الدين
        المرحَّل. كانت الرسالة تذكر «دفعة الإيجار 11,500» ثم «المتبقّي 20,000»
        لدفعتين متأخرتين، والمطلوب 23,000 — ولا تذكر المتأخرات السابقة أبدًا. */
@@ -1947,7 +1950,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       tenantName: t.name, unitText: unit, unitTextEn: `${unitWordEn(t.unit_type, active.property_type)} (${t.unit || "—"})`,
       propertyName: active.name, hijri: t.calendar === "hijri",
       unpaid: st.unpaid, nextDueDate: st.nextDueDate, daysToNextDue: st.daysToNextDue, upcomingDate: st.upcomingDate,
-      instalment: one.total, instalmentVat: one.vat, partial: st.hasPartial ? st.partial : 0,
+      instalment: one.total, instalmentVat: one.vat, instalmentLeft: st.unpaid === 0 ? oneLeft.total : undefined, partial: st.hasPartial ? st.partial : 0,
       owed: rentOwed, owedVat: vUnit.enabled, carried,
       endDate: st.endDate, daysToEnd: st.daysToEnd, expiringSoon: st.expiringSoon, signer: who,
     };
@@ -1976,7 +1979,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const who = (issuer as any)?.billing_name || orgName || active.manager || "إدارة الأملاك";
     const v = { enabled: !!active.vat_enabled, rate: Number(active.vat_rate) || 15, inclusive: active.vat_inclusive !== false };
     const vUnit = unitVatApplies(t, active) ? v : { ...v, enabled: false };
-    const one = splitVat(Number(t.rent_amount) || 0, vUnit);
+    /* (تدقيق R4) القسط القادم بقيمته الفعلية (الأخير المختلف، ناقص المسدَّد مقدّمًا) */
+    const one = splitVat(st.unpaid === 0 ? nextInstallmentDue(t as any) : installmentAt(t as any, (Number(t.paid_periods) || 0) + (Number(st.unpaid) || 0)), vUnit);
     const ni = {
       mode: "end",
       tenantName: t.name || "",
