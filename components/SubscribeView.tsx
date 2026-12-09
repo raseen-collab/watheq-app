@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import DateField from "@/components/DateField";
 import { useRouter } from "next/navigation";
-import { PROP_PLANS, HOA_PLANS, OFFICE_YEARLY, MARKETER_PLAN, subPrice, type PropPlan, type HoaPlan } from "@/lib/pricing";
+import { PROP_PLANS, HOA_PLANS, MARKETER_PLAN, subPrice, unitTier, type PropPlan, type HoaPlan } from "@/lib/pricing";
 import { WATHEQ_WA } from "@/lib/utils";
 
 export type SubscribeBank = { iban: string; bank: string; name: string };
@@ -27,8 +27,10 @@ function statusLine(s: ProductStatus): string {
   return `${side}: منتهٍ — للقراءة والتصدير فقط`;
 }
 
-export default function SubscribeView({ accountType, status, subscribedUntil, claims, bank, ready, today }: {
+export default function SubscribeView({ accountType, status, subscribedUntil, claims, bank, ready, today, units }: {
   accountType: "landlord" | "hoa_manager" | "both" | "marketer";
+  /** وحدات المكتب الآن (watheq_my_sub_quote) — سعر الأملاك بشريحتها. null = تعذّر العدّ */
+  units: number | null;
   status: ProductStatus[];
   subscribedUntil: string | null;
   claims: SubscribeClaim[];
@@ -45,9 +47,7 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
 
   const initProp = (): PropPlan | null => {
     if (!hasProp) return null;
-    if (marketer) return "marketer";
-    const c = current("property");
-    return c === "basic" ? "basic" : "full";
+    return marketer ? "marketer" : "full";   // (v115) باقة واحدة بكل المزايا — «المالك» لا تُطلب من جديد
   };
   const initHoa = (): HoaPlan | null => {
     if (!hasHoa || accountType === "both") return null;    // المزدوج يختار الجمعيات بنفسه
@@ -57,7 +57,6 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
 
   const [prop, setProp] = useState<PropPlan | null>(initProp);
   const [hoa, setHoa] = useState<HoaPlan | null>(initHoa);
-  const [months, setMonths] = useState<1 | 12>(marketer ? 12 : 1);
   const [payer, setPayer] = useState("");
   const [ref, setRef] = useState("");
   const [date, setDate] = useState(today);
@@ -65,9 +64,11 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
-  const yearlyOk = (prop === "full" || prop === "marketer") && !hoa;
-  const effMonths = marketer ? 12 : yearlyOk ? months : 1;
-  const total = useMemo(() => subPrice(prop, hoa, effMonths), [prop, hoa, effMonths]);
+  /* (v115) الأملاك سنوية فقط بشريحة الوحدات؛ الجمعيات وحدها شهرية كما كانت؛
+     والاثنان معًا سنة كاملة (الجمعيات 12 × سعرها الشهري) — نفس watheq_sub_price2 */
+  const effMonths = prop ? 12 : 1;
+  const tier = unitTier(units);
+  const total = useMemo(() => subPrice(prop, hoa, effMonths, units), [prop, hoa, effMonths, units]);
 
   const open = claims.find((c) => c.status === "pending" || c.status === "processing");
   const lastRejected = !open ? claims.find((c) => c.status === "rejected") : undefined;
@@ -173,12 +174,11 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
                 {accountType === "both" && (
                   <PlanCard active={prop === null} onClick={() => setProp(null)} title="بلا تجديد الآن" price="" note="أجدّد الجمعيات فقط" />
                 )}
-                {PROP_PLANS.map((pl) => (
-                  <PlanCard key={pl.id} active={prop === pl.id} onClick={() => setProp(pl.id)}
-                    title={pl.name} price={`${pl.monthly} ريال / شهريًا`}
-                    note={pl.id === "full" ? `${pl.note} · أو ${sar(OFFICE_YEARLY)} سنويًا` : pl.note} />
-                ))}
+                <PlanCard active={prop === "full"} onClick={() => setProp("full")} title="باقة المكتب — كل المزايا"
+                  price={tier ? `${sar(tier.yearly)} ريال / سنويًا` : "—"}
+                  note={units === null ? "تعذّر حساب وحداتك الآن — راسلنا ونرسل لك المبلغ" : `حسب وحدات حسابك الآن: ${sar(units)} وحدة (${tier?.label})`} />
               </div>
+              <p className="text-xs text-muted mt-3">عقارات ووحدات غير محدودة · كل المزايا وتحديثاتها · اشتراك سنوي. السعر حسب عدد الوحدات يوم الطلب.</p>
             </section>
           )}
 
@@ -197,21 +197,10 @@ export default function SubscribeView({ accountType, status, subscribedUntil, cl
             </section>
           )}
 
-          {!marketer && <section className="bg-white border border-line rounded-2xl p-5">
-            <h2 className="font-display font-bold text-deep mb-3">المدة</h2>
-            <div className="flex gap-2 flex-wrap">
-              <button type="button" onClick={() => setMonths(1)}
-                className={`btn text-sm ${effMonths === 1 ? "btn-gold" : "bg-white border border-line text-deep"}`}>شهري</button>
-              <button type="button" onClick={() => yearlyOk && setMonths(12)} disabled={!yearlyOk}
-                className={`btn text-sm ${effMonths === 12 ? "btn-gold" : "bg-white border border-line text-deep"} disabled:opacity-40`}>
-                سنوي — {sar(OFFICE_YEARLY)} ريال (شهران مجانًا)
-              </button>
-            </div>
-            {!yearlyOk && <p className="text-xs text-muted mt-2">السنوي متاح لباقة المكتب.</p>}
-            <div className="mt-4 text-lg">
-              الإجمالي: <b className="text-deep">{total === null ? "—" : `${sar(total)} ريال`}</b>
-              <span className="text-xs text-muted"> {effMonths === 12 ? "لمدة سنة" : "لمدة شهر"}</span>
-            </div>
+          {!marketer && <section className="bg-white border border-line rounded-2xl p-5 text-lg">
+            الإجمالي: <b className="text-deep">{total === null ? "—" : `${sar(total)} ريال`}</b>
+            <span className="text-xs text-muted"> {effMonths === 12 ? "لمدة سنة" : "لمدة شهر"}</span>
+            {prop && hoa && <p className="text-xs text-muted mt-2">مع الأملاك تُجدَّد الجمعيات سنة كاملة أيضًا (12 × سعرها الشهري).</p>}
           </section>}
           {marketer && (
             <section className="bg-white border border-line rounded-2xl p-5 text-lg">

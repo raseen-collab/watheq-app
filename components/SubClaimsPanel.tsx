@@ -9,6 +9,8 @@ export type AdminClaim = {
   id: string; user_id: string; name: string; account_type: string;
   prop_plan: string | null; hoa_plan: string | null; months: number; amount: number;
   payer_name: string; bank_ref: string | null; transfer_date: string; status: string; created_at: string;
+  /** (v115) وحدات المكتب يوم الطلب — السعر بشريحتها */
+  units?: number | null;
 };
 
 /** طلبات «أرسلت الحوالة» — طابق مع كشف البنك ثم فعّل بضغطة (schema-v71) */
@@ -54,7 +56,7 @@ export default function SubClaimsPanel({ claims }: { claims: AdminClaim[] }) {
               <b className="text-deep">{c.name}</b>
               <span className="text-muted">{c.created_at.slice(0, 10)}</span>
             </div>
-            <div className="mt-1">{label(c)} · {c.months === 12 ? "سنوي" : "شهري"} · <b>{Number(c.amount).toLocaleString("en-US")} ريال</b></div>
+            <div className="mt-1">{label(c)} · {c.months === 12 ? "سنوي" : "شهري"} · <b>{Number(c.amount).toLocaleString("en-US")} ريال</b>{c.units !== null && c.units !== undefined ? ` · ${c.units} وحدة يوم الطلب` : ""}</div>
             <div className="text-muted mt-1">المحوِّل: {c.payer_name}{c.bank_ref ? ` · المرجع: ${c.bank_ref}` : ""} · التاريخ: {c.transfer_date}</div>
             {c.status === "processing" && <div className="text-[#8a5a11] mt-1">قيد المعالجة… حدّث الصفحة بعد لحظات.</div>}
             {msg[c.id] && <div className="mt-2 font-semibold">{msg[c.id]}</div>}

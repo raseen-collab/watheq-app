@@ -13,6 +13,7 @@ import { sourceAdminLabel } from "@/lib/signup-sources";
 import { isPayingCustomer } from "@/lib/real-data";
 import { withClockSkewRetry } from "@/lib/db-retry";
 import { noStoreFetch } from "@/lib/no-store-fetch";
+import { unitTierPrice, MARKETER_YEARLY } from "@/lib/pricing";
 
 /* على دفعات: Supabase يقصّ كل استجابة عند 1000 صف بصمت — والمنصة تجاوزتها
    (كل حساب جرّب البيانات التجريبية أضاف ~80 وحدة ودفعاتها)، فكانت أرقام
@@ -45,8 +46,16 @@ function serviceDb() {
 const sar = (n: number) => (Number(n) || 0).toLocaleString("en-US");
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
 const fmt = (v?: string | null) => (v ? String(v).slice(0, 10) : "—");
-/* marketer: 399 سنويًّا ≈ 33 شهريًّا (2 نوفمبر 2026) */
-const PLAN_PRICE: Record<string, number> = { basic: 99, pro: 199, full: 199, marketer: 33 };
+/* سعر الحساب الفعلي = آخر دفعة له (يشمل الأسعار الخاصة)، وإلا سعر قائمته:
+   الأملاك بشريحة الوحدات السنوية (v115)، والمسوّق 399 سنويًا، والجمعيات/القديمة شهريًا. */
+const LEGACY_MONTHLY: Record<string, number> = { basic: 99, pro: 199 };
+function listPrice(plan: string | null | undefined, units: number, accountType?: string | null): { amount: number; months: number } | null {
+  if (plan === "marketer" || accountType === "marketer") return { amount: MARKETER_YEARLY, months: 12 };
+  if (accountType === "hoa_manager") return plan && LEGACY_MONTHLY[plan] ? { amount: LEGACY_MONTHLY[plan], months: 1 } : null;
+  if (!plan || plan === "full") { const y = unitTierPrice(units); return y === null ? null : { amount: y, months: 12 }; }
+  return LEGACY_MONTHLY[plan] ? { amount: LEGACY_MONTHLY[plan], months: 1 } : null;
+}
+const periodAr = (months: number) => months === 12 ? "سنويًا" : months === 1 ? "شهريًا" : `لكل ${months} أشهر`;
 const PLAN_AR: Record<string, string> = { basic: "المالك", pro: "المكتب", full: "المكتب" };
 
 /* التسميات من lib/signup-sources — كانت مكتوبة هنا ثانيةً فأي مصدر جديد
@@ -174,8 +183,11 @@ export default async function AdminPage({ searchParams }: { searchParams?: { vie
     const last = lastActivity(p.id);
     const trialLeft = p.trial_ends_at ? Math.round((Date.parse(p.trial_ends_at) - Date.now()) / 86400000) : null;
     const paidTotal = subs.filter((s) => s.user_id === p.id).reduce((a: number, s) => a + (Number(s.amount) || 0), 0);
+    /* subs مرتّبة من الأحدث: أول دفعة له هي سعره الحالي */
+    const lp = subs.find((s) => s.user_id === p.id && Number(s.amount) > 0 && Number(s.months) > 0);
+    const price = lp ? { amount: Number(lp.amount), months: Number(lp.months) } : listPrice(p.plan, units, p.account_type);
     const stage: Stage = isPayingCustomer(p, { admins: allowed }) ? "paying" : pays > 0 ? "collecting" : props > 0 ? "activated" : sub.expired ? "expired" : p.account_type ? "onboarded" : "new";
-    return { p, units, props, pays, sub, last, sinceLast: since(last), sinceJoin: since(p.created_at), trialLeft, paidTotal, stage, onlyDemo, self, staff: staffCount[p.id] || 0, employer: memberOf[p.id] };
+    return { p, units, props, pays, sub, last, sinceLast: since(last), sinceJoin: since(p.created_at), trialLeft, paidTotal, price, stage, onlyDemo, self, staff: staffCount[p.id] || 0, employer: memberOf[p.id] };
   }
   type Row = ReturnType<typeof buildRow>;
   // الموظفون لا يُعدّون حسابات — يُحسبون على مكتبهم
@@ -189,7 +201,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: { vie
   const revenueMonth = realSubs.filter((s) => Date.parse(s.paid_at) >= monthStart.getTime()).reduce((a: number, s) => a + (Number(s.amount) || 0), 0);
   const revenueAll = realSubs.reduce((a: number, s) => a + (Number(s.amount) || 0), 0);
   const paying = rows.filter((r) => isPayingCustomer(r.p, { admins: allowed }));
-  const mrr = paying.reduce((a, r) => a + (PLAN_PRICE[String(r.p.plan)] || 0), 0);
+  const mrr = Math.round(paying.reduce((a, r) => a + (r.price ? r.price.amount / r.price.months : 0), 0));
   const subEnding = paying.filter((r) => r.sub.subDaysLeft !== null && r.sub.subDaysLeft <= 7);
   const subExpired = rows.filter((r) => r.p.plan && !r.sub.paid && r.p.subscribed_until);
 
@@ -266,7 +278,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: { vie
           daysLeft: r.sub.paid ? r.sub.subDaysLeft : r.trialLeft,
           endDate: fmt(r.sub.paid ? r.p.subscribed_until : r.p.trial_ends_at),
           sinceJoin: r.sinceJoin, sinceLast: r.sinceLast,
-          plan: r.p.plan, price: PLAN_PRICE[String(r.p.plan)] || (r.units > 30 ? 199 : 99),
+          plan: r.p.plan, price: r.price?.amount ?? null, period: r.price ? periodAr(r.price.months) : null,
         }} />
       </div>
     );

@@ -23,10 +23,10 @@ ok(!R.canSwitch('marketer'), 'no switcher');
 ok(R.ACCOUNT_TYPES.some((a) => a.value === 'marketer'), 'onboarding card exists');
 
 // الباقة
-ok(P.subPrice('marketer', null, 12) === 399, 'marketer yearly 399');
-ok(P.subPrice('marketer', null, 1) === null, 'marketer no monthly');
-ok(P.subPrice('marketer', 'basic', 12) === null, 'marketer + hoa invalid');
-ok(P.subPrice('full', null, 12) === 1990 && P.subPrice('basic', null, 1) === 99, 'old prices unchanged');
+ok(P.subPrice('marketer', null, 12, null) === 399, 'marketer yearly 399');
+ok(P.subPrice('marketer', null, 1, null) === null, 'marketer no monthly');
+ok(P.subPrice('marketer', 'basic', 12, null) === null, 'marketer + hoa invalid');
+ok(P.subPrice('full', null, 12, 250) === 1990 && P.subPrice('basic', null, 1, 5) === null, 'v115 tiers: office yearly by units, no monthly/basic');
 const paidM = { account_type: 'marketer', plan: 'marketer', subscribed_until: plus(300) };
 ok(E.productState(paidM, 'property') === 'paid', 'marketer plan reads paid');
 ok(E.limitsFor(paidM, 'property').maxProperties === 0 && E.limitsFor(paidM, 'property').advisorDaily === 0, 'marketer limits: no properties, no advisor');

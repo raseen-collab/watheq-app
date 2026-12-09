@@ -90,13 +90,19 @@ async function applySubPayment(input: PaymentInput): Promise<RecordResult> {
   }
   if (hoaPlan && !isBoth) return { ok: false, error: "باقة الجمعيات المنفصلة للحساب المزدوج فقط." };
 
-  // التمديد من تاريخ الانتهاء إن كان ساريًا (فلا يخسر أيامه من جدّد مبكرًا)،
-  // ومن اليوم إن كان منتهيًا (فلا يُمدَّد إلى الماضي).
+  // التمديد من أبعد الثلاثة: اليوم، نهاية الاشتراك الساري، نهاية التجربة السارية —
+  // فلا يخسر أيامه من جدّد مبكرًا، ولا من اشترك وتجربته لم تنتهِ (تدقيق 9 ديسمبر:
+  // كان من اليوم فتضيع بقية التجربة)، ولا يُمدَّد إلى الماضي.
   const now = new Date();
-  const current = prof.subscribed_until ? new Date(prof.subscribed_until) : null;
-  const startFrom = current && current > now ? current : now;
+  const dateOr = (v: unknown) => { const d = v ? new Date(String(v)) : null; return d && !isNaN(d.getTime()) ? d : null; };
+  const startFrom = [dateOr(prof.subscribed_until), dateOr((prof as any).trial_ends_at)]
+    .reduce<Date>((m, d) => (d && d > m ? d : m), now);
+  /* بلا فيضان آخر الشهر: 31 يناير + شهر = 28/29 فبراير لا 3 مارس */
   const extended = new Date(startFrom);
+  const day = extended.getDate();
+  extended.setDate(1);
   extended.setMonth(extended.getMonth() + months);
+  extended.setDate(Math.min(day, new Date(extended.getFullYear(), extended.getMonth() + 1, 0).getDate()));
 
   // رقم الفاتورة: WTQ-YYYY-NNNN بترتيب السنة (سنة الرياض).
   /* 30 سبتمبر 2026: كان «عدد صفوف السنة + 1» — حذف صفٍّ واحد يعيد رقمًا صدر،
