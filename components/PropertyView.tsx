@@ -5474,8 +5474,9 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
       const calc = feeInvoiceCalc({ basis: RF.basis, pct: RF.feeSpec.pct, fixed: RF.feeSpec.fixed, times: RF.feeSpec.times,
                                     officeVatValid: RF.feeVatRate > 0, vatRate: RF.feeVatRate || (Number(property.vat_rate) || 15), inclusive: !!(property as any).fee_vat_inclusive });
       const gaps = feeInvoiceGaps(calc, property as any, issuer || {});
-      const dup = (feeList || []).find((x) => x.doc_type === "invoice" && x.status !== "void" && x.period_from === from && x.period_to === to);
-      if (dup) gaps.unshift(`صدرت فاتورة أتعاب لهذه الفترة من قبل (${dup.invoice_no}) — ألغِها بإشعار دائن أولًا إن أردت إعادة الإصدار`);
+      /* (تدقيق الجزء 2 #3) التداخل لا التطابق الحرفي: فاتورة 1–9 ديسمبر ثم 1–31 ديسمبر كانت تُقبلان فتتكرر الأتعاب */
+      const dup = (feeList || []).find((x) => x.doc_type === "invoice" && x.status !== "void" && x.period_from && x.period_to && x.period_from <= to && x.period_to >= from);
+      if (dup) gaps.unshift(`صدرت فاتورة أتعاب تغطي جزءًا من هذه الفترة (${dup.invoice_no}: ${dup.period_from} → ${dup.period_to}) — اختر فترة لا تتداخل معها، أو ألغِها بإشعار دائن أولًا`);
       setFee({ calc, gaps, explain: feeInvoiceExplain(calc), basis: RF.basis, label: feePeriodLabel(from, to), feeSpec: RF.feeSpec });
     } catch (e: any) { setErr(friendlyError(e?.message || "تعذّر حساب الأتعاب")); }
     setFeeBusy(false);
@@ -5628,7 +5629,7 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
                   <span className="text-muted">الأتعاب{fee.calc.vatEnabled && !fee.calc.inclusive ? " قبل الضريبة" : fee.calc.inclusive ? " (شاملة الضريبة)" : ""}</span><b className="tabular-nums">{sar(fee.calc.amount)} ريال</b>
                   {fee.calc.vatEnabled && <><span className="text-muted">ضريبة القيمة المضافة {fee.calc.rate}%</span><b className="tabular-nums">{sar(fee.calc.vat)} ريال</b></>}
                   <span className="text-muted font-semibold">إجمالي الفاتورة</span><b className="text-deep tabular-nums">{sar(fee.calc.total)} ريال</b>
-                  <span className="text-muted">يتبقى للمالك من المحصَّل بعد الأتعاب</span><b className="tabular-nums">{sar(fee.calc.ownerAfter)} ريال</b>
+                  <span className="text-muted">المحصَّل بعد خصم الأتعاب <span className="text-[11px]">(قبل المصروفات وما استلمه المالك مباشرة — المستحق تحويله في تقرير المالك)</span></span><b className="tabular-nums">{sar(fee.calc.ownerAfter)} ريال</b>
                 </div>
                 <details className="text-xs text-muted"><summary className="cursor-pointer">كيف حُسبت؟</summary>
                   <ul className="list-disc pr-4 mt-1 space-y-0.5">{fee.explain.map((l, i) => <li key={i}>{l}</li>)}</ul>

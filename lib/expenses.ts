@@ -1,3 +1,4 @@
+import { vatOnAmount } from "./contracts";
 import { isValidVatNo } from "./einvoice";
 // ============================================================
 // وثيق — المصروفات وحساب «صافي المالك»
@@ -156,7 +157,16 @@ function addMonths(iso: string, n: number): string {
 export function feeTimes(p: FeeProp, from?: string | null, to?: string | null): number {
   if (!p || p.mgmt_fee_mode !== "fixed") return 1;
   const per = feePeriodOf(p);
-  if (per === "month") return monthsInPeriod(from, to);
+  /* (تدقيق الجزء 2 #6) شهريًّا: عدد أيام الاستحقاق داخل الفترة (يوم mgmt_fee_on أو 1 من كل شهر)،
+     لا الأشهر التي تلمسها — فترة 15 نوفمبر – 14 ديسمبر كانت تُحسب أتعاب شهرين */
+  if (per === "month") {
+    if (!from || !to || !D10.test(from) || !D10.test(to)) return monthsInPeriod(from, to);
+    const f = from.slice(0, 10), t = to.slice(0, 10);
+    const day = p.mgmt_fee_on && D10.test(p.mgmt_fee_on) ? Number(p.mgmt_fee_on.slice(8, 10)) : 1;
+    let n = 0;
+    for (let k = 0, d = addMonths(`${f.slice(0, 7)}-${String(day).padStart(2, "0")}`, 0); d <= t && k < 600; k++, d = addMonths(`${f.slice(0, 7)}-${String(day).padStart(2, "0")}`, k)) if (d >= f) n++;
+    return n;
+  }
   const on = p.mgmt_fee_on && D10.test(p.mgmt_fee_on) ? p.mgmt_fee_on.slice(0, 10) : null;
   if (!on || !from || !to || !D10.test(from) || !D10.test(to)) return 1;
   const f = from.slice(0, 10), t = to.slice(0, 10);
@@ -230,7 +240,7 @@ export function ownerNet(
   const feeAmt = fixed ? r2(fixed * times) : validPct ? r2((c * validPct) / 100) : 0;
   const incl = !!spec.inclusive && feeVatRate > 0;
   const feeBase = incl ? r2(feeAmt / (1 + feeVatRate / 100)) : feeAmt;
-  const feeVat = feeAmt > 0 && feeVatRate > 0 ? (incl ? r2(feeAmt - feeBase) : r2((feeBase * feeVatRate) / 100)) : 0;
+  const feeVat = feeAmt > 0 && feeVatRate > 0 ? (incl ? r2(feeAmt - feeBase) : vatOnAmount(feeBase, feeVatRate)) : 0;
   const fee = r2(feeBase + feeVat);
   /**
    * الأتعاب تتجاوز المحصَّل؟ لا نُخفيها ولا نقصّها.

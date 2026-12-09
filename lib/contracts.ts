@@ -5,6 +5,10 @@
 
 /** تقريب لمنزلتين — قاعدة العرض والحساب في كل المبالغ */
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** (تدقيق الجزء 2 #4) ضريبة مبلغ «غير شامل» بالهللات الصحيحة — معادلة واحدة لكل المستندات.
+ *  كانت ثلاث صيغ (base×rate/100، amount×rate/100، gross×(rate/100)) تختلف هللة في حالات كثيرة:
+ *  أتعاب 1,137.10 ← 170.57 في التقرير و170.56 في التصدير */
+export const vatOnAmount = (amount: number, rate: number) => Math.round(Math.round((Number(amount) || 0) * 100) * (Number(rate) || 0) / 100) / 100;
 
 /**
  * «اليوم» بتوقيت الرياض — لا بتوقيت خادم Vercel (UTC) ولا جهاز المستخدم.
@@ -953,7 +957,7 @@ export function splitVat(amount: number, v?: VatSettings | null): VatSplit {
     const base = r2(gross / (1 + rate / 100));
     return { base, vat: r2(gross - base), total: r2(gross), rate, enabled: true };
   }
-  const vat = r2(gross * (rate / 100));
+  const vat = vatOnAmount(gross, rate);
   return { base: r2(gross), vat, total: r2(gross + vat), rate, enabled: true };
 }
 

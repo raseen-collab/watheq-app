@@ -5,7 +5,7 @@ import { ownerNet, feeSpecOf, feeTimes, feeLabel, feeVatRateOf, type FeeSpec, su
 import { unitLabel, typeLabel, unitWordFor } from "./domain";
 import { hijriText, hijriShort } from "@/lib/hijri";
 import { annualRentRoll } from "./income";
-import { defaultTermPeriods } from "./contracts";
+import { defaultTermPeriods, vatOnAmount } from "./contracts";
 import { unitStatus, unitStatusLabel, arrearsOf, statusWindows, isPartialOnly, renewalDue } from "./contract-state";
 import { daysAr, monthsAr, today as riyadhTodayISO } from "./utils";
 import { moneySigned } from "./hoaMoney";
@@ -1434,7 +1434,7 @@ export function feeInvoiceHTML(p: Property, inv: FeeInvoiceDoc, issuer: Issuer =
                              officeVatValid: vatOn, vatRate: rate, inclusive });
   /* المبلغ المحفوظ هو الحجة: إن اختلف عن إعادة الحساب (تغيّر إعداد لاحقًا) نطبع المحفوظ */
   const amount = Number(inv.amount) || 0;
-  const x = vatOn ? (inclusive ? { base: r2(amount / (1 + rate / 100)), vat: 0, total: amount } : { base: amount, vat: r2(amount * rate / 100), total: r2(amount * (1 + rate / 100)) }) : { base: amount, vat: 0, total: amount };
+  const x = vatOn ? (inclusive ? { base: r2(amount / (1 + rate / 100)), vat: 0, total: amount } : { base: amount, vat: vatOnAmount(amount, rate), total: r2(amount + vatOnAmount(amount, rate)) }) : { base: amount, vat: 0, total: amount };
   if (vatOn && inclusive) x.vat = r2(x.total - x.base);
   const isTax = vatOn && isValidVatNo(S.vat);
   const std = isTax && isStandardKind(inv.invoice_kind);
@@ -1788,6 +1788,9 @@ export function propertyStatementHTML(
   const pFin = ownerNet(periodCollected + pvt.onTop, periodExpRows, feeSpecOf(p as any, feeTimes(p as any, period?.from, period?.to)),
     pvt.inside + pvt.onTop, feeVatRateOf(issuer, p));
   const periodVat = pvt.inside + pvt.onTop;
+  /* (تدقيق الجزء 2 #7) «المستحق تحويله» كتقرير المالك: الصافي + ما دفعه المالك − ما استلمه مباشرة */
+  const pOwnerPaid = Math.round(periodExpRows.filter((e: any) => isBillable(e) && e.paid_by === "owner").reduce((a, e: any) => a + (Number(e.amount) || 0), 0) * 100) / 100;
+  const pTransfer = ownerTransferOf(pFin.net, pOwnerPaid, directToOwnerOf(periodPayments as any[]));
   const expiringCount = rows.filter((r) => renewalDue(r.t, r.st)).length;
 
   const body = `
@@ -1812,9 +1815,10 @@ ${period ? `
   <div><div class="v g">${sar(periodCollected)}</div><div class="l">المُحصَّل (ريال)</div></div>
   <div><div class="v">${periodShown.length}</div><div class="l">عدد الدفعات</div></div>
   <div><div class="v r">${sar(pFin.expenses)}</div><div class="l">مصروفات على المالك (ريال)</div></div>
-  <div><div class="v">${sar(pFin.net)}</div><div class="l">صافي المالك (ريال)${pFin.feePct !== null || (pFin.vatCollected || 0) > 0 ? " — بعد " + [(pFin.vatCollected || 0) > 0 ? "الضريبة" : "", pFin.feePct !== null ? "الأتعاب" : ""].filter(Boolean).join(" و") : ""}</div></div>
+  <div><div class="v">${sar(pFin.net)}</div><div class="l">صافي المالك (ريال)${pFin.feePct !== null || (pFin.fee || 0) > 0 || (pFin.vatCollected || 0) > 0 ? " — بعد " + [(pFin.vatCollected || 0) > 0 ? "الضريبة" : "", pFin.feePct !== null || (pFin.fee || 0) > 0 ? "الأتعاب" : ""].filter(Boolean).join(" و") : ""}</div></div>
 </div>
 <div class="sub" style="margin-bottom:10px">من ${arDateH(period.from)} إلى ${arDateH(period.to)}${pvt.inside > 0 ? ` · منه ضريبة قيمة مضافة ${sar(pvt.inside)} ريال` : ""}${pvt.onTop > 0 ? ` · وضريبة قيمة مضافة دُفعت فوقه ${sar(pvt.onTop)} ريال` : ""}</div>` : ""}
+${pTransfer.show ? `<div class="sub" style="margin-bottom:10px"><b>${pTransfer.label}: ${sar(pTransfer.abs)} ريال</b>${directToOwnerOf(periodPayments as any[]) > 0.005 ? ` · منه دفعات استلمها المالك مباشرة ${sar(directToOwnerOf(periodPayments as any[]))} ريال` : ""}${pOwnerPaid > 0.005 ? ` · ومصروفات دفعها المالك ${sar(pOwnerPaid)} ريال` : ""}</div>` : ""}
 
 ${mode === "full" ? `
 <h1 style="font-size:1rem">بيانات العقار</h1>
@@ -3043,7 +3047,8 @@ export function ownerReportHTML(
   const transfer = ownerTransferOf(fin.net, ownerPaid, direct);
   /* ومع الضريبة: بدونه يرى المالك «المحصَّل» شاملًا ضريبة الهيئة بلا سطر
      يطرحها — في عقار تجاري بلا أتعاب وشهر بلا مصروفات. */
-  const showFinance = exp.length > 0 || fin.feePct !== null || (fin.vatCollected || 0) > 0;
+  /* (تدقيق الجزء 2 #6) الأتعاب الثابتة تُظهر الحساب الختامي أيضًا — كان يختفي كليًّا بلا مصروفات */
+  const showFinance = exp.length > 0 || fin.feePct !== null || (fin.fee || 0) > 0 || (fin.vatCollected || 0) > 0;
   /**
    * الرصيد الافتتاحي.
    *
@@ -3177,7 +3182,7 @@ ${exp.length ? `<div class="scrollx"><table>
     <tr><td>(−) ضريبة القيمة المضافة المحصَّلة <span style="font-size:.72rem;color:#5C6B67">(تُورَّد للهيئة — ليست إيرادًا للمالك)</span></td><td style="text-align:left">${sar(fin.vatCollected || 0)}</td></tr>` : ""}
     <tr><td>${(fin.vatCollected || 0) > 0 ? "صافي إيراد المالك من الإيجار" : "المحصَّل خلال الفترة"}</td><td style="text-align:left"><b>${sar(fin.collected)}</b></td></tr>
     <tr><td>(−) مصروفات الفترة</td><td style="text-align:left">${sar(fin.expenses)}</td></tr>
-    ${fin.feePct !== null ? `<tr><td>(−) أتعاب الإدارة (${fin.feePct}% من صافي الإيجار${(p as any).fee_vat_inclusive && (fin.feeVat || 0) > 0 ? " — شاملة الضريبة" : ""})</td><td style="text-align:left">${sar(fin.feeBase ?? fin.fee)}</td></tr>${(fin.feeVat || 0) > 0 ? `<tr><td>(−) ضريبة على أتعاب الإدارة (${feeVatRate}%)</td><td style="text-align:left">${sar(fin.feeVat || 0)}</td></tr>` : ""}` : ""}
+    ${fin.feePct !== null || (fin.fee || 0) > 0 ? `<tr><td>(−) أتعاب الإدارة (${fin.feePct !== null ? `${fin.feePct}% من صافي الإيجار` : escH(feeLabel(p as any) || "مبلغ ثابت")}${(p as any).fee_vat_inclusive && (fin.feeVat || 0) > 0 ? " — شاملة الضريبة" : ""})</td><td style="text-align:left">${sar(fin.feeBase ?? fin.fee)}</td></tr>${(fin.feeVat || 0) > 0 ? `<tr><td>(−) ضريبة على أتعاب الإدارة (${feeVatRate}%)</td><td style="text-align:left">${sar(fin.feeVat || 0)}</td></tr>` : ""}` : ""}
     <tr><td><b>صافي المالك عن ${period.label}</b></td><td style="text-align:left"><b style="font-size:1.1rem">${sar(fin.net)} ريال</b></td></tr>
     ${ownerPaid > 0.005 ? `<tr><td>(+) مصروفات دفعها المالك بنفسه <span style="font-size:.72rem;color:#5C6B67">(خُصمت أعلاه لأنها من مصروفات العقار، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(ownerPaid)}</td></tr>` : ""}
     ${direct > 0.005 ? `<tr><td>(−) دفعات استلمها المالك مباشرة من المستأجرين <span style="font-size:.72rem;color:#5C6B67">(محصَّلة أعلاه لأن أقساطها سُدّدت، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(direct)}</td></tr>` : ""}
@@ -3282,7 +3287,7 @@ export function ownerConsolidatedStatementHTML(
     gross: a.gross + (r.fin.grossCollected ?? r.fin.collected), vat: a.vat + (r.fin.vatCollected ?? 0),
     carried: a.carried + r.carried, legacy: a.legacy + r.legacy,
   }), { units: 0, vacant: 0, due: 0, collected: 0, expenses: 0, fee: 0, net: 0, gross: 0, vat: 0, carried: 0, legacy: 0 });
-  const anyFee = rows.some((r) => r.fin.feePct !== null);
+  const anyFee = rows.some((r) => r.fin.feePct !== null || (r.fin.fee || 0) > 0);
 
   /* ═══════════ وضع «المتأخرات والمستحق فقط» ═══════════
      صاحب المكتب يرسل للمالك ورقة سؤالها واحد: مَن عليه مبلغ وكم؟ الكشف
@@ -3432,7 +3437,7 @@ ${(() => { const tr = ownerTransferOf(T.net, ownerPaidAll, directAll); if (!tr.s
       <td><b>${r.s.property.name}</b><div style="font-size:.72rem;color:#5C6B67">${typeLabel(r.s.property.property_type)}${r.s.property.city ? ` · ${r.s.property.city}` : ""}</div></td>
       <td>${r.units}</td><td>${r.vacant || "—"}</td>
       <td>${sar(r.fin.collected)}</td><td>${sar(r.fin.expenses)}</td>
-      ${anyFee ? `<td>${r.fin.feePct !== null ? `${sar(r.fin.fee)} <span style="font-size:.7rem;color:#5C6B67">(${r.fin.feePct}%)</span>` : "—"}</td>` : ""}
+      ${anyFee ? `<td>${r.fin.feePct !== null ? `${sar(r.fin.fee)} <span style="font-size:.7rem;color:#5C6B67">(${r.fin.feePct}%)</span>` : (r.fin.fee || 0) > 0 ? `${sar(r.fin.fee)} <span style="font-size:.7rem;color:#5C6B67">(ثابت)</span>` : "—"}</td>` : ""}
       <td><b>${sar(r.fin.net)}</b></td>
       <td>${r.due ? `<span class="pill l">${sar(r.due)}</span>` : "—"}</td>
     </tr>`).join("")}
@@ -3867,7 +3872,7 @@ export function collectionStatementHTML(
   issuer: any,
   opts?: { title?: string; feePct?: number | null;
     /** الصافي بمعادلة تقرير المالك (lib/collection) — بدونه يبقى «المسجَّل − المصروفات» */
-    fin?: { gross: number; vat: number; collected: number; expenses: number; fee: number; feeVat: number; net: number; ownerPaid: number; feePcts: number[]; direct?: number } },
+    fin?: { gross: number; vat: number; collected: number; expenses: number; fee: number; feeVat: number; net: number; ownerPaid: number; feePcts: number[]; direct?: number; byOwner?: { owner: string; value: number }[] } },
 ) {
   if (period) period = scrub(period);   /* عنوان الفترة يُعرض في المستند */
   /* تعقيم ما يدخل المستند من نصّ مستخدم — كانت هذه الدالة تُدخله خامًا */
@@ -3948,7 +3953,12 @@ ${F ? `<div class="box" style="margin-top:16px">
     <span style="font-size:1rem">${F ? "صافي المالك" : "صافي الدخل"}</span>
     <span style="font-size:1.35rem;font-weight:800;color:#E7C877">${sar(net)} ريال</span>
   </div>
-  ${(() => { if (!F) return ""; const tr = ownerTransferOf(net, F.ownerPaid, F.direct || 0); return tr.show ? `<div class="r" style="border:0"><span>${tr.label} <span style="font-size:.72rem;opacity:.8">(${[F.ownerPaid > 0.005 ? `+ ${sar(F.ownerPaid)} مصروفات دفعها بنفسه` : "", (F.direct || 0) > 0.005 ? `− ${sar(F.direct || 0)} استلمها مباشرة` : ""].filter(Boolean).join(" · ")})</span></span>
+  ${(() => { if (!F) return ""; const tr = ownerTransferOf(net, F.ownerPaid, F.direct || 0);
+    /* (تدقيق الجزء 2 #7) أكثر من مالك: لا رقم مقاصّة واحد باسم «المالك» — سطر لكل مالك */
+    const many = (F.byOwner || []).length > 1;
+    if (many) return `<div class="r" style="border:0"><span>صافي المستحق لكل الملاك <span style="font-size:.72rem;opacity:.8">(مقاصّة بين ملّاك مختلفين — التفصيل أدناه)</span></span><span style="font-weight:800;color:#E7C877">${sar(Math.round(((F.byOwner || []).reduce((a: number, o: any) => a + o.value, 0)) * 100) / 100)} ريال</span></div>`
+      + (F.byOwner || []).map((o: any) => `<div class="r" style="border:0;font-size:.85rem"><span>• ${esc(o.owner)}: ${o.value >= 0 ? "المستحق تحويله له" : "المستحق للمكتب منه"}</span><span>${sar(Math.abs(o.value))} ريال</span></div>`).join("");
+    return tr.show ? `<div class="r" style="border:0"><span>${tr.label} <span style="font-size:.72rem;opacity:.8">(${[F.ownerPaid > 0.005 ? `+ ${sar(F.ownerPaid)} مصروفات دفعها بنفسه` : "", (F.direct || 0) > 0.005 ? `− ${sar(F.direct || 0)} استلمها مباشرة` : ""].filter(Boolean).join(" · ")})</span></span>
     <span style="font-weight:800;color:#E7C877">${sar(tr.abs)} ريال</span></div>` : ""; })()}
 </div>
 
