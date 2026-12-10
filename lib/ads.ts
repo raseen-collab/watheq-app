@@ -90,6 +90,7 @@ export function harajAd(l: Listing, o: AdOffice): { title: string; body: string 
   const title = `${headline(l)}${l.area ? ` ${sar(l.area)}م` : ""}`;
   const lines = [
     headline(l),
+    ...(l.title?.trim() ? [l.title.trim()] : []),   // الوصف المختصر التسويقي — لا «الملاحظة» الداخلية
     "",
     ...factLines(l),
     "",
@@ -128,7 +129,9 @@ export function whatsappAd(l: Listing, o: AdOffice): string {
     `*${headline(l)}*`,
     "",
     ...factLines(l).map((f) => `• ${f}`),
-    ...(l.note ? ["", l.note] : []),
+    /* (محاكاة 10 ديسمبر 🔴) كانت «الملاحظة» الداخلية تُنشر هنا حرفيًّا («المالك يقبل 950 — لا تقل للزبون»).
+       الملاحظة سرّ المكتب كما في صفحة الزبون العامة؛ المنشور هو الوصف المختصر فقط */
+    ...(l.title?.trim() ? ["", l.title.trim()] : []),
     "",
     `للتواصل: ${o.billing_phone || "—"}${o.org_name ? ` — ${o.org_name}` : ""}`,
     `الرقم المرجعي: ${l.code}`,

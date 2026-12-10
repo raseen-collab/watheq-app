@@ -15,7 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import Icon from "@/components/Icon";
 import { createClient } from "@/lib/supabase-client";
 import { getOffice, OWNER_PERMS } from "@/lib/office";
-import { waLink, openExternal, sar, today as todayStr } from "@/lib/utils";
+import { waLink, openExternal, sar, today as todayStr, riyadhDate } from "@/lib/utils";
 import { REQUEST_CATEGORIES, requestCatAr, requestLocAr } from "@/lib/hoaMoney";
 import { compressImage } from "@/components/ListingPhotos";
 import {
@@ -75,7 +75,7 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
   const today = todayStr();
 
   const may = (k: string) => perms[k] !== false;
-  const canWork = may("edit_units") || may("record_payments");
+  const canWork = may("edit_tenants") || may("record_payments");   // «edit_units» ليست مفتاحًا في الصلاحيات
   const canExpense = may("manage_expenses");
 
   function notify(k: "ok" | "err", m: string) { setToast({ k, m }); setTimeout(() => setToast(null), 4500); }
@@ -87,7 +87,7 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
     setOffice(o.officeId);
     setPerms(o.isOwner === false ? (o.perms || {}) : OWNER_PERMS);
     const [p, t] = await Promise.all([
-      db.from("properties").select("id,name").eq("user_id", o.officeId).order("name"),
+      db.from("properties").select("id,name").eq("user_id", o.officeId).is("archived_at", null).order("name"),
       db.from("tenants").select("id,property_id,name,unit,phone,status").limit(5000),
     ]);
     setProps((p.data || []) as Prop[]);
@@ -564,14 +564,14 @@ function HistoryPanel({ r, db }: { r: MaintRequest; db: any }) {
       <ol className="relative border-s-2 border-line ms-1.5 space-y-2">
         <li className="ps-4 relative text-[13px]">
           <span className="absolute -start-[7px] top-1.5 w-3 h-3 rounded-full bg-[#C9861A]" />
-          <b className="text-deep">{r.source === "office" ? "فُتح الطلب" : "بلّغ المستأجر"}</b> <span className="text-muted">· {shortDate(r.created_at.slice(0, 10))}</span>
+          <b className="text-deep">{r.source === "office" ? "فُتح الطلب" : "بلّغ المستأجر"}</b> <span className="text-muted">· {shortDate(riyadhDate(r.created_at))}</span>
         </li>
         {(log || []).filter((x) => x.action !== "request_create").map((x, i) => {
           const L = line(x);
           return (
             <li key={i} className="ps-4 relative text-[13px]">
               <span className={`absolute -start-[7px] top-1.5 w-3 h-3 rounded-full ${L.tone}`} />
-              <span className="text-ink break-words">{L.t}</span> <span className="text-muted">· {shortDate(x.created_at.slice(0, 10))}</span>
+              <span className="text-ink break-words">{L.t}</span> <span className="text-muted">· {shortDate(riyadhDate(x.created_at))}</span>
             </li>
           );
         })}

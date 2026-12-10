@@ -54,7 +54,8 @@ export default function DemoClient() {
   }, []);
   /* الوحدات الحالية من القاعدة (تتغيّر مع كل دفعة يسجّلها الزائر) */
   const overviewProps = useMemo(() => view !== "overview" ? [] :
-    store.properties.map((p: any) => ({ ...p, tenants: store.tenants.filter((t: any) => t.property_id === p.id) })),
+    store.properties.map((p: any) => ({ ...p, tenants: store.tenants.filter((t: any) => t.property_id === p.id),
+      property_notes: store.property_notes.filter((n: any) => n.property_id === p.id) })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [view, ovKey, store]);
   /* مصدر الزائر الأصلي (حراج، بحث…) يُمرَّر لصفحة التسجيل بدل «demo» الثابت:
@@ -107,7 +108,7 @@ export default function DemoClient() {
             </div>
             <PortfolioView key={ovKey} properties={overviewProps} db={db} demo
               windows={{ soon: 10, imminent: 5, expiring: 60 }} compliance={[]} orgName="مكتب التجربة للأملاك"
-              issuer={{ billing_name: "مكتب التجربة للأملاك", trial: true }}
+              issuer={{ billing_name: "مكتب التجربة للأملاك", vat_number: "300000000000003", trial: true }}
               onOpen={(pid, q) => { setView("property"); window.dispatchEvent(new CustomEvent("watheq:open-prop", { detail: { pid, q } })); window.scrollTo({ top: 0 }); }} />
           </div>
         )}
@@ -115,7 +116,7 @@ export default function DemoClient() {
         <PropertyView
           initial={properties}
           orgName="مكتب التجربة للأملاك"
-          issuer={{ billing_name: "مكتب التجربة للأملاك", trial: true }}
+          issuer={{ billing_name: "مكتب التجربة للأملاك", vat_number: "300000000000003", trial: true }}
           dueSoonDays={10} dueImminentDays={5} expiringDays={60}
           db={db} demo
         />

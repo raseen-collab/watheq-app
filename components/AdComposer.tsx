@@ -36,7 +36,7 @@ export default function AdComposer({ listing, orgName, phone, onClose }: {
   const [tab, setTab] = useState<Platform>("haraj");
   const [fal, setFal] = useState("");
   const [adLic, setAdLic] = useState("");
-  const [adOptions, setAdOptions] = useState<string[]>([]);
+  const [adOptions, setAdOptions] = useState<{ value: string; label: string }[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
   /** تجاوز بوابة الترخيص بإقرار صريح — لهذه النافذة فقط */
   const [bypass, setBypass] = useState(false);
@@ -52,14 +52,18 @@ export default function AdComposer({ listing, orgName, phone, onClose }: {
         const supabase = createClient();
         const { data } = await supabase
           .from("compliance_items")
-          .select("kind, ref_no")
+          .select("kind, ref_no, title, end_date")
           .in("kind", ["fal_license", "ad_license"])
           .not("ref_no", "is", null)
           .order("created_at", { ascending: false });
-        const rows = (data || []) as { kind: string; ref_no: string | null }[];
+        const rows = (data || []) as { kind: string; ref_no: string | null; title?: string | null; end_date?: string | null }[];
         const f = rows.find((r) => r.kind === "fal_license")?.ref_no;
         if (f) setFal((prev) => prev || f);
-        setAdOptions(rows.filter((r) => r.kind === "ad_license" && r.ref_no).map((r) => r.ref_no!));
+        /* (محاكاة 10 ديسمبر) لا يُقترح ترخيص إعلان منتهٍ — وكل خيار بوصفه وتاريخ انتهائه */
+        const todayIso = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+        setAdOptions(rows
+          .filter((r) => r.kind === "ad_license" && r.ref_no && (!r.end_date || r.end_date >= todayIso))
+          .map((r) => ({ value: r.ref_no!, label: [r.title, r.end_date ? `ينتهي ${r.end_date}` : ""].filter(Boolean).join(" — ") })));
       } catch { /* الجلب تحسين لا شرط */ }
     })();
   }, []);
@@ -104,7 +108,7 @@ export default function AdComposer({ listing, orgName, phone, onClose }: {
             <label className="block text-xs font-semibold mb-1">رقم ترخيص الإعلان</label>
             <input className="fld" dir="ltr" list="watheq-ad-lics" value={adLic}
               onChange={(e) => setAdLic(e.target.value)} placeholder="من منصة الهيئة العامة للعقار" />
-            <datalist id="watheq-ad-lics">{adOptions.map((o) => <option key={o} value={o} />)}</datalist>
+            <datalist id="watheq-ad-lics">{adOptions.map((o) => <option key={o.value} value={o.value} label={o.label || undefined} />)}</datalist>
           </div>
           <div>
             <label className="block text-xs font-semibold mb-1">رقم رخصة فال</label>

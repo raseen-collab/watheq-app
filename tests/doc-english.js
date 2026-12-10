@@ -72,7 +72,7 @@ t("invoice en: tax title + period + freq", iEn.includes("Rent payment request") 
 t("invoice en: VAT split 10000 + 1500 = 11500", iEn.includes("SAR 11,500") && iEn.includes(">1,500<") && iEn.includes(">10,000<"));
 t("invoice: same totals in both", iAr.includes("11,500") && iAr.includes("1,500"));
 t("invoice: no QR on payment requests (both parts)", !inv.includes("zatca-qr") && iEn.includes("not a tax invoice"));
-t("invoice en: Arabic-is-binding note", iEn.includes("must be issued in Arabic"));
+t("invoice en: Arabic-is-binding note", iEn.includes("Arabic version of this document") && iEn.includes("not a tax invoice"));
 t("invoice en: VAT no + CR", iEn.includes("310000000000003") && iEn.includes("7018004502"));
 const invV = enPart(D.invoiceHTML(tn, pv, { invoice_no: "INV-1", amount: 10000, due_date: "2026-07-01", period_label: "الدفعة 3 من 4", status: "void", issue_date: "2026-06-01" }, iss));
 t("invoice en: void → no QR, void banner", invV.includes("VOID") && !invV.includes("zatca-qr-en") && invV.includes("Void payment request"));

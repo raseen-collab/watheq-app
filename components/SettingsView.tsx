@@ -499,12 +499,12 @@ export default function SettingsView({ profile }: { profile: any }) {
               <input className="fld" dir="ltr" inputMode="numeric" maxLength={20} value={p.vat_number || ""} placeholder="3xxxxxxxxxxxxx3"
                 onChange={(e) => setP({ ...p, vat_number: e.target.value })} />
               {p.vat_number && !isValidVatNo(p.vat_number) && (
-                <span className="block text-xs text-late mt-1">الرقم الضريبي 15 رقمًا يبدأ بـ3 وينتهي بـ3 — بهذا الرقم لا تصدر فواتير ضريبية.</span>
+                <span className="block text-xs text-late mt-1">الرقم الضريبي 15 رقمًا يبدأ بـ3 وينتهي بـ3 — بهذا الرقم لا تُضاف الضريبة على المستندات.</span>
               )}
             </label>
           </div>
           <label className="block">
-            <span className="block text-sm font-semibold mb-1">عنوان المنشأة <span className="text-muted font-normal text-xs">إلزامي في الفاتورة الضريبية</span></span>
+            <span className="block text-sm font-semibold mb-1">عنوان المنشأة <span className="text-muted font-normal text-xs">يظهر في المطالبات والفواتير</span></span>
             <input className="fld" value={p.billing_address || ""} maxLength={200} placeholder="المدينة، الحي، الشارع"
               onChange={(e) => setP({ ...p, billing_address: e.target.value })} />
             {p.vat_number && isValidVatNo(p.vat_number) && !String(p.billing_address || "").trim() && (
@@ -512,7 +512,7 @@ export default function SettingsView({ profile }: { profile: any }) {
             )}
           </label>
           <label className="block">
-            <span className="block text-sm font-semibold mb-1">وسيلة الدفع في الفواتير <span className="text-muted font-normal text-xs">إلزامية في الفاتورة الضريبية للشركات</span></span>
+            <span className="block text-sm font-semibold mb-1">وسيلة الدفع في الفواتير <span className="text-muted font-normal text-xs">تظهر في المطالبات والفواتير</span></span>
             <select className="fld" value={p.payment_means || ""} onChange={(e) => setP({ ...p, payment_means: e.target.value || null })}>
               <option value="">— لا تُطبع —</option>
               {Object.entries(PAYMENT_MEANS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

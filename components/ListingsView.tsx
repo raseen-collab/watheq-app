@@ -21,8 +21,7 @@ import {
   KIND_META, OFFER_LABEL, STATUS_META, freshness, pricePerMeter, shortDesc,
   summarize, nextCode, isOpen, STALE_DAYS, filterListings, sortListingsBy, hasSeekerCriteria, SORT_LABEL,
   authorizationWarning, commissionLine, expectedCommission,
-  type Listing, type ListingKind, type OfferType, type ListingStatus, type StatusFilter, type ListingSort, type ListingQuery,
-} from "@/lib/listings";
+  type Listing, type ListingKind, type OfferType, type ListingStatus, type StatusFilter, type ListingSort, type ListingQuery, cleanMapUrl } from "@/lib/listings";
 import { complianceState, type ComplianceItem } from "@/lib/compliance";
 import { matchesForListing, roomsAtLeast, type SeekerRequest } from "@/lib/requests";
 import RequestsPanel from "@/components/RequestsPanel";
@@ -101,6 +100,8 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
 }) {
   // تبويبان: المعروضات (ما عندك) والطلبات (ما يبحث عنه الناس) — والمطابقة تربطهما
   const [tab, setTab] = useState<"listings" | "requests">("listings");
+  /* (محاكاة 10 ديسمبر) الطلبات حالة حيّة هنا: إضافتها أو إغلاقها تظهر فورًا في المطابقة وبعد تبديل التبويب */
+  const [reqs, setReqs] = useState<SeekerRequest[]>(requests || []);
   const supabase = createClient();
   const router = useRouter();
   const [items, setItems] = useState<Listing[]>(initial || []);
@@ -178,9 +179,11 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
   async function confirmAvailable(l: Listing) {
     setBusy(l.id);
     const d = today();
-    const { error } = await supabase.from("listings").update({ last_confirmed_at: d }).eq("id", l.id);
+    const { data: _up, error } = await supabase.from("listings").update({ last_confirmed_at: d }).eq("id", l.id).select("id");
     setBusy(null);
     if (error) return handleErr(error);
+    /* (محاكاة 10 ديسمبر) تحديث رفضته السياسات يرجع بلا خطأ وبصفر صفوف — لا نجاح وهمي */
+    if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === l.id ? { ...x, last_confirmed_at: d } : x)));
   }
 
@@ -188,17 +191,21 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
   async function ackAuthorization(l: Listing, ack: boolean) {
     setBusy(l.id);
     const v = ack ? new Date().toISOString() : null;
-    const { error } = await supabase.from("listings").update({ authorization_ack_at: v }).eq("id", l.id);
+    const { data: _up, error } = await supabase.from("listings").update({ authorization_ack_at: v }).eq("id", l.id).select("id");
     setBusy(null);
     if (error) return handleErr(error);
+    /* (محاكاة 10 ديسمبر) تحديث رفضته السياسات يرجع بلا خطأ وبصفر صفوف — لا نجاح وهمي */
+    if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === l.id ? { ...x, authorization_ack_at: v } : x)));
   }
 
   async function setStatus(l: Listing, status: ListingStatus) {
     setBusy(l.id);
-    const { error } = await supabase.from("listings").update({ status }).eq("id", l.id);
+    const { data: _up, error } = await supabase.from("listings").update({ status }).eq("id", l.id).select("id");
     setBusy(null);
     if (error) return handleErr(error);
+    /* (محاكاة 10 ديسمبر) تحديث رفضته السياسات يرجع بلا خطأ وبصفر صفوف — لا نجاح وهمي */
+    if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === l.id ? { ...x, status } : x)));
   }
 
@@ -218,7 +225,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
     );
   }
 
-  const activeReq = requests.filter((r) => String(r.status || "active") === "active").length;
+  const activeReq = reqs.filter((r) => String(r.status || "active") === "active").length;
 
   return (
     <div>
@@ -279,7 +286,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
       )}
 
       {tab === "requests" ? (
-        <div className="mt-4"><RequestsPanel initial={requests} listings={items} prefill={prefill} onPrefillUsed={() => setPrefill(null)} /></div>
+        <div className="mt-4"><RequestsPanel initial={reqs} listings={items} prefill={prefill} onPrefillUsed={() => setPrefill(null)} onChange={setReqs} /></div>
       ) : (<>
 
       {/* الأرقام التي تهمّ فعلًا — وكل رقم يفتح ما يعدّه */}
@@ -346,7 +353,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
         </div>
 
         <div className="flex items-center gap-2 mt-3 pt-3 border-t border-line flex-wrap">
-          <span className="text-sm font-semibold text-deep">{shown.length} {shown.length === 1 ? "معروض" : "معروضًا"}</span>
+          <span className="text-sm font-semibold text-deep">{shown.length} {shown.length === 1 ? "معروض" : shown.length % 100 >= 3 && shown.length % 100 <= 10 ? "معروضات" : "معروضًا"}</span>
           {filtered && <button className="text-xs text-muted underline underline-offset-4 min-h-[36px]" onClick={clearFilters}>مسح الفلاتر</button>}
           <div className="grid grid-cols-[1fr_1fr_auto] sm:flex items-center gap-2 w-full sm:w-auto sm:ms-auto">
             <label className="flex items-center gap-1.5 text-xs text-muted min-w-0">
@@ -403,7 +410,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
         <div className={view === "cards" ? "mt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3" : "mt-3 flex flex-col gap-2"}>
           {shown.map((l) => (
             <Card key={l.id} l={l} compact={view === "list"} cover={covers[l.id]} adOrg={orgName} adPhone={issuer?.billing_phone} marketer={marketer} issuer={issuer}
-              brokerages={brokerages} requests={requests} busy={busy === l.id}
+              brokerages={brokerages} requests={reqs} busy={busy === l.id}
               onConfirm={() => confirmAvailable(l)} onEdit={() => setForm({ editing: l })} onAck={(a) => ackAuthorization(l, a)}
               onStatus={(st) => setStatus(l, st)} onRemove={() => remove(l)} onPhotosClosed={refreshCovers} />
           ))}
@@ -596,6 +603,10 @@ function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit
                 )}
               </div>
             )}
+            {l.map_url && (
+              <a className="text-[11.5px] text-goldInk font-semibold inline-flex items-center gap-1.5" href={l.map_url} target="_blank" rel="noreferrer noopener"
+                title="يفتح موقع العقار في خرائط قوقل — ويظهر للزبون في رابط المعروض">📍 الموقع على الخريطة</a>
+            )}
             {l.others_marketing && open && (
               <div className="text-[11.5px] text-muted inline-flex items-center gap-1.5" title="المالك يسوّقه عبر وسطاء آخرين — السعي لمن يعرّف الطرفين أولًا"><Icon name="users" size={13} /> وسطاء آخرون يسوّقونه — أكّد السعر قبل كل عرض</div>
             )}
@@ -685,7 +696,7 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
     commission_pct: "", my_share_pct: "", owner_authorized: null, others_marketing: false,
     deed_no: "", plan_no: "", parcel_no: "", street_count: "",
     unit_no: "", floor_no: "", rooms: "", baths: "", building_age: "", furnished: false,
-    status: "available" as ListingStatus, last_confirmed_at: today(), brokerage_id: "", note: "",
+    status: "available" as ListingStatus, last_confirmed_at: today(), brokerage_id: "", note: "", map_url: "",
   });
 
   const meta = KIND_META[d.kind as ListingKind] || KIND_META.other;
@@ -696,7 +707,8 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
     setD((x: any) => ({ ...x, kind: k, code: editing ? x.code : nextCode(all, k) }));
   }
 
-  const ready = String(d.code || "").trim().length > 0;
+  const mapCheck = cleanMapUrl(d.map_url);
+  const ready = String(d.code || "").trim().length > 0 && mapCheck.ok;
 
   function submit() {
     const num = (v: any) => (v === "" || v === null || v === undefined ? null : Number(v));
@@ -724,6 +736,8 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
       last_confirmed_at: d.last_confirmed_at || null,
       brokerage_id: d.brokerage_id || null,
       note: txt(d.note),
+      /* (v111) رابط الموقع — يُرسل فقط إن كُتب أو كان في السجل أصلًا (قبل الترحيل لا عمود) */
+      ...((mapCheck.ok && mapCheck.url) || (editing && "map_url" in editing) ? { map_url: mapCheck.ok ? mapCheck.url : null } : {}),
       /* حقول v78 تُرسل فقط إن حُدِّدت أو كانت موجودة في السجل أصلًا — من لم
          يشغّل الترحيل بعد يبقى يحفظ معروضاته كما كان */
       ...(num(d.commission_pct) != null || (editing && "commission_pct" in editing) ? { commission_pct: num(d.commission_pct) } : {}),
@@ -783,6 +797,12 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
           <F label="الحي"><input className="fld" value={d.district} onChange={(e) => setD({ ...d, district: e.target.value })} /></F>
           <F label="المدينة"><input className="fld" value={d.city} onChange={(e) => setD({ ...d, city: e.target.value })} /></F>
         </div>
+
+        <F label="رابط الموقع (خرائط قوقل)" hint="اختياري — يظهر للزبون في «رابط الزبون» زرًّا يفتح الخريطة">
+          <input className="fld" dir="ltr" inputMode="url" value={d.map_url || ""} onChange={(e) => setD({ ...d, map_url: e.target.value })}
+            placeholder="https://maps.app.goo.gl/..." maxLength={500} aria-invalid={!mapCheck.ok} />
+          {!mapCheck.ok && <span className="block text-xs text-late mt-1">{mapCheck.error}</span>}
+        </F>
 
         <div className="grid grid-cols-2 gap-3">
           <F label={d.offer_type === "rent" ? "الإيجار السنوي (ريال)" : "السعر (ريال)"}>
@@ -885,7 +905,7 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
           </div>
         </F>
 
-        <F label="ملاحظة" hint="اختياري">
+        <F label="ملاحظة داخلية" hint="لا تظهر للزبون ولا في الإعلانات">
           <input className="fld" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} />
         </F>
 

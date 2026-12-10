@@ -53,6 +53,8 @@ export type Listing = {
   authorization_ack_at?: string | null;
   /** المالك يسوّقه عبر وسطاء آخرين (غير حصري) — تذكير بتأكيد السعر قبل كل عرض */
   others_marketing?: boolean | null;
+  /** (v111) رابط الموقع في خرائط قوقل — يظهر للزبون في رابط المعروض */
+  map_url?: string | null;
 };
 
 /**
@@ -101,6 +103,19 @@ export const KIND_META: Record<ListingKind, { label: string; prefix: string; lan
   other:     { label: "أخرى",  prefix: "خ", land: false, icon: "📦" },
 };
 
+/**
+ * (v111 — طلب مكتب الأولى) رابط خرائط قوقل فقط، https، 500 حرف حدًّا — نفس قيد القاعدة
+ * listings_map_url_chk حرفيًّا. يُقبل رابط المشاركة القصير (maps.app.goo.gl) ورابط المتصفح.
+ */
+export const MAP_URL_RE = /^https:\/\/((www\.)?google\.[a-z.]{2,8}\/maps|maps\.google\.[a-z.]{2,8}\/|maps\.app\.goo\.gl\/|goo\.gl\/maps\/)/i;
+export function cleanMapUrl(v: unknown): { ok: true; url: string | null } | { ok: false; error: string } {
+  const u = String(v ?? "").trim();
+  if (!u) return { ok: true, url: null };
+  if (u.length > 500) return { ok: false, error: "رابط الموقع أطول من المعتاد — انسخ رابط المشاركة القصير من خرائط قوقل" };
+  if (!MAP_URL_RE.test(u) || /\s/.test(u)) return { ok: false, error: "الصق رابط خرائط قوقل (من زر «مشاركة» في الخريطة) — يبدأ بـ https://maps.app.goo.gl أو https://www.google.com/maps" };
+  return { ok: true, url: u };
+}
+
 export const OFFER_LABEL: Record<OfferType, string> = { sale: "للبيع", rent: "للإيجار" };
 
 export const STATUS_META: Record<ListingStatus, { label: string; tone: "ok" | "warn" | "bad" | "muted" }> = {
@@ -147,7 +162,7 @@ export function freshness(l: Listing, asOf?: Date): Freshness {
   if (d === null) return { stale: true, days: null, label: "لم يُؤكَّد بعد", tone: "warn" };
   if (d >= STALE_DAYS) return { stale: true, days: d, label: `آخر تأكيد قبل ${daysAr(d)} — راجعه`, tone: "warn" };
   if (d === 0) return { stale: false, days: 0, label: "أُكِّد اليوم", tone: "ok" };
-  return { stale: false, days: d, label: `أُكِّد قبل ${d} يومًا`, tone: "ok" };
+  return { stale: false, days: d, label: `أُكِّد قبل ${daysAr(d)}`, tone: "ok" };
 }
 
 /** سعر المتر — يُحسب ولا يُكتب، فهو ما يُفاوَض ويُقارَن به */
@@ -285,7 +300,9 @@ function normAr(s: string): string {
 
 export function filterListings(items: Listing[], f: ListingQuery, asOf?: Date): Listing[] {
   const status = f.status || "open";
+  /* (محاكاة 10 ديسمبر) الزبون يقول «ش101» أو «ش 101» — الكود يُطابَق بلا شرطة ولا مسافة */
   const needle = normAr(f.q || "").replace(/^ال/, "");
+  const codeNeedle = needle.replace(/[\s\-ـ]/g, "");
   const roomsMin = Number(f.roomsMin) || 0;
   const priceMax = Number(f.priceMax) || 0;
   return (items || []).filter((l) => {
@@ -306,7 +323,8 @@ export function filterListings(items: Listing[], f: ListingQuery, asOf?: Date): 
     if (needle) {
       const hay = [l.code, l.title, l.district, l.city, l.owner_name, l.owner_phone, l.deed_no, l.plan_no, l.parcel_no, l.unit_no, l.note]
         .filter(Boolean).map((x) => normAr(String(x))).join(" | ");
-      if (!hay.includes(needle)) return false;
+      const codeHit = codeNeedle.length >= 2 && normAr(String(l.code || "")).replace(/[\s\-ـ]/g, "") === codeNeedle;
+      if (!hay.includes(needle) && !codeHit) return false;
     }
     return true;
   });

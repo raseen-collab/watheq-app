@@ -1,3 +1,4 @@
+import { vatOnAmount } from "./contracts";
 /* ============================================================
  * وثيق — فاتورة أتعاب الإدارة من المكتب على المالك (schema-v99) — 23 نوفمبر 2026
  *
@@ -61,7 +62,7 @@ export function feeInvoiceCalc(i: FeeInvoiceInput): FeeInvoiceCalc {
   let base = amount, vat = 0, total = amount;
   if (vatEnabled) {
     if (inclusive) { base = r2(amount / (1 + rate / 100)); vat = r2(amount - base); total = amount; }
-    else { vat = r2((amount * rate) / 100); total = r2(amount + vat); }
+    else { vat = vatOnAmount(amount, rate); total = r2(amount + vat); }
   }
   return { amount, base, vat, total, vatEnabled, rate, inclusive, ownerAfter: r2(basis - total),
            mode: fixed ? "fixed" : "pct", pct, fixed, times };

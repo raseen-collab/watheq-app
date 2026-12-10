@@ -12,6 +12,18 @@
 // ============================================================
 import { feeVatRateOf, ownerNet, feeSpecOf, feeTimes } from "@/lib/expenses";
 import { vatOfPaymentsFor, type PastVat } from "@/lib/documents";
+import { installmentsSum, defaultTermPeriods, type Frequency } from "@/lib/contracts";
+
+/** أقساط العقد بأطوالها (القسط الأخير المختلف بقيمته) — للترقيم في كشف التحصيل */
+const termOf = (t: any) => ({ ...t, contract_periods: Number(t.contract_periods) > 0 ? Number(t.contract_periods) : defaultTermPeriods((t.payment_frequency || "monthly") as Frequency) });
+/** عدد الأقساط المغطّاة كاملة برصيد c — (تدقيق R8) يحترم القسط الأخير المختلف */
+function coveredBy(t: any, c: number): number {
+  const rent = Number(t.rent_amount) || 0; if (rent <= 0) return 0;
+  let n = Math.max(0, Math.floor(c / rent + 1e-9));
+  for (let g = 0; g < 4 && n > 0 && installmentsSum(t, n) > c + 0.005; g++) n--;
+  for (let g = 0; g < 4 && installmentsSum(t, n + 1) <= c + 0.005; g++) n++;
+  return n;
+}
 
 export type CollectionRowX = {
   property: string; unit: string | null; tenant: string | null; paid_on: string; amount: number;
@@ -65,7 +77,9 @@ export function buildCollection(input: {
     const rent = Number(t.rent_amount) || 0; if (rent <= 0) continue;
     const term = (allTenantPayments || []).filter((x: any) => x.tenant_id === t.id && (x.applies_to || "rent") === "rent" && inTerm(x, t));
     const recorded = term.reduce((a: number, x: any) => a + (Number(x.amount) || 0), 0);
-    const counted = (Number(t.paid_periods) || 0) * rent + (Number(t.partial_amount) || 0);
+    /* (تدقيق R8) بأطوال الأقساط الفعلية — كان «المسدَّد × الإيجار» فيولّد رصيدًا افتتاحيًّا وهميًّا
+       (4 ريالات في عقد 1,667×11+1,663، و871 في عقد قسطه الأخير 796) */
+    const counted = installmentsSum(termOf(t), Number(t.paid_periods) || 0) + (Number(t.partial_amount) || 0);
     const opening = Math.max(0, r2(counted - recorded));                         // دُفع قبل التسجيل
     const beforeFrom = term.filter((x: any) => String(x.paid_on) < from).reduce((a: number, x: any) => a + (Number(x.amount) || 0), 0);
     credit[t.id] = r2(opening + beforeFrom);
@@ -83,14 +97,17 @@ export function buildCollection(input: {
     const rent = Number(t.rent_amount) || 0;
     if (rent <= 0) return { ...base, statement: "دفعة", _kind: "rent" as const };
     const before = credit[t.id] || 0, after = r2(before + amt); credit[t.id] = after;
-    const idx = Math.floor(before / rent + 1e-9) + 1;
-    const doneBefore = r2(before - (idx - 1) * rent);
+    /* (تدقيق R8) الترقيم بأطوال الأقساط الفعلية لا بالقسمة على الإيجار */
+    const tt = termOf(t);
+    const nBefore = coveredBy(tt, before), nAfter = coveredBy(tt, after);
+    const idx = nBefore + 1;
+    const doneBefore = r2(before - installmentsSum(tt, nBefore));
     let st: string, last = idx;
-    if (Math.floor(after / rent + 1e-9) > Math.floor(before / rent + 1e-9)) {
-      last = Math.ceil((after - 0.01) / rent);
+    if (nAfter > nBefore) {
+      last = nAfter;
       st = last > idx ? `الأقساط ${idx}–${last}` : doneBefore > 0.01 ? `إكمال ${ord(idx)}` : ord(idx);
     } else {
-      st = `جزء من ${ord(idx)} — باقٍ ${sarF(r2(idx * rent - after))}`;
+      st = `جزء من ${ord(idx)} — باقٍ ${sarF(r2(installmentsSum(tt, idx) - after))}`;
     }
     const note = x.note && !/بوت|تراجع|عكس/.test(String(x.note)) && !/^جزء من/.test(st) ? ` · ${x.note}` : "";
     return { ...base, statement: st + note, _from: idx, _to: last, _kind: "rent" as const };
@@ -106,7 +123,10 @@ export function buildCollection(input: {
   // ── المصروفات والصافي بمعادلة تقرير المالك، لكل عقار ثم المجموع ──
   const billable = (expenses || []).filter((e: any) => e.billable !== false);
   const expRows = billable.map((e: any) => ({ note: e.note, category: e.category, amount: Number(e.amount) || 0 }));
-  const fin = { gross: 0, vat: 0, collected: 0, expenses: 0, fee: 0, feeVat: 0, net: 0, ownerPaid: 0, direct: 0, feePcts: [] as number[] };
+  const fin = { gross: 0, vat: 0, collected: 0, expenses: 0, fee: 0, feeVat: 0, net: 0, ownerPaid: 0, direct: 0, feePcts: [] as number[],
+    /** (تدقيق الجزء 2 #7) المستحق لكل مالك على حدة — نطاق «كل العقارات» كان يقاصّ بين ملّاك مختلفين في رقم واحد */
+    byOwner: [] as { owner: string; value: number }[] };
+  const ownerAcc: Record<string, number> = {};
   for (const p of properties || []) {
     const pays = (periodPayments || []).filter((x: any) => x.property_id === p.id);
     const unitOf: Record<string, string> = Object.fromEntries((tenants || []).filter((t: any) => t.property_id === p.id).map((t: any) => [t.id, t.unit]));
@@ -119,9 +139,13 @@ export function buildCollection(input: {
     fin.expenses += f.expenses; fin.fee += f.feeBase ?? f.fee; fin.feeVat += f.feeVat ?? 0; fin.net += f.net;
     fin.ownerPaid += exps.filter((e: any) => e.paid_by === "owner").reduce((a: number, e: any) => a + (Number(e.amount) || 0), 0);
     /* (v107) ما استلمه المالك مباشرة — العكس يرث القيمة فيتصفّى */
-    fin.direct += pays.filter((x: any) => x.received_by === "owner").reduce((a: number, x: any) => a + (Number(x.amount) || 0), 0);
+    const dir = pays.filter((x: any) => x.received_by === "owner").reduce((a: number, x: any) => a + (Number(x.amount) || 0), 0);
+    fin.direct += dir;
+    const oKey = String(p.owner_name || "").trim() || `(${p.name || "عقار"})`;
+    ownerAcc[oKey] = (ownerAcc[oKey] || 0) + f.net + exps.filter((e: any) => e.paid_by === "owner").reduce((a: number, e: any) => a + (Number(e.amount) || 0), 0) - dir;
     if (f.feePct !== null && !fin.feePcts.includes(f.feePct)) fin.feePcts.push(f.feePct);
   }
   for (const k of ["gross", "vat", "collected", "expenses", "fee", "feeVat", "net", "ownerPaid", "direct"] as const) (fin as any)[k] = r2((fin as any)[k]);
+  fin.byOwner = Object.entries(ownerAcc).map(([owner, v]) => ({ owner, value: r2(v) }));
   return { rows, expRows, fin };
 }

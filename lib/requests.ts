@@ -8,6 +8,7 @@
 // ============================================================
 
 import { isOpen, type Listing, type ListingKind, type OfferType } from "./listings";
+import { daysAr } from "./utils";
 
 export type SeekerRequest = {
   id: string;
@@ -50,13 +51,13 @@ export function followUpOf(r: SeekerRequest, asOf?: Date): FollowUp {
   const f = daysSince(r.follow_up_at, asOf);
   if (f !== null) {
     if (f === 0) return { kind: "due", days: 0, label: "متابعة اليوم", tone: "warn" };
-    if (f > 0) return { kind: "overdue", days: f, label: `متابعة متأخرة ${f === 1 ? "يومًا" : `${f} أيام`}`, tone: "bad" };
-    return { kind: "scheduled", days: f, label: `متابعة بعد ${-f === 1 ? "يوم" : `${-f} أيام`}`, tone: "ok" };
+    if (f > 0) return { kind: "overdue", days: f, label: `متابعة متأخرة ${f === 1 ? "يومًا" : f === 2 ? "يومين" : daysAr(f)}`, tone: "bad" };
+    return { kind: "scheduled", days: f, label: `متابعة بعد ${-f === 1 ? "يوم" : daysAr(-f)}`, tone: "ok" };
   }
   const c = daysSince(r.last_contact_at, asOf);
   if (c === null) return { kind: "none", days: null, label: "", tone: "muted" };
   if (c === 0) return { kind: "none", days: 0, label: "تواصلت اليوم", tone: "ok" };
-  return { kind: c >= 7 ? "due" : "none", days: c, label: `آخر تواصل قبل ${c === 1 ? "يوم" : `${c} أيام`}`, tone: c >= 7 ? "warn" : "muted" };
+  return { kind: c >= 7 ? "due" : "none", days: c, label: `آخر تواصل قبل ${c === 1 ? "يوم" : daysAr(c)}`, tone: c >= 7 ? "warn" : "muted" };
 }
 
 export const needsFollowUp = (r: SeekerRequest, asOf?: Date) => ["due", "overdue"].includes(followUpOf(r, asOf).kind);

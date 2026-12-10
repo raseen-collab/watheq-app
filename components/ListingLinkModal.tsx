@@ -87,7 +87,7 @@ export default function ListingLinkModal({ listing, onClose, onShown }: {
     const name = custName.trim();
     const where = listing.district ? ` في ${listing.district}` : "";
     const price = Number(listing.price) > 0 ? ` — ${Number(listing.price).toLocaleString("en-US")} ريال${listing.offer_type === "rent" ? " سنويًّا" : ""}` : "";
-    return `السلام عليكم${name ? ` ${name}` : ""}، هذا ${meta.label} ${OFFER_LABEL[listing.offer_type]}${where}${price}. الصور والمواصفات كاملة في الرابط:\n${urlOf(t)}`;
+    return `السلام عليكم${name ? ` ${name}` : ""}، ${listing.kind === "other" ? "هذا العقار" : `${listing.kind === "shop" ? "هذا" : "هذه"} ${meta.label}`} ${OFFER_LABEL[listing.offer_type]}${where}${price}. الصور والمواصفات كاملة في الرابط:\n${urlOf(t)}`;
   };
 
   function sentTo() {

@@ -12,7 +12,9 @@ import { today, riyadhToday } from "@/lib/utils";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { officeId } from "@/lib/office";
-import { pastVatOf, openDoc, ownerConsolidatedStatementHTML, type OwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
+import { pastVatOf, openDoc, ownerConsolidatedStatementHTML, ownerSectionsDelta, toOwnerReportPayment, type OwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
+import { loadOwnerAccount } from "@/lib/owner-account";
+import OwnerAccountPanel, { type AccountState } from "./OwnerAccountPanel";
 import type { ExpenseRow } from "@/lib/expenses";
 import { friendlyError, systemGap } from "@/lib/friendlyError";
 
@@ -46,12 +48,19 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
   const [detail, setDetail] = useState<"full" | "brief" | "arrears">("full");
   const ownerProps = useMemo(() => properties.filter((p) => (p.owner_name || "").trim() === owner), [properties, owner]);
   useEffect(() => { setPicked([]); }, [owner]);
+  /* (v121) الحساب الجاري: على مستوى المالك كله، فلا يظهر عند اختيار بعض العقارات */
+  const [acctOpen, setAcctOpen] = useState(false);
+  const [acct, setAcct] = useState<AccountState | null>(null);
+  const [acctLoading, setAcctLoading] = useState(false);
+  useEffect(() => { setAcct(null); setAcctOpen(false); }, [owner, from, to, picked.length]);
+  const acctAllowed = picked.length === 0;
   const toggleProp = (id: string) => setPicked((cur) => cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
-  function preset(kind: "thisMonth" | "quarter" | "half" | "year" | "last12") {
+  function preset(kind: "lastMonth" | "thisMonth" | "quarter" | "half" | "year" | "last12") {
     /* يوم الرياض (30 سبتمبر 2026) — كان يوم الجهاز فيخالف thisMonth() أعلاه */
     const now = riyadhToday(); const p2 = (n: number) => String(n).padStart(2, "0");
     const ym = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}`;
     if (kind === "thisMonth") { setFrom(ym(now)); setTo(ym(now)); return; }
+    if (kind === "lastMonth") { const lm = ym(new Date(now.getFullYear(), now.getMonth() - 1, 1)); setFrom(lm); setTo(lm); return; }
     if (kind === "year") { setFrom(`${now.getFullYear()}-01`); setTo(ym(now)); return; }
     const back = kind === "quarter" ? 2 : kind === "half" ? 5 : 11;
     setFrom(ym(new Date(now.getFullYear(), now.getMonth() - back, 1))); setTo(ym(now));
@@ -78,13 +87,14 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
   const valid = /^\d{4}-\d{2}$/.test(from) && /^\d{4}-\d{2}$/.test(to) && from <= to && !!owner;
   const label = from === to ? ymLabel(from) : `${ymLabel(from)} — ${ymLabel(to)}`;
 
-  async function issue() {
-    if (!valid) return;
-    setLoading(true); setErr(null);
-    const fromD = `${from}-01`;
+  const range = () => {
     const [ty, tm] = [Number(to.slice(0, 4)), Number(to.slice(5, 7))];
-    const toD = `${to}-${String(new Date(ty, tm, 0).getDate()).padStart(2, "0")}`;
+    return { fromD: `${from}-01`, toD: `${to}-${String(new Date(ty, tm, 0).getDate()).padStart(2, "0")}` };
+  };
 
+  /** أقسام الكشف (الدفعات والمصروفات لكل عقار) — يشترك فيها الإصدار وحساب الرصيد */
+  async function buildSections(kind: "full" | "brief" | "arrears"): Promise<{ sections?: OwnerStatementSection[]; props: any[]; pastVat?: any; error?: string }> {
+    const { fromD, toD } = range();
     const props = picked.length ? ownerProps.filter((p) => picked.includes(p.id)) : ownerProps;
     const ids = props.map((p) => p.id);
 
@@ -109,14 +119,15 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
     }
     /* كشف المتأخرات لا يعرض دفعات ولا مصروفات — فلا تُجلب أصلًا.
        مالك بـ400 وحدة على سنة يوفّر آلاف الصفوف وانتظارًا بلا مقابل. */
-    const [pay, ex] = detail === "arrears"
+    const [pay, ex] = kind === "arrears"
       ? [{ rows: [] as any[], error: null }, { rows: [] as any[], error: null }]
       : await Promise.all([
           fetchAll("payments", "*", "paid_on"),
           fetchAll("expenses", "*", "spent_on"),
         ]);
-    setLoading(false);
-    if (pay.error) { setErr(pay.error); return; }
+    if (pay.error) return { props, error: pay.error };
+    /* (تدقيق الجزء 2 #5) كشف بلا مصروفات بسبب فشل الجلب يرفع صافي المالك بصمت — يتوقّف كالدفعات */
+    if (ex.error) return { props, error: ex.error };
 
     /* إعدادات الضريبة للمستأجرين السابقين — لضريبة دفعاتهم */
     const pastQ = await supabase.from("past_tenancies").select("id, snapshot").in("property_id", props.map((p) => p.id)).limit(5000);
@@ -124,22 +135,52 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
     const sections: OwnerStatementSection[] = props.map((p) => {
       const byId: Record<string, any> = {};
       (p.tenants || []).forEach((t: any) => { byId[t.id] = t; });
-      const payments: OwnerReportPayment[] = pay.rows.filter((x: any) => x.property_id === p.id).map((x: any) => ({
-        id: x.id, paid_on: x.paid_on, amount: x.amount, method: x.method,
-        periods_covered: x.periods_covered, note: x.note, tenant_id: x.tenant_id, past_tenancy_id: x.past_tenancy_id,
-        tenant_name: (x.tenant_id && byId[x.tenant_id]?.name) || x.payer_name || null, unit: (x.tenant_id && byId[x.tenant_id]?.unit) || x.unit_label || null,
-      }));
-      const expenses = (ex.error ? [] : ex.rows).filter((x: any) => x.property_id === p.id) as ExpenseRow[];
+      const payments: OwnerReportPayment[] = pay.rows.filter((x: any) => x.property_id === p.id).map((x: any) => toOwnerReportPayment(x, byId));
+      const expenses = ex.rows.filter((x: any) => x.property_id === p.id) as ExpenseRow[];
       return { property: p, payments, expenses, fee_pct: p.mgmt_fee_pct, pastVat };
     });
+    return { sections, props, pastVat };
+  }
 
-    openDoc(ownerConsolidatedStatementHTML(owner, sections, { label, from: fromD, to: toD }, issuer || {}, detail));
+  /** الحساب الجاري للفترة المختارة — يرجع null إن لم يُفعَّل أو لم يُستعمل لهذا المالك */
+  async function computeAccount(built?: { sections?: OwnerStatementSection[]; props: any[]; pastVat?: any; error?: string }): Promise<AccountState> {
+    const b = built || await buildSections("brief");
+    if (b.error || !b.sections) return { error: b.error || "تعذّر حساب الرصيد" };
+    const { fromD, toD } = range();
+    const delta = ownerSectionsDelta(b.sections, { from: fromD, to: toD }, issuer || {}).value;
+    /* المكتب صراحةً: مستخدم في أكثر من مكتب لا تختلط عليه تحويلات مكتب آخر يملك فيه القراءة */
+    return loadOwnerAccount(supabase, { officeId: await officeId(supabase), ownerKey: owner, props: b.props, from: fromD, to: toD, issuer: issuer || {}, pastVat: b.pastVat, delta });
+  }
+
+  async function refreshAccount() {
+    if (!valid || !acctAllowed) return;
+    setAcctLoading(true);
+    const r = await computeAccount().catch((e: any) => ({ error: friendlyError(e?.message || e) }) as AccountState);
+    setAcct(r); setAcctLoading(false);
+  }
+
+  async function issue() {
+    if (!valid) return;
+    setLoading(true); setErr(null);
+    const { fromD, toD } = range();
+    const built = await buildSections(detail);
+    if (built.error || !built.sections) { setLoading(false); setErr(built.error || "تعذّر تجهيز الكشف"); return; }
+    /* قسم «حسابك معنا» يدخل الكشف فقط لمالك بدأ له حساب (رصيد افتتاحي أو تحويلات)؛
+       فشل حسابه لا يمنع الكشف — يصدر بدونه كما كان قبل v121 */
+    let account = null;
+    if (acctAllowed && detail !== "arrears") {
+      const a = await computeAccount(built).catch(() => null);
+      if (a?.block && (a.opening || (a.transfers || []).length)) account = a.block;
+    }
+    setLoading(false);
+    openDoc(ownerConsolidatedStatementHTML(owner, built.sections, { label, from: fromD, to: toD }, issuer || {}, detail, account));
     onClose();
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
-      <div className="w-full max-w-md bg-white rounded-2xl border border-line shadow-xl p-5" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 bg-black/40 flex overflow-y-auto p-4" onClick={onClose}>
+      {/* m-auto داخل حاوية تمرير: النافذة الأطول من الشاشة (الجوال) تُمرَّر بدل أن يُقصّ أعلاها وأسفلها */}
+      <div className="m-auto w-full max-w-md bg-white rounded-2xl border border-line shadow-xl p-5" onClick={(e) => e.stopPropagation()}>
         <h2 className="font-display font-bold text-deep text-xl mb-1">📑 كشف حساب مالك — مجمّع</h2>
         <p className="text-sm text-muted mb-4">كل عقارات المالك في كشف واحد: صافي كل عقار والإجمالي، لفترة تحددها.</p>
 
@@ -174,7 +215,7 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
 
             <label className="block text-sm font-semibold mb-1">الفترة</label>
             <div className="flex flex-wrap gap-1.5 mb-2">
-              {([["thisMonth", "هذا الشهر"], ["quarter", "آخر 3 أشهر"], ["half", "آخر 6 أشهر"], ["year", "هذه السنة"], ["last12", "آخر 12 شهرًا"]] as const).map(([k, l]) => (
+              {([["lastMonth", "الشهر الماضي"], ["thisMonth", "هذا الشهر"], ["quarter", "آخر 3 أشهر"], ["half", "آخر 6 أشهر"], ["year", "هذه السنة"], ["last12", "آخر 12 شهرًا"]] as const).map(([k, l]) => (
                 <button key={k} type="button" onClick={() => preset(k)} className="text-[11px] px-2.5 py-1 rounded-full border border-line text-muted hover:text-deep hover:border-deep">{l}</button>
               ))}
             </div>
@@ -208,6 +249,15 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
                   : "المتأخرات فقط: الوحدات التي عليها متأخر أو استحقاق قائم — باسم المستأجر وجواله والمبلغ وتاريخه ومدة التأخر. بلا محصَّل ولا مصروفات ولا صافي، والوحدات المنتظمة والشاغرة لا تظهر."}
               </p>
             </div>
+            {acctAllowed && valid && (
+              <div className="mt-3">
+                <button type="button" className="text-sm font-semibold text-deep underline" onClick={() => { const o = !acctOpen; setAcctOpen(o); if (o && !acct) refreshAccount(); }}>
+                  💼 التسوية مع المالك — {acctOpen ? "إخفاء" : "الرصيد والتحويلات"}
+                </button>
+                {acctOpen && <OwnerAccountPanel supabase={supabase} owner={owner} issuer={issuer} state={acct} loading={acctLoading} onRefresh={refreshAccount} />}
+              </div>
+            )}
+            {picked.length > 0 && <p className="text-[11px] text-muted mt-2">التسوية مع المالك (الرصيد والتحويلات) تظهر عند اختيار «كل العقارات».</p>}
             {err && <p className="text-sm text-late mt-2">{err}</p>}
             <div className="flex gap-2 mt-5">
               <button className="btn btn-gold flex-1 justify-center" onClick={issue} disabled={!valid || loading}>

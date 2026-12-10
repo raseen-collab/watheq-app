@@ -5,6 +5,10 @@
 
 /** تقريب لمنزلتين — قاعدة العرض والحساب في كل المبالغ */
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** (تدقيق الجزء 2 #4) ضريبة مبلغ «غير شامل» بالهللات الصحيحة — معادلة واحدة لكل المستندات.
+ *  كانت ثلاث صيغ (base×rate/100، amount×rate/100، gross×(rate/100)) تختلف هللة في حالات كثيرة:
+ *  أتعاب 1,137.10 ← 170.57 في التقرير و170.56 في التصدير */
+export const vatOnAmount = (amount: number, rate: number) => Math.round(Math.round((Number(amount) || 0) * 100) * (Number(rate) || 0) / 100) / 100;
 
 /**
  * «اليوم» بتوقيت الرياض — لا بتوقيت خادم Vercel (UTC) ولا جهاز المستخدم.
@@ -203,6 +207,8 @@ function addHijriMonths(date: Date, months: number, anchorDay?: number | null): 
 
 /** إضافة (n) فترة إلى تاريخ — يراعي اختلاف أطوال الأشهر، وبالهجري إن كان العقد هجريًّا */
 export function addPeriods(date: Date, freq: Frequency, n: number, anchorDay?: number | null, cal?: ContractCalendar | null): Date {
+  /* (محاكاة 10 ديسمبر) نموذج العقد يمرّر العدد نصًّا: «10 + "5"» = 105 يومًا في اليومي */
+  n = Number(n) || 0;
   const d = new Date(date.getTime());
   if (cal === "hijri" && freq !== "daily" && freq !== "weekly") {
     const months = freqMonths(freq) || 1;
@@ -395,6 +401,20 @@ export function installmentsSum(t: { rent_amount?: number | string | null; contr
   const total = Number(t.contract_periods) || 0;
   return Math.round((k * rent + (last !== null && k >= total ? last - rent : 0)) * 100) / 100;
 }
+/**
+ * (9 ديسمبر 2026 — تدقيق الذمم R1/R3/R4) المستحق القادم بوحدة التسجيل (قبل الضريبة المضافة):
+ * قيمة القسط الجاري — بقيمة القسط الأخير إن كان هو — ناقص ما سُدِّد منه جزئيًّا.
+ * كانت ست نسخ متفرّقة تحسب «الإيجار − الجزئي» فتطلب 1,667 حيث القسط الأخير 796.
+ * نفس صيغة نافذة «💰 تسجيل دفعة» حرفيًّا (installmentAt − partial).
+ */
+export function nextInstallmentDue(t: { rent_amount?: number | string | null; contract_periods?: number | null; last_installment?: number | string | null; paid_periods?: number | null; partial_amount?: number | string | null }): number {
+  const rent = Number(t.rent_amount) || 0;
+  if (rent <= 0) return 0;
+  const cur = installmentAt(t, Math.max(0, Number(t.paid_periods) || 0));
+  const part = Math.max(0, Math.min(cur, Number(t.partial_amount) || 0));
+  return Math.round((cur - part) * 100) / 100;
+}
+
 /** المسدَّد من العقد بالمال: الأقساط المسدَّدة كاملة + الجزئي */
 export function paidValue(t: { rent_amount?: number | string | null; contract_periods?: number | null; last_installment?: number | string | null; paid_periods?: number | null; partial_amount?: number | string | null }): number {
   return Math.round((installmentsSum(t, Math.max(0, Number(t.paid_periods) || 0)) + Math.max(0, Number(t.partial_amount) || 0)) * 100) / 100;
@@ -438,8 +458,10 @@ export function contractState(t: {
   const freq = (t.payment_frequency || "monthly") as Frequency;
   const rent = Number(t.rent_amount) || 0;
   const paid = Math.max(0, Number(t.paid_periods) || 0);
-  // السداد الجزئي لا يتجاوز قيمة دفعة واحدة
-  const partial = Math.min(Math.max(0, Number(t.partial_amount) || 0), rent || Infinity);
+  /* السداد الجزئي لا يتجاوز قيمة الدفعة الجارية. (تدقيق R6) السقف قيمة القسط الجاري لا الإيجار:
+     قسط أخير أكبر (1,674) سُدِّد منه 1,670 كان يُقصّ إلى 1,666 فيظهر المتبقي 8 بدل 4 */
+  const curInstallment = installmentAt({ ...t, contract_periods: t.contract_periods && t.contract_periods > 0 ? t.contract_periods : defaultTermPeriods(freq) }, paid);
+  const partial = Math.min(Math.max(0, Number(t.partial_amount) || 0), curInstallment || rent || Infinity);
   /* (مراجعة 29 سبتمبر 2026) كان new Date(): على خادم Vercel (UTC) بين منتصف الليل
      والثالثة فجرًا بالرياض يكون «اليوم» أمسًا، بينما عدّ الدفعات المستحقة أدناه
      يستعمل riyadhNow — فتظهر «يستحق اليوم» في تليجرام لدفعة تأخرت يومًا. */
@@ -687,7 +709,8 @@ export function buildSchedule(t: {
   const total = t.contract_periods && t.contract_periods > 0 ? t.contract_periods : defaultTermPeriods(freq);
   const paid = Math.max(0, Number(t.paid_periods) || 0);
   const rent = Number(t.rent_amount) || 0;
-  const partial = Math.min(Math.max(0, Number(t.partial_amount) || 0), rent || Infinity);
+  /* (تدقيق R6) سقف الجزئي قيمة القسط الجاري — كما في contractState */
+  const partial = Math.min(Math.max(0, Number(t.partial_amount) || 0), installmentAt({ ...t, contract_periods: total }, paid) || rent || Infinity);
   const today = startOfDay(riyadhNow());
 
   return Array.from({ length: Math.min(total, 400) }, (_, i) => {
@@ -953,14 +976,33 @@ export function splitVat(amount: number, v?: VatSettings | null): VatSplit {
     const base = r2(gross / (1 + rate / 100));
     return { base, vat: r2(gross - base), total: r2(gross), rate, enabled: true };
   }
-  const vat = r2(gross * (rate / 100));
+  const vat = vatOnAmount(gross, rate);
   return { base: r2(gross), vat, total: r2(gross + vat), rate, enabled: true };
 }
 
 /** أنواع العقارات التي تُفعَّل لها الضريبة عادةً */
-export const COMMERCIAL_TYPES = ["commercial", "office", "warehouse", "shop", "showroom"];
+export const COMMERCIAL_TYPES = ["commercial", "office", "warehouse", "shop", "showroom", "land"];   // (تدقيق الجزء 3 #11ج) الأرض كوحدة «أرض» في COMMERCIAL_UNITS
 export const isCommercial = (propertyType?: string | null) =>
   COMMERCIAL_TYPES.includes(String(propertyType || "").toLowerCase());
+
+/**
+ * (قرار عبيد 10 ديسمبر) الضريبة تُحتسب فقط إن كان للمؤجّر رقم ضريبي صحيح:
+ * المكتب (الافتراضي) أو المالك إن كانت «الفاتورة باسم المالك». من لم يسجّل لا يحصّلها —
+ * كانت تُطرح من صافي المالك وتُذكر في رسالة التذكير بلا وجه (3 عقارات حيّة).
+ * effectiveVatProperty تُطبَّق حيث تُحمَّل العقارات مع ملف المكتب، فيمرّ كل حساب ضريبة
+ * (الكشوف، التقارير، التذكير، رابط المالك، تليجرام) من مكان واحد. الإعداد الأصلي
+ * يبقى في vat_enabled_setting لنموذج التعديل. متطابقة الدالة على نفسها (idempotent).
+ */
+const VAT_NO_RE = /^3\d{13}3$/;
+export const validVatNo = (v?: string | null) => VAT_NO_RE.test(String(v || "").replace(/\s+/g, ""));
+export function vatSellerNumber(p: { rent_seller?: string | null; owner_vat_number?: string | null } | null | undefined, officeVat?: string | null) {
+  return p?.rent_seller === "owner" ? (p?.owner_vat_number || null) : (officeVat || null);
+}
+export function effectiveVatProperty<T extends Record<string, any>>(p: T, officeVat?: string | null): T & { vat_enabled_setting: boolean; vat_blocked: boolean } {
+  const raw = typeof (p as any)?.vat_enabled_setting === "boolean" ? !!(p as any).vat_enabled_setting : !!(p as any)?.vat_enabled;
+  const ok = validVatNo(vatSellerNumber(p as any, officeVat));
+  return { ...(p as any), vat_enabled_setting: raw, vat_enabled: raw && ok, vat_blocked: raw && !ok };
+}
 
 /** أنواع الوحدات التي يخضع إيجارها لضريبة القيمة المضافة */
 const COMMERCIAL_UNITS = ["shop", "showroom", "office", "warehouse", "land"];

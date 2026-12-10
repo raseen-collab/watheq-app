@@ -376,7 +376,7 @@ export default function SubsAdmin({ rows, pays, paysFailed, signature }: { rows:
                             ? [{ v: "", l: "بلا تغيير" }, { v: "basic", l: "الأساسية (59)" }, { v: "pro", l: "الاحترافية (99)" }, { v: "full", l: "الشاملة (149)" }]
                             : r.account_type === "marketer"
                             ? [{ v: "", l: "بلا تغيير" }, { v: "marketer", l: "باقة المسوّق (399 سنوي)" }]
-                            : [{ v: "", l: "بلا تغيير" }, { v: "basic", l: "باقة المالك (99)" }, { v: "full", l: "باقة المكتب (199)" }]).map((o) => (
+                            : [{ v: "", l: "بلا تغيير" }, { v: "full", l: "باقة المكتب (سنوي حسب الوحدات)" }, { v: "basic", l: "باقة المالك (قديمة)" }]).map((o) => (
                             <button key={o.v} onClick={() => setPlan(o.v)}
                               className={`text-xs rounded-full px-3 py-1.5 border ${
                                 plan === o.v ? "bg-gold text-white border-gold font-semibold"

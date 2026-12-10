@@ -16,17 +16,17 @@ import { createClient } from "@/lib/supabase-client";
 import { getOffice, can, type Office } from "@/lib/office";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { sar, today } from "@/lib/utils";
-import { arDate, pastVatOf } from "@/lib/documents";
+import { arDate, pastVatOf, officeReceiptHTML, officeVoucherHTML, openDoc } from "@/lib/documents";
 import { buildCollection } from "@/lib/collection";
 import { catLabel } from "@/lib/expenses";
-import { INCOME_CATS, EXPENSE_CATS_OFFICE, ledgerSummary, periodBounds, validateEntry, ledgerCatIcon, ledgerCSV, prefillFromQuery,
+import { INCOME_CATS, EXPENSE_CATS_OFFICE, ledgerCatLabel, ledgerSummary, periodBounds, validateEntry, ledgerCatIcon, ledgerCSV, prefillFromQuery,
   type LedgerEntry, type LedgerKind, type LedgerSummary } from "@/lib/office-ledger";
 import DateField from "@/components/DateField";
 import { exportLines, monthlySummary, EXPORT_HEAD, lineCells } from "@/lib/accounting-export";
 
 type Prop = { id: string; name: string; is_demo?: boolean | null };
 
-export default function OfficeLedgerView({ orgName, issuer }: { orgName: string; issuer?: { vat_number?: string | null } }) {
+export default function OfficeLedgerView({ orgName, issuer }: { orgName: string; issuer?: { vat_number?: string | null } & Record<string, any> }) {
   const supabase: any = createClient();
   const search = useSearchParams();
   const thisMonth = today().slice(0, 7);
@@ -58,8 +58,16 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
   /* ?add=income&cat=brokerage&amount=… — يفتح النموذج معبّأً مرة واحدة */
   useEffect(() => {
     const pre = prefillFromQuery(search as any);
-    if (pre && pre.kind) { setDraft(pre); setAdding(pre.kind); }
+    if (pre && pre.kind) {
+      setDraft(pre); setAdding(pre.kind);
+      /* (محاكاة 10 ديسمبر) «سجّل السعي» من المعروض يُضغط مرتين بلا مانع — نبحث عن قيد بالمرجع نفسه */
+      if (pre.reference) {
+        void supabase.from("office_ledger").select("entry_on, amount").eq("reference", pre.reference).limit(1)
+          .then(({ data }: any) => { if (data?.[0]) setDupRef(`سُجّل قيد بالمرجع نفسه «${pre.reference}» بتاريخ ${data[0].entry_on} بمبلغ ${Number(data[0].amount).toLocaleString("en-US")} ريال — تأكد قبل الحفظ حتى لا يُحسب السعي مرتين.`); });
+      }
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [dupRef, setDupRef] = useState<string | null>(null);
 
   async function load() {
     if (!bounds) return;
@@ -104,7 +112,9 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       }
 
       const pn: Record<string, string> = Object.fromEntries(real.map((p: any) => [p.id, p.name]));
-      setSum(ledgerSummary({ fees, entries: (lq.data || []) as LedgerEntry[], propertyExpenses: exps || [], propertyNames: pn, propCatLabel: catLabel }));
+      /* عقارات لها أتعاب محتسبة (نسبة أو مبلغ ثابت) — التنبيه لكل عقار لا للمكتب كله */
+      const feePropertyIds = real.filter((p: any) => p.mgmt_fee_mode === "fixed" ? Number(p.mgmt_fee_amount) > 0 : Number(p.mgmt_fee_pct) > 0).map((p: any) => p.id);
+      setSum(ledgerSummary({ fees, entries: (lq.data || []) as LedgerEntry[], propertyExpenses: exps || [], propertyNames: pn, propCatLabel: catLabel, feePropertyIds }));
     } catch (e: any) {
       setErr(String(e?.message || e));
     } finally { setLoading(false); }
@@ -144,18 +154,19 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       ws["!cols"] = [16, 12, 12, 12, 24, 22, 16, 8, 40, 14, 10, 12, 12, 10, 22, 18, 12, 18].map((w) => ({ wch: w }));
       XLSX.utils.book_append_sheet(wb, ws, "الفواتير");
       const sum = monthlySummary(lines);
-      const ws2 = XLSX.utils.aoa_to_sheet([["الشهر", "عدد الفواتير", "المبلغ قبل الضريبة", "منه خاضع للضريبة", "مبلغ الضريبة", "الإجمالي"],
-        ...sum.map((m) => [m.month, m.count, m.base, m.taxableBase, m.vat, m.total])]);
-      ws2["!cols"] = [10, 12, 18, 18, 14, 14].map((w) => ({ wch: w }));
+      const ws2 = XLSX.utils.aoa_to_sheet([["الشهر", "البائع", "الرقم الضريبي للبائع", "عدد الفواتير", "المبلغ قبل الضريبة", "منه خاضع للضريبة", "مبلغ الضريبة", "الإجمالي"],
+        ...sum.map((m) => [m.month, m.seller, m.seller_vat, m.count, m.base, m.taxableBase, m.vat, m.total])]);
+      ws2["!cols"] = [10, 24, 18, 12, 18, 18, 14, 14].map((w) => ({ wch: w }));
       XLSX.utils.book_append_sheet(wb, ws2, "ملخص شهري");
       const ws3 = XLSX.utils.aoa_to_sheet([
         ["اقرأني"],
-        ["هذا الملف من وثيق: فواتير الإيجار الصادرة في " + bounds.label + "، صف لكل فاتورة."],
+        ["هذا الملف من وثيق: مطالبات وفواتير الإيجار وأتعاب الإدارة الصادرة في " + bounds.label + "، صف لكل مستند."],
         ["استورده في برنامجك المحاسبي المربوط بهيئة الزكاة (قسم فواتير المبيعات ← استيراد) لتُصدر منه الفاتورة الإلكترونية المعتمدة."],
         ["المبالغ كما صدرت الفاتورة في وثيق. «إشعار دائن» يلغي فاتورة بمبالغ سالبة ويُحتسب في شهر إصداره، والفاتورة التي ألغاها تبقى في شهرها."],
         ["الفواتير الملغاة قبل الإشعارات الدائنة (قبل 22 نوفمبر 2026) مذكورة بحالتها وخارج «الملخص الشهري»."],
-        ["«ضريبية» = فيها ضريبة 15% وللبائع رقم ضريبي صحيح. البائع هو المكتب، أو المالك إن كان العقار مضبوطًا على «الفاتورة باسم المالك». الإيجار السكني معفى."],
-        ["«قياسية» = فاتورة ضريبية لمستأجر مسجَّل في الضريبة، ورقمه في العمود الأخير. «مبسطة» = لغير المسجَّل."],
+        ["«الملخص الشهري» صف لكل بائع: صفوف المكتب لإقرار المكتب، وصفوف المالك (عقار «الفاتورة باسم المالك») تخصّ إقرار المالك نفسه — لا تجمعها في إقرار واحد."],
+        ["«مطالبة (خاضعة)» = فيها ضريبة 15% وللبائع رقم ضريبي صحيح — وثيق لا يُصدر فاتورة ضريبية، تُصدرها أنت من نظامك المربوط. البائع هو المكتب، أو المالك إن كان العقار مضبوطًا على «الفاتورة باسم المالك». الإيجار السكني معفى."],
+        ["عمود «الفاتورة الضريبية المطلوبة»: «قياسية» لعميل مسجَّل في الضريبة (رقمه في العمود الأخير)، و«مبسطة» لغير المسجَّل."],
       ]);
       ws3["!cols"] = [{ wch: 110 }];
       XLSX.utils.book_append_sheet(wb, ws3, "اقرأني");
@@ -172,7 +183,8 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
     try {
       const o = office || await getOffice(supabase);
       if (!o?.officeId) throw new Error("انتهت الجلسة — سجّل الدخول مجددًا");
-      const { id, ...body } = d as any;
+      /* رقم السند لا يُرسل أبدًا: يصدره مشغّل القاعدة ويثبّته (v110) */
+      const { id, receipt_no: _rn, voucher_no: _vn, ...body } = d as any;
       if (id) {
         /* تعديل: التحديث لمن يدير المصروفات (سياسة office_ledger_upd)؛ صف فارغ = بلا صلاحية */
         const { data, error } = await supabase.from("office_ledger").update(body).eq("id", id).select("id");
@@ -180,9 +192,10 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
         if (!data?.length) throw new Error("هذا الإجراء يحتاج صلاحية تسجيل المصروفات — اطلبه من صاحب المكتب.");
         flash("ok", "عُدّل القيد");
       } else {
-        const { error } = await supabase.from("office_ledger").insert({ ...body, user_id: o.officeId }).select("id").single();
+        const { data: row, error } = await supabase.from("office_ledger").insert({ ...body, user_id: o.officeId }).select("*").single();
         if (error) throw error;
-        flash("ok", d.kind === "income" ? "سُجّل الدخل" : "سُجّل المصروف");
+        flash("ok", d.kind === "income" ? `سُجّل الدخل${(row as any)?.receipt_no ? ` — سند قبض ${(row as any).receipt_no} (زر «🧾 سند» في القيود)` : ""}`
+          : `سُجّل المصروف${(row as any)?.voucher_no ? ` — سند صرف ${(row as any).voucher_no} (زر «🧾 سند» في القيود)` : ""}`);
       }
       setAdding(null); setDraft(null);
       await load();
@@ -193,7 +206,10 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
   }
 
   async function remove(id: string) {
-    if (!(await wqConfirm("حذف هذا القيد من دفتر المكتب؟"))) return;
+    const ex = entries.find((x) => x.id === id) as any;
+    const rn = ex?.kind === "expense" ? ex?.voucher_no : ex?.receipt_no;
+    const docName = ex?.kind === "expense" ? "سند الصرف" : "سند القبض";
+    if (!(await wqConfirm(rn ? `حذف هذا القيد من دفتر المكتب؟ ${docName} ${rn} يبقى رقمه محجوزًا ولا يُعاد استعماله.` : "حذف هذا القيد من دفتر المكتب؟"))) return;
     const { data, error } = await supabase.from("office_ledger").delete().eq("id", id).select("id");
     if (error) return flash("err", String(error.message));
     if (!data?.length) return flash("err", "الحذف لصاحب المكتب أو المدير فقط.");
@@ -208,9 +224,35 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  /* 🧾 سند قبض لقيد دخل (v110): الرقم يصدره مشغّل القاعدة عند التسجيل — الواجهة لا تولّد أرقامًا */
+  function openReceipt(id: string) {
+    const e = entries.find((x) => x.id === id) as (LedgerEntry & { receipt_no?: string | null }) | undefined;
+    if (!e || e.kind !== "income") return;
+    if (!e.receipt_no) return flash("err", "هذا القيد بلا رقم سند بعد — حدّث الصفحة، وإن تكرر أبلغنا.");
+    const prop = e.property_id ? props.find((p) => p.id === e.property_id)?.name || null : null;
+    openDoc(officeReceiptHTML({
+      receipt_no: e.receipt_no, amount: Number(e.amount) || 0, entry_on: e.entry_on, category: e.category,
+      categoryLabel: ledgerCatLabel("income", e.category), party: e.party || null, note: e.note || null,
+      reference: e.reference || null, property: prop, unit: e.unit || null, created_at: e.created_at || null,
+    }, { ...(issuer || {}), org_name: (issuer as any)?.org_name || orgName }));
+  }
+
+  /* 🧾 سند صرف لقيد مصروف (v111) — الرقم من مشغّل القاعدة كسند القبض */
+  function openVoucher(id: string) {
+    const e = entries.find((x) => x.id === id) as (LedgerEntry & { voucher_no?: string | null }) | undefined;
+    if (!e || e.kind !== "expense") return;
+    if (!e.voucher_no) return flash("err", "هذا القيد بلا رقم سند بعد — حدّث الصفحة، وإن تكرر أبلغنا.");
+    const prop = e.property_id ? props.find((p) => p.id === e.property_id)?.name || null : null;
+    openDoc(officeVoucherHTML({
+      voucher_no: e.voucher_no, amount: Number(e.amount) || 0, entry_on: e.entry_on, category: e.category,
+      categoryLabel: ledgerCatLabel("expense", e.category), party: e.party || null, note: e.note || null,
+      reference: e.reference || null, property: prop, unit: e.unit || null, created_at: e.created_at || null,
+    }, { ...(issuer || {}), org_name: (issuer as any)?.org_name || orgName }));
+  }
+
   function exportCSV() {
     if (!sum) return;
-    const blob = new Blob([ledgerCSV(sum.lines, bounds?.label || period)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([ledgerCSV(sum.lines, bounds?.label || period, { feeVat: sum.income.feeVat })], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = `حسابات-المكتب-${period}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -244,6 +286,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
 
       {msg && <div className={`text-sm rounded-lg px-3 py-2 ${msg.k === "ok" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>{msg.m}</div>}
 
+      {adding && dupRef && !draft?.id && <div className="text-xs rounded-lg px-3 py-2 bg-[#FBF1DF] border border-gold print:hidden">⚠️ {dupRef}</div>}
       {adding && <EntryForm key={draft?.id || `new-${adding}`} kind={adding} props={props} busy={busy} initial={draft} onCancel={() => { setAdding(null); setDraft(null); }} onSave={save} />}
 
       {missing && (
@@ -271,7 +314,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
           )}
           {sum.feeDoubleRisk && (
             <div className="text-xs rounded-lg px-3 py-2 bg-[#FBF1DF] border border-gold">
-              ⚠️ في هذه الفترة أتعاب محتسبة تلقائيًّا ({sar(sum.income.fees)}) وأتعاب مسجَّلة يدويًّا ({sar(sum.income.manualFees)}). الأتعاب اليدوية لعقار بلا نسبة أتعاب فقط — وإلا تُحسب مرتين.
+              ⚠️ أتعاب مسجَّلة يدويًّا على: <b>{sum.feeDoubleProps.join("، ")}</b> — {sum.feeDoubleProps.some((n) => n === "بلا عقار محدد") ? "قيد بلا عقار والمكتب فيه أتعاب محتسبة تلقائيًّا؛ اختر العقار في القيد ليتضح." : "وهذه العقارات لها أتعاب محتسبة تلقائيًّا من المحصَّل، فقد تُحسب مرتين."} الأتعاب اليدوية لعقار بلا نسبة أتعاب فقط.
             </div>
           )}
 
@@ -315,6 +358,8 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
                           {l.kind === "income" ? "+" : "−"}{sar(l.amount)}
                         </td>
                         <td className="text-end print:hidden">
+                          {l.source === "ledger" && l.kind === "income" && l.id && <button className="text-xs text-deep font-semibold hover:underline me-2" onClick={() => openReceipt(l.id!)} title={(entries.find((x) => x.id === l.id) as any)?.receipt_no || "سند قبض"}>🧾 سند</button>}
+                          {l.source === "ledger" && l.kind === "expense" && l.id && <button className="text-xs text-deep font-semibold hover:underline me-2" onClick={() => openVoucher(l.id!)} title={(entries.find((x) => x.id === l.id) as any)?.voucher_no || "سند صرف"}>🧾 سند</button>}
                           {l.source === "ledger" && canWrite && l.id && <button className="text-xs text-muted hover:text-deep me-2" onClick={() => startEdit(l.id!)}>تعديل</button>}
                           {l.source === "ledger" && canDelete && l.id && <button className="text-xs text-muted hover:text-red-700" onClick={() => remove(l.id!)}>حذف</button>}
                           {l.source === "property" && <span className="text-[10px] text-muted">من مصروفات العقار</span>}
@@ -376,6 +421,8 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
   const cats = kind === "income" ? INCOME_CATS : EXPENSE_CATS_OFFICE;
   const first = Object.keys(cats)[0];
   const editing = !!initial?.id;
+  /* (v113) بعد صدور سند OR/OV: المبلغ والتاريخ والطرف مقفلة في القاعدة — نقفلها هنا بدل رفض بعد الحفظ */
+  const docNo = editing ? (initial?.receipt_no || initial?.voucher_no || null) : null;
   const [d, setD] = useState<any>({
     category: initial?.category && cats[initial.category] ? initial.category : first,
     amount: initial?.amount ?? "", entry_on: initial?.entry_on || today(), property_id: initial?.property_id || "",
@@ -385,6 +432,11 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
   return (
     <div className="card p-4 border-gold bg-[#FBF1DF] space-y-3 print:hidden">
       <div className="font-semibold">{editing ? "تعديل قيد — " : ""}{kind === "income" ? "دخل للمكتب" : "مصروف على المكتب"}</div>
+      {docNo && (
+        <p className="text-xs rounded-lg px-3 py-2 bg-white border border-line">
+          🔒 صدر لهذا القيد السند <b dir="ltr">{docNo}</b>، فالمبلغ والتاريخ والطرف لا تتغيّر. لتصحيحها احذف القيد وسجّله من جديد (يصدر سند برقم جديد).
+        </p>
+      )}
       <div>
         <span className="block text-sm font-semibold mb-1">النوع</span>
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
@@ -399,9 +451,9 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">المبلغ (ريال)</span>
-          <input className="fld" type="number" min={1} step="0.01" value={d.amount} onChange={(e) => setD({ ...d, amount: e.target.value })} placeholder={kind === "income" ? "2500" : "1200"} /></label>
+          <input className="fld disabled:opacity-60" type="number" min={1} step="0.01" value={d.amount} disabled={!!docNo} onChange={(e) => setD({ ...d, amount: e.target.value })} placeholder={kind === "income" ? "2500" : "1200"} /></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">التاريخ</span>
-          <DateField value={d.entry_on} onChange={(iso) => setD({ ...d, entry_on: iso })} /></label>
+          {docNo ? <div className="fld opacity-60" dir="ltr">{d.entry_on}</div> : <DateField value={d.entry_on} onChange={(iso) => setD({ ...d, entry_on: iso })} />}</label>
         <label className="block"><span className="block text-sm font-semibold mb-1">يخص عقارًا <span className="text-muted text-xs font-normal">— اختياري، للإشارة فقط</span></span>
           <div className="flex gap-2">
             <select className="fld" value={d.property_id} onChange={(e) => setD({ ...d, property_id: e.target.value, unit: e.target.value ? d.unit : "" })}>
@@ -413,7 +465,7 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">{kind === "income" ? "من (الطرف الدافع)" : "لمن (المستفيد)"} <span className="text-muted text-xs font-normal">— اختياري</span></span>
-          <input className="fld" value={d.party} maxLength={160} onChange={(e) => setD({ ...d, party: e.target.value })} placeholder={kind === "income" ? "اسم المستأجر أو المالك" : "اسم الجهة"} /></label>
+          <input className="fld disabled:opacity-60" value={d.party} maxLength={160} disabled={!!docNo} onChange={(e) => setD({ ...d, party: e.target.value })} placeholder={kind === "income" ? "اسم المستأجر أو المالك" : "اسم الجهة"} /></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">البيان <span className="text-muted text-xs font-normal">— اختياري</span></span>
           <input className="fld" value={d.note} maxLength={300} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder={kind === "income" ? "سعي تأجير شقة 3" : "إيجار المكتب — نوفمبر"} /></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">مرجع <span className="text-muted text-xs font-normal">— رقم عقد/فاتورة/حوالة</span></span>

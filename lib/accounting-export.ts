@@ -31,7 +31,7 @@ export type ExportProp = { id: string; name?: string | null; owner_name?: string
 export type Issuer = { billing_name?: string | null; org_name?: string | null; vat_number?: string | null; cr_number?: string | null };
 
 export type ExportLine = {
-  invoice_no: string; issue_date: string; due_date: string; kind: "ضريبية" | "غير ضريبية" | "إشعار دائن";
+  invoice_no: string; issue_date: string; due_date: string; kind: "مطالبة (خاضعة)" | "فاتورة (غير خاضعة)" | "إشعار دائن";
   customer: string; property: string; owner: string; unit: string; description: string;
   base: number; vat_rate: number; vat: number; total: number; status: string; voided: boolean;
   seller: string; seller_vat: string;
@@ -88,7 +88,8 @@ export function exportLines(input: {
     const propName = inv.property_name || p?.name || "";
     out.push({
       invoice_no: inv.invoice_no, issue_date: day, due_date: cn ? "" : inv.due_date || "",
-      kind: cn ? "إشعار دائن" : isTax ? "ضريبية" : "غير ضريبية",
+      /* (تدقيق الجزء 3 #7) المستند في وثيق «مطالبة خاضعة» لا فاتورة ضريبية — المحاسب يُصدر الضريبية من نظامه */
+      kind: cn ? "إشعار دائن" : isTax ? "مطالبة (خاضعة)" : "فاتورة (غير خاضعة)",
       customer: inv.buyer_name || holder?.name || t?.name || "", property: propName, owner: p?.owner_name || "", unit,
       description: cn
         ? `إشعار دائن يلغي ${ref?.invoice_no || "فاتورة"}${inv.reason ? ` — ${inv.reason}` : ""}`
@@ -113,21 +114,26 @@ export function exportLines(input: {
  * - فاتورة ملغاة قبل v95 (بلا إشعار): خارج المجاميع كما كانت.
  */
 export function monthlySummary(lines: ExportLine[]) {
-  const m = new Map<string, { month: string; count: number; base: number; vat: number; total: number; taxableBase: number }>();
+  /* (تدقيق 9 ديسمبر #3) صف لكل (شهر، بائع): ضريبة إيجار «الفاتورة باسم المالك» تخصّ إقرار المالك
+     لا إقرار المكتب — كانت تُجمع مع ضريبة أتعاب المكتب في رقم واحد. */
+  type Row = { month: string; seller: string; seller_vat: string; count: number; base: number; vat: number; total: number; taxableBase: number };
+  const m = new Map<string, Row>();
   for (const l of lines) {
     if (l.voided && !l.cancelledByNote) continue;
-    const k = l.issue_date.slice(0, 7) || "—";
-    const s = m.get(k) || { month: k, count: 0, base: 0, vat: 0, total: 0, taxableBase: 0 };
+    const month = l.issue_date.slice(0, 7) || "—";
+    const sv = (l.seller_vat || "").trim();
+    const k = `${month}|${sv || "name:" + (l.seller || "").trim()}`;
+    const s = m.get(k) || { month, seller: l.seller || "", seller_vat: sv, count: 0, base: 0, vat: 0, total: 0, taxableBase: 0 };
     s.count++; s.base = r2(s.base + l.base); s.vat = r2(s.vat + l.vat); s.total = r2(s.total + l.total);
     if (l.vat !== 0) s.taxableBase = r2(s.taxableBase + l.base);
     m.set(k, s);
   }
-  return [...m.values()].sort((a, b) => a.month.localeCompare(b.month));
+  return [...m.values()].sort((a, b) => a.month.localeCompare(b.month) || a.seller.localeCompare(b.seller));
 }
 
-export const EXPORT_HEAD = ["رقم الفاتورة", "تاريخ الإصدار", "تاريخ الاستحقاق", "نوع الفاتورة", "العميل (المستأجر)", "العقار", "المالك", "الوحدة", "البيان",
+export const EXPORT_HEAD = ["رقم الفاتورة", "تاريخ الإصدار", "تاريخ الاستحقاق", "نوع المستند في وثيق", "العميل", "العقار", "المالك", "الوحدة", "البيان",
   "المبلغ قبل الضريبة", "نسبة الضريبة %", "مبلغ الضريبة", "الإجمالي", "الحالة", "البائع", "الرقم الضريبي للبائع",
-  "قياسية / مبسطة", "الرقم الضريبي للعميل"] as const;
+  "الفاتورة الضريبية المطلوبة (قياسية / مبسطة)", "الرقم الضريبي للعميل"] as const;
 
 export const lineCells = (l: ExportLine) => [l.invoice_no, l.issue_date, l.due_date, l.kind, l.customer, l.property, l.owner, l.unit, l.description,
   l.base, l.vat_rate, l.vat, l.total, l.status, l.seller, l.seller_vat, l.tax_type, l.buyer_vat];

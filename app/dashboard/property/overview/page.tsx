@@ -1,3 +1,4 @@
+import { effectiveVatProperty } from "@/lib/contracts";
 import { createClient } from "@/lib/supabase-server";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { redirect } from "next/navigation";
@@ -24,11 +25,12 @@ export default async function OverviewPage() {
 
   // الوحدات على دفعات — لا قصّ صامت عند 1000 صف (انظر lib/fetch-all.ts)
   const { data: propsRaw } = await supabase
-    .from("properties").select("*").order("created_at", { ascending: false });
+    .from("properties").select("*, property_notes(id, text, due_date, done_at, unit)").is("archived_at", null)
+    .order("created_at", { ascending: false }).limit(200, { referencedTable: "property_notes" });   // (v117) المؤرشف خارج النظرة العامة
   const allTenants = await fetchAllRows(supabase, "tenants", "*");
   const byProp: Record<string, any[]> = {};
   allTenants.forEach((t: any) => { (byProp[t.property_id] ||= []).push(t); });
-  const properties = (propsRaw || []).map((p: any) => ({ ...p, tenants: byProp[p.id] || [] }));
+  const properties = (propsRaw || []).map((p: any) => effectiveVatProperty({ ...p, tenants: byProp[p.id] || [] }, (profile as any).vat_number || null));
 
   /* التزامات المكتب (عقود الوساطة/الإعلانات/فال) — للمكتب كله لا لعقار، فمكانها
      هنا لا قائمة «مستندات» في صفحة العقار. قبل schema-v6 لا جدول: نمرّر [] */

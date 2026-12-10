@@ -17,13 +17,13 @@ import { unitStatus, unitStatusLabel, arrearsOf, firstDueOutOfRange, dateDistanc
 import type { ComplianceItem } from "@/lib/compliance";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { hijriShort, hijriText, parseHijriInput } from "@/lib/hijri";
-import { sar, waLink, today, WATHEQ_WA, openExternal, daysAr, countAr, normalizeSearch, csvCell } from "@/lib/utils";
+import { sar, waLink, today, WATHEQ_WA, openExternal, daysAr, countAr, normalizeSearch, csvCell, riyadhDate } from "@/lib/utils";
 import { endNoticeText, endNoticeTextEn, meterNoticeText, meterNoticeTextEn, noticeTermsOf, acDripNoticeText, acDripNoticeTextEn, ownerAlertText,
   reminderText, reminderTextEn, receiptMsg, receiptMsgEn, type ReminderInput } from "@/lib/tenant-messages";
 import { pickMsg, normLang, suggestLang, MSG_LANGS, langLabel, type MsgLang } from "@/lib/msg-lang";
 import { unitWordEn } from "@/lib/docEn";
-import { contractState, expectedNext12, buildSchedule, FREQUENCIES, freqLabel, freqShort, freqMonths, periodsPerYear, customMonths, normalizeFreq, derivedEndDate, renewContract, needsRenewal, applyPayment, splitVat, isCommercial, isVacant, settleDeposit, unitVatApplies,
-  vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, type Frequency } from "@/lib/contracts";
+import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FREQUENCIES, freqLabel, freqShort, freqMonths, periodsPerYear, customMonths, normalizeFreq, derivedEndDate, renewContract, needsRenewal, applyPayment, splitVat, isCommercial, isVacant, settleDeposit, unitVatApplies,
+  vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
 import { feeInvoiceCalc, feeInvoiceGaps, feeInvoiceExplain, feePeriodLabel } from "@/lib/fee-invoice";
@@ -231,7 +231,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       property_notes: Array.isArray(p?.property_notes) ? p.property_notes : [],
     }));
 
-  const [items, setItems] = useState<Property[]>(() => normalize(initial));
+  const [rawItems, setItems] = useState<Property[]>(() => normalize(initial));
+  /* (10 ديسمبر) بوابة الضريبة: كل حفظ يعيد صف القاعدة الخام — نعيد تطبيقها هنا فلا يرجع الاحتساب بعد التعديل */
+  const officeVatNo: string | null = issuer?.vat_number || null;
+  const items = useMemo(() => rawItems.map((p) => effectiveVatProperty(p as any, officeVatNo) as unknown as Property), [rawItems, officeVatNo]);
   const [activeId, setActiveId] = useState<string | null>(initial[0]?.id || null);
   // وصول مباشر من صفحة النظرة العامة: ?p=<معرّف العقار>&q=<نص بحث>
   useEffect(() => {
@@ -520,7 +523,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     if (!pay.receipt_no && (active as any).is_demo) return notify("err", "في المكتب التجريبي لا تصدر سندات قبض مرقّمة، حتى لا تُستهلك أرقام سنداتك الحقيقية. سجّل دفعة في عقارك ويصدر سندها برقمه.");
     if (!pay.receipt_no) return notify("err", "هذه دفعة قديمة سُجّلت قبل ترقيم السندات، فلا يصدر لها سند قبض. الدفعات الجديدة كلها لها سند.");
     const { data: rv } = await supabase.from("payments").select("created_at").eq("reverses", pay.id).limit(1);
-    const rh = receiptHTML({ ...pay, reversed_on: rv && rv[0] ? rv[0].created_at : null }, t as any, active as any, issuer || {});
+    /* (تدقيق الجزء 3 #3) دفعة عُدّل مبلغها بعد صدور سندها: السند المعاد يقول ذلك صراحةً بدل نسختين مختلفتين بالرقم نفسه */
+    let amount_edits: { from: number; to: number; at: string }[] = [];
+    try {
+      const { data: ed } = await supabase.from("payment_edits").select("edited_at, before, after").eq("payment_id", pay.id).order("edited_at", { ascending: true }).limit(20);
+      amount_edits = (ed || []).filter((e: any) => e?.before?.amount != null && e?.after?.amount != null && Math.abs(Number(e.before.amount) - Number(e.after.amount)) > 0.005)
+        .map((e: any) => ({ from: Number(e.before.amount), to: Number(e.after.amount), at: String(e.edited_at) }));
+    } catch { /* السجل ثانوي — السند يصدر بدونه */ }
+    const rh = receiptHTML({ ...pay, reversed_on: rv && rv[0] ? rv[0].created_at : null, amount_edits }, t as any, active as any, issuer || {});
     openDoc(normLang(t.msg_lang) === "en" ? startInEnglish(rh) : rh);
   }
 
@@ -604,7 +614,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
    * لكنه يُقال صراحةً حتى يصحّحها المكتب من «سجل المدفوعات».
    */
   async function markReceivedBy(payId: string | undefined, receivedBy?: ReceivedBy) {
-    if (!payId || receivedBy !== "owner" || demo) return;
+    if (!payId || receivedBy !== "owner") return;
+    /* التجربة: قاعدة المتصفح بلا دوال — نحدّث الحقل مباشرة ليظهر «استلمها المالك» في التقرير كما في الحساب الحقيقي */
+    if (demo) { await supabase.from("payments").update({ received_by: "owner" }).eq("id", payId); return; }
     const { error } = await supabase.rpc("watheq_set_received_by", { p_payment: payId, p_by: "owner" });
     if (error) notify("err", /does not exist|function|schema cache/i.test(String(error.message || ""))
       ? systemGap("PropertyView:v107") : `سُجّلت الدفعة، لكن لم يُحفظ أن المالك استلمها — عدّلها من «سجل المدفوعات وتصحيحها».`);
@@ -761,7 +773,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
    * المبلغ بوحدة الإيجار كما يُسجَّل كل سداد (قبل الضريبة في وضع «مضافة»).
    */
   async function quickPay(t: Tenant, st: ReturnType<typeof contractState>) {
-    const rent = Number(t.rent_amount) || 0;
+    /* (تدقيق R1) بقيمة القسط الجاري — الأخير المختلف بقيمته — لا الإيجار */
+    const rent = installmentAt(t as any, Number(t.paid_periods) || 0);
     const part = st.hasPartial ? Math.min(rent, Math.max(0, Number(st.partial) || 0)) : 0;
     const amt = Math.round((rent - part) * 100) / 100;
     if (!(amt > 0)) return notify("err", `دفعة الإيجار غير محدَّدة — أدخل إيجار ${ul} ${t.unit || t.name} أولًا.`);
@@ -975,6 +988,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       name: "", phone: "", national_id: "", vat_number: null, billing_address: null, contract_no: "", contract_start: today(), contract_end: null,
       first_due: null, paid_periods: 0, partial_amount: 0, carried_debt: 0, carried_debt_note: null,
       status: "active", move_out_date: null,
+      /* (محاكاة 10 ديسمبر) المدة والتقويم كانا يُورثان من العقد السابق («2 شهرًا» هجري) فيمرّ عقد قصير بصمت.
+         المدة الافتراضية لدورة السداد، والتقويم ميلادي إلا إن غيّره المكتب أو أدخل البداية بالهجري */
+      contract_periods: null, calendar: "gregorian", last_installment: null,
       /* قراءة التسليم للجديد = قراءة الخروج للسابق */
       meter_elec_in: x.meter_elec_out || x.meter_elec_in || "", meter_water_in: x.meter_water_out || x.meter_water_in || "",
     } } as any);
@@ -1145,10 +1161,23 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     if (error) { console.error("Watheq bulk vacant error:", error); notify("err", friendlyError(error)); return false; }
     const added = (Array.isArray(data) ? data : []) as Tenant[];
     setItems(items.map((p) => (p.id === active.id ? { ...p, tenants: [...p.tenants, ...added] } : p)));
-    notify("ok", `أُنشئت ${added.length} ${added.length === 1 ? "وحدة شاغرة" : "وحدات شاغرة"}`
+    notify("ok", `أُنشئت ${countAr(added.length, "وحدة شاغرة واحدة", "وحدتان شاغرتان", "وحدات شاغرة", "وحدة شاغرة")}`
       + (rows.length < n ? ` (تُركت ${n - rows.length} رقمًا موجودًا من قبل)` : "")
       + " — اضغط «🔑 تأجير» على كل وحدة لتسجيل مستأجرها.");
     return true;
+  }
+
+  /** (v117) أرشفة بدل الحذف: يختفي من اللوحة والتذكيرات، وتبقى دفعاته وتقاريره ودفتر المكتب كما هي */
+  async function archiveProperty() {
+    if (!active) return;
+    if (!(await wqConfirm(`أرشفة «${active.name}»؟\n\nيختفي من اللوحة والتذكيرات والتقرير اليومي، ولا يُعدّ في وحدات اشتراكك.\nتبقى دفعاته ومصروفاته وسنداته وتقارير أشهره السابقة كما هي، وتسترجعه متى شئت من «العقارات المؤرشفة» أسفل اللوحة.`))) return;
+    const { data, error } = await supabase.from("properties").update({ archived_at: new Date().toISOString() }).eq("id", active.id).select("id");
+    if (error) { console.error("Watheq archive error:", error); return notify("err", friendlyError(error.message)); }
+    if (!data?.length) return notify("err", "الأرشفة تحتاج صلاحية تعديل العقار — اطلبها من صاحب المكتب.");
+    const rest = items.filter((p) => p.id !== active.id);
+    setItems(rest); setActiveId(rest[0]?.id || null); setModal(null);
+    notify("ok", `أُرشف «${active.name}» — تجده في «العقارات المؤرشفة» أسفل اللوحة.`);
+    router.refresh();
   }
 
   async function deleteProperty() {
@@ -1159,7 +1188,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
      * نسمّي ما سيضيع بالأرقام ونطلب كتابة اسم العقار حرفيًّا.
      */
     const n = active.tenants.length;
-    const warn = `⚠️ حذف نهائي لا رجعة فيه\n\nالعقار: ${active.name}\nسيُحذف معه: ${n} ${n === 1 ? ul : ul + " (وكل عقودها)"}, وكل الدفعات والمصروفات والملاحظات المرتبطة به.\n\nإن كنت تريد نسخة، صدّرها أولًا من الإعدادات.\n\nاكتب اسم العقار للتأكيد:`;
+    const warn = `⚠️ حذف نهائي لا رجعة فيه\n\nالعقار: ${active.name}\nسيُحذف معه: ${n} ${n === 1 ? ul : ul + " (وكل عقودها)"}, وكل الدفعات والمصروفات والملاحظات المرتبطة به.\n\nلا يُحذف عقار فيه أمانات برصيد، ولا عقار قديم فيه دفعات أشهر سابقة (تتغيّر تقاريرها) — أرشفه بدلًا من ذلك.\n\nإن كنت تريد نسخة، صدّرها أولًا من الإعدادات.\n\nاكتب اسم العقار للتأكيد:`;
     const typed = prompt(warn);
     if (typed === null) return;
     if (typed.trim() !== active.name.trim()) return notify("err", "الاسم غير مطابق — أُلغي الحذف.");
@@ -1874,7 +1903,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         body: `${period} — ${t.name}\n${list}`,
         options: [
           { value: "reprint", label: "أعد طباعة الفاتورة الموجودة", hint: "يفتح سجل فواتير الوحدة — بلا رقم جديد.", tone: "primary" },
-          { value: "new", label: "أصدر فاتورة جديدة برقم جديد", hint: "فاتورة ضريبية ثانية لنفس الفترة — فقط إن كان ذلك مقصودًا." },
+          { value: "new", label: "أصدر فاتورة جديدة برقم جديد", hint: "مستند ثانٍ لنفس الفترة — فقط إن كان ذلك مقصودًا." },
         ],
       });
       if (!pick) return;
@@ -1935,7 +1964,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const unit = `${ul} (${t.unit || "—"})`;
     const v = { enabled: !!active.vat_enabled, rate: Number(active.vat_rate) || 15, inclusive: active.vat_inclusive !== false };
     const vUnit = active && unitVatApplies(t, active) ? v : { ...v, enabled: false };
-    const one = splitVat(Number(t.rent_amount) || 0, vUnit);
+    /* (تدقيق R4) الدفعة القادمة بقيمتها الفعلية: القسط الأخير المختلف بقيمته، والمسدَّد منها مقدّمًا يُذكر */
+    const one = splitVat(st.unpaid === 0 ? installmentAt(t as any, Number(t.paid_periods) || 0) : Number(t.rent_amount) || 0, vUnit);
+    const oneLeft = splitVat(nextInstallmentDue(t as any), vUnit);
     /* المطلوب كما في كشف المستأجر: متأخر المدة شاملًا الضريبة المضافة + الدين
        المرحَّل. كانت الرسالة تذكر «دفعة الإيجار 11,500» ثم «المتبقّي 20,000»
        لدفعتين متأخرتين، والمطلوب 23,000 — ولا تذكر المتأخرات السابقة أبدًا. */
@@ -1947,7 +1978,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       tenantName: t.name, unitText: unit, unitTextEn: `${unitWordEn(t.unit_type, active.property_type)} (${t.unit || "—"})`,
       propertyName: active.name, hijri: t.calendar === "hijri",
       unpaid: st.unpaid, nextDueDate: st.nextDueDate, daysToNextDue: st.daysToNextDue, upcomingDate: st.upcomingDate,
-      instalment: one.total, instalmentVat: one.vat, partial: st.hasPartial ? st.partial : 0,
+      instalment: one.total, instalmentVat: one.vat, instalmentLeft: st.unpaid === 0 ? oneLeft.total : undefined, partial: st.hasPartial ? st.partial : 0,
       owed: rentOwed, owedVat: vUnit.enabled, carried,
       endDate: st.endDate, daysToEnd: st.daysToEnd, expiringSoon: st.expiringSoon, signer: who,
     };
@@ -1976,7 +2007,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const who = (issuer as any)?.billing_name || orgName || active.manager || "إدارة الأملاك";
     const v = { enabled: !!active.vat_enabled, rate: Number(active.vat_rate) || 15, inclusive: active.vat_inclusive !== false };
     const vUnit = unitVatApplies(t, active) ? v : { ...v, enabled: false };
-    const one = splitVat(Number(t.rent_amount) || 0, vUnit);
+    /* (تدقيق R4) القسط القادم بقيمته الفعلية (الأخير المختلف، ناقص المسدَّد مقدّمًا) */
+    const one = splitVat(st.unpaid === 0 ? nextInstallmentDue(t as any) : installmentAt(t as any, (Number(t.paid_periods) || 0) + (Number(st.unpaid) || 0)), vUnit);
     const ni = {
       mode: "end",
       tenantName: t.name || "",
@@ -2091,7 +2123,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       "",
       `بالإشارة إلى عقد الإيجار المبرم بيننا${t.contract_no ? ` رقم (${t.contract_no})` : ""} (بداية العقد: ${arDate(t.contract_start)}${t.contract_start ? ` — ${hijriText(t.contract_start)}` : ""}، نهايته: ${arDate(st.endDate)}، دورة السداد: ${freqLabel(t.payment_frequency)}${one.total ? `، ودفعة الإيجار ${sar(one.total)} ريال` : ""})؛`,
       "",
-      `نفيدكم بأنه قد ترصَّد بذمّتكم مبلغ (${sar(totalDue.total)}) ريال، قيمة (${st.unpaid}) دفعة مستحقة عن الفترة من (${arDate(fromDate)}) إلى (${arDate(toDate)})${st.hasPartial ? `، بعد خصم مبلغ (${sar(st.partial)}) ريال مسدَّد جزئيًّا` : ""}، ولم يُسدَّد حتى تاريخ هذا الإشعار.`,
+      `نفيدكم بأنه قد ترصَّد بذمّتكم مبلغ (${sar(totalDue.total)}) ريال، قيمة (${countAr(st.unpaid, "دفعة واحدة", "دفعتين", "دفعات", "دفعة")}) مستحقة عن الفترة من (${arDate(fromDate)}) إلى (${arDate(toDate)})${st.hasPartial ? `، بعد خصم مبلغ (${sar(st.partial)}) ريال مسدَّد جزئيًّا` : ""}، ولم يُسدَّد حتى تاريخ هذا الإشعار.`,
       ...(totalDue.vat > 0 ? ["", `ويشمل المبلغ المذكور ضريبة قيمة مضافة قدرها (${sar(totalDue.vat)}) ريال بنسبة (${v.rate}%).`] : []),
       ...(carriedN > 0 ? ["", `يُضاف إلى ذلك دينٌ مرحَّل من مدة سابقة قدره (${sar(carriedN)}) ريال، ليكون إجمالي المطلوب (${sar(Math.round((totalDue.total + carriedN) * 100) / 100)}) ريال.`] : []),
       "",
@@ -2105,7 +2137,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       who,
       "",
       "الاسم: ____________________     الصفة: ____________________",
-      `التوقيع: ____________________     التاريخ: ${today()}`,
+      `التوقيع: ____________________     التاريخ: ${arDate(today())}`,
     ].join("\n");
     setDoc({ title: `إشعار سداد — ${t.name}`, body });
   }
@@ -2197,7 +2229,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           <a href={waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")} target="_blank" rel="noreferrer"
              className="btn btn-wa text-xs mt-2" onClick={(e) => { e.preventDefault(); openExternal(waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")); }}>💬 أرسل بياناتك على واتساب</a>
         </div>
-        <PropertyModal open={modal?.kind === "newProp"} orgName={orgName} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
+        <PropertyModal open={modal?.kind === "newProp"} orgName={orgName} officeVat={issuer?.vat_number || null} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       </div>
     );
   }
@@ -2267,10 +2299,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const pct = allRows.length ? Math.round(((allRows.length - lateRows.length) / allRows.length) * 100) : 100;
 
 
-  /* المنتهي ولم يُجدَّد يتقدّم على ما يقترب (أيام سالبة أولًا) — كان الشريط لا يذكره أصلًا */
-  const expiringSoon = allRows
-    .filter((r) => renewalDue(r.t, r.st) && !r.t.litigation)
-    .sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0))[0];
+  /* (محاكاة 10 ديسمبر) الأقرب انتهاءً مما يمكن التصرّف فيه أولًا (0 فأكثر)، وإلا الأحدث انتهاءً —
+     كان يعرض «انتهى منذ 98 يومًا» ويخفي «ينتهي بعد 4 أيام» */
+  const renewRows = allRows.filter((r) => renewalDue(r.t, r.st) && !r.t.litigation);
+  const expiringSoon = renewRows.filter((r) => (r.st.daysToEnd ?? 0) >= 0).sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0))[0]
+    || renewRows.slice().sort((a, b) => (b.st.daysToEnd || 0) - (a.st.daysToEnd || 0))[0];
   const editingBase = modal?.kind === "tenant" && modal.id ? tenants.find((t) => t.id === modal.id) : undefined;
   /* عند التأجير الجديد نمرّر الدين المرحَّل مُهيّأً في النموذج فلا يُنسى */
   const editing = editingBase && (modal as any)?.preset
@@ -2438,7 +2471,17 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           </div>
         );
         const act = "btn btn-ghost text-xs bg-white min-h-[36px]";
+        /* (محاكاة 10 ديسمبر 🔴) ضريبة مفعّلة بلا رقم ضريبي صحيح للمؤجّر: التقارير تطرحها والتذكير يذكرها */
+        const vatNoSeller = !!(p as any).vat_blocked
+          && (p.tenants || []).some((t) => unitVatApplies(t as any, { ...(p as any), vat_enabled: true }));
         return (
+          <>
+          {vatNoSeller && (
+            <div className="mb-3 rounded-xl px-3 py-2.5 border text-sm bg-[#FBE9E7] border-[#F5C6C2] text-[#8f2b26] flex flex-wrap items-center gap-2">
+              <span className="flex-1 min-w-[12rem] leading-relaxed">⚠️ الضريبة مفعّلة في إعداد هذا العقار ولا رقم ضريبي صحيح {(p as any).rent_seller === "owner" ? "للمالك" : "للمكتب"} — فلا تُحتسب في الكشوف والتقارير والتذكير (من لم يسجّل لا يحصّلها). إن كنت مسجّلًا أضف الرقم، وإلا أطفئ الضريبة.</span>
+              {isManager && <button type="button" className="btn btn-ghost text-xs bg-white min-h-[36px]" onClick={() => setModal({ kind: "editProp" })}>بيانات العقار</button>}
+            </div>
+          )}
           <section className="bg-white border border-line rounded-2xl shadow-sm p-4 max-sm:p-3 mb-4 max-sm:mb-3" aria-labelledby="today-h">
             {/* (25 نوفمبر — التقييم الثالث) على الجوال: سطر ملخّص ينفتح بلمسة — كان «اليوم» وحده
                 يدفع أول مستأجر ~300px. على الكمبيوتر مفتوح دائمًا كما كان. */}
@@ -2520,6 +2563,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
             )}
             </div>
           </section>
+          </>
         );
       })()}
       {/**
@@ -2668,12 +2712,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 { label: "كشف التحصيل", run: () => setCollOpen(true) },
                 ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
                 { label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) },
-                { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)})` : ""}`, run: () => setDebtOpen(true) }] : []),
+                { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) }] : []),
                   { sep: "البيانات" },
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
                 ...(may("view_activity") ? [{ label: "سجل الحركات المالية", run: () => setLogOpen(true) }] : []),
                 ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
+                /* (محاكاة 10 ديسمبر) «تسجيل المصروفات» بلا «أرقام المالك» كان بلا طريق للمصروفات */
+                ...(!may("view_financials") && may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
                 ]} />
               </div>
               <div className="hidden sm:contents">
@@ -2694,10 +2740,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 { label: "كشف التحصيل", run: () => setCollOpen(true) },
                 ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
                 { label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) },
-                { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)})` : ""}`, run: () => setDebtOpen(true) },
+                { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) },
               ]} />}
 
               <MenuBtn label={<><span aria-hidden className="me-1">🗃️</span>البيانات</>} items={[
+                ...(!may("view_financials") && may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
                 ...(may("view_activity") ? [{ label: "سجل الحركات المالية", run: () => setLogOpen(true) }] : []),
@@ -3052,7 +3099,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                     )}
                     <div className="text-xs mt-1 tabular-nums">
                       {key === "vacant" ? (() => { const v = vacancyDays(t.move_out_date); return (
-                          <span className="text-[#475569] font-semibold">شاغرة{v !== null ? ` منذ ${daysAr(v)}` : ""}</span>
+                          <span className="text-[#475569] font-semibold">شاغرة{v !== null ? (v > 0 ? ` منذ ${daysAr(v)}` : " منذ اليوم") : ""}</span>
                         ); })()
                         : st.inGrace ? <span className="text-[#8a5a11] font-semibold">فترة سماح — {daysAr(st.graceDaysLeft, true)}</span>
                         /* حالة حسن خليل: متبقٍ من دفعة سابقة، والقادمة بعد أيام —
@@ -3279,11 +3326,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           كان يبقى مركَّبًا ويكتفي بإخفاء نفسه، فتبقى بيانات آخر إدخال ظاهرة
           في المرة التالية — لأن useState لا يُعاد تشغيله إلا عند التركيب. */}
       {modal?.kind === "newProp" && (
-        <PropertyModal open orgName={orgName} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
+        <PropertyModal open orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       )}
       {modal?.kind === "editProp" && active && (
-        <PropertyModal open initial={active} orgName={orgName} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
-          onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} />
+        <PropertyModal open initial={{ ...active, vat_enabled: (active as any).vat_enabled_setting ?? active.vat_enabled } as Property} orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
+          onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} onArchive={demo ? undefined : archiveProperty} />
       )}
       {modal?.kind === "afterProp" && active && active.id === modal.id && (
         <AfterPropModal propertyName={active.name} unitWord={ul} demo={demo}
@@ -3306,7 +3353,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       {/* الصفحة العامة ترسم دليلها بنفسها — لا نكرّره هنا */}
       {dueOpen && <DueListModal properties={items as any} issuer={issuer} db={db} onClose={() => setDueOpen(false)} />}
       {collOpen && <CollectionStatementModal properties={items as any /* كاملة: نسبة الأتعاب وإعدادات الضريبة تحدّد صافي المالك */} issuer={issuer} db={db} onClose={() => setCollOpen(false)} />}
-      {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} onClose={() => setDebtOpen(false)} />}
+      {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} officeVat={officeVatNo} onClose={() => setDebtOpen(false)} />}
       {invoicesFor && active && <UnitInvoicesModal tenant={invoicesFor} property={active} issuer={issuer} db={db}
         canIssue={may("issue_invoices")} onClose={() => setInvoicesFor(null)} />}
       {filesFor && <TenantFilesModal tenant={filesFor} propertyName={active?.name} canEdit={may("edit_tenants")} demo={demo || !!(active as any)?.is_demo} onClose={() => setFilesFor(null)} />}
@@ -3632,7 +3679,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
           <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(remaining))}>إكمال الدفعة ({sar(remaining)})</button>
         )}
         <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(rent))}>دفعة كاملة ({sar(rent)})</button>
-        {lateN > 1 && lateDue > 0 && <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(lateDue))}>كل المتأخر ({sar(lateDue)})</button>}
+        {lateN > 1 && lateDue > 0 && <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(lateDue))}>كل المتأخر ({sar(lateDue)}{vat?.enabled && vat?.inclusive === false ? " قبل الضريبة المضافة" : ""})</button>}
         <button className="btn btn-ghost text-xs" onClick={() => setAmount(String(Math.round(rent / 2)))}>نصف الدفعة</button>
       </div>
 
@@ -3812,6 +3859,10 @@ function TurnoverModal({ tenant, unitWord, onClose, onSubmit, vat }: {
           <div>مبلغ الضمان: <b className="tabular-nums">{sar(s.deposit)}</b> ريال</div>
           <div>يُخصم إيجار متأخر حتى <span className="whitespace-nowrap">{arDate(d.move_out_date || today())}</span>{vat?.enabled ? " (شامل الضريبة)" : ""}: <b className="tabular-nums">{sar(rentOwed)}</b> ريال</div>
           {carriedOwed > 0 && <div>وتُخصم متأخرات من مدة سابقة: <b className="tabular-nums">{sar(carriedOwed)}</b> ريال</div>}
+          {/* (محاكاة 10 ديسمبر) إخلاء بعد انتهاء العقد بأشهر: السكن بعد النهاية ليس في المتأخر أعلاه — نقولها صراحة لئلا تُسلَّم مخالصة توحي بالتنازل */}
+          {st.endDate && (d.move_out_date || today()) > String(st.endDate) && (
+            <div className="text-[#9A4B00] font-semibold">⚠️ سكن بعد انتهاء العقد ({arDate(String(st.endDate))}) حتى الإخلاء — غير محسوب أعلاه. إن كان عليه أجرة عن هذه المدة فأضفها في التلفيات/الخصومات أو جدّد العقد أولًا.</div>
+          )}
           <div>يُخصم تلفيات: <b className="tabular-nums">{sar(s.deductions)}</b> ريال</div>
           <div className="pt-1 font-semibold">
             {s.refund > 0
@@ -4081,8 +4132,8 @@ function HistoryModal({ data, unitWord, onClose, canEdit = true, onChanged, db, 
                     {editing === r.id
                       ? <input className="fld !py-0.5 !text-xs !w-32" type="date" value={eDate} onChange={(e) => setEDate(e.target.value)} />
                       : r.paid_on}
-                    {r.created_at && String(r.created_at).slice(0, 10) !== String(r.paid_on) && (
-                      <div className="text-[10px] text-muted">سُجّل {arDate(String(r.created_at).slice(0, 10))}</div>
+                    {r.created_at && riyadhDate(r.created_at) !== String(r.paid_on) && (
+                      <div className="text-[10px] text-muted">سُجّل {arDate(riyadhDate(r.created_at))}</div>
                     )}
                   </td>
                   <td className="p-2 tabular-nums font-semibold">
@@ -4393,7 +4444,7 @@ function AddNote({ onAdd, unitWord }: {
             الآن يرتبط بالخانة نفسها بمعرّفها (30 سبتمبر 2026) */}
         <div className="flex items-center gap-1.5 text-[11px] text-muted ms-auto">
           <label htmlFor="note-due">ذكّرني في</label>
-          <span className="w-44"><DateField id="note-due" value={due} onChange={(v) => setDue(v)} /></span>
+          <span className="w-full sm:w-52"><DateField id="note-due" value={due} onChange={(v) => setDue(v)} /></span>
         </div>
       </div>
       <p className="text-[10px] text-muted mt-1.5">
@@ -4535,9 +4586,9 @@ function MetersEditor({ value, onChange }: { value: PropertyMeter[] | null | und
   );
 }
 
-function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 10, officeImminent = 5, officeExpiring = 60, onClose, onSubmit, onDelete }: {
-  open: boolean; initial?: Property; orgName: string; ownerNames?: string[]; officeSoon?: number; officeImminent?: number; officeExpiring?: number; onClose: () => void;
-  onSubmit: (d: any) => void | Promise<void>; onDelete?: () => void;
+function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = [], officeSoon = 10, officeImminent = 5, officeExpiring = 60, onClose, onSubmit, onDelete, onArchive }: {
+  open: boolean; initial?: Property; orgName: string; officeVat?: string | null; ownerNames?: string[]; officeSoon?: number; officeImminent?: number; officeExpiring?: number; onClose: () => void;
+  onSubmit: (d: any) => void | Promise<void>; onDelete?: () => void; onArchive?: () => void;
 }) {
   const [d, setD] = useState<any>(initial || { property_type: "residential", manager: orgName });
   /* v78: ضغطتان سريعتان على «حفظ» كانتا تُنشئان عقارين — الزر يتعطّل حتى ينتهي الحفظ */
@@ -4667,9 +4718,16 @@ function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 1
             تُفصل قيمة الإيجار الأساسي عن الضريبة في كشوف الحساب والفواتير.
             {isCommercial(d.property_type) ? " الإيجار التجاري خاضع للضريبة إن كان المؤجّر مسجّلًا فيها؛ والسكني معفى." : ""}
           </p>
+          {/* (محاكاة 10 ديسمبر 🔴) الضريبة تُحسب في التقارير والتذكير حتى بلا رقم ضريبي للمؤجّر — من لم يسجّل لا يحصّلها */}
+          {d.vat_enabled && !isValidVatNo(d.rent_seller === "owner" ? d.owner_vat_number : officeVat) && (
+            <p className="text-xs mt-2 rounded-lg px-3 py-2 bg-[#FBE9E7] border border-[#F5C6C2] text-[#a5322c] leading-relaxed">
+              ⚠️ لا رقم ضريبي صحيح {d.rent_seller === "owner" ? "للمالك (أضفه في بيانات المالك)" : "للمكتب (أضفه من الإعدادات ← بيانات المكتب)"}.
+              من لم يسجّل في ضريبة القيمة المضافة لا يحصّلها: بدونه لا تُحتسب الضريبة في الكشوف والتقارير والتذكير حتى تضيفه.
+            </p>
+          )}
           {d.vat_enabled && (
             <div className="mt-3 border-t border-line pt-3">
-              <span className="block text-sm font-semibold mb-1">الفاتورة الضريبية باسم من؟</span>
+              <span className="block text-sm font-semibold mb-1">المطالبة/الفاتورة باسم من؟</span>
               <div className="flex gap-2 flex-wrap">
                 {([["office", "المكتب — عقد الإيجار باسم المكتب"], ["owner", "المالك — المكتب وكيل عنه"]] as const).map(([k, l]) => (
                   <button key={k} type="button" onClick={() => setD({ ...d, rent_seller: k })}
@@ -4735,8 +4793,17 @@ function PropertyModal({ open, initial, orgName, ownerNames = [], officeSoon = 1
       {/* كان رابطًا أحمر ملاصقًا لزرّي حفظ وإلغاء بلا فاصل — وحذف العقار
           يأخذ وحداته وعقوده ودفعاته. نفس معالجة «حذف الحساب» في الإعدادات:
           قسم مستقلّ بإطار وتحذير وتوجيه لتصدير نسخة أولًا. */}
+      {onArchive && (
+        <div className="mt-6 border border-line bg-white rounded-xl p-3.5">
+          <div className="text-sm font-bold text-deep mb-1">🗄️ لم تعد تدير هذا العقار؟</div>
+          <p className="text-xs text-muted leading-relaxed mb-3">
+            أرشفه بدل حذفه: يختفي من اللوحة والتذكيرات ولا يُعدّ في وحدات اشتراكك، وتبقى دفعاته وتقاريره وسنداته كما هي. تسترجعه متى شئت.
+          </p>
+          <button type="button" className="btn btn-ghost text-xs" onClick={onArchive}>أرشفة العقار</button>
+        </div>
+      )}
       {onDelete && (
-        <div className="mt-6 border border-[#F5C6C2] bg-[#FFF5F4] rounded-xl p-3.5">
+        <div className={`${onArchive ? "mt-3" : "mt-6"} border border-[#F5C6C2] bg-[#FFF5F4] rounded-xl p-3.5`}>
           <div className="text-sm font-bold text-[#a5322c] mb-1">⚠️ منطقة خطرة</div>
           <p className="text-xs text-[#7a3b36] leading-relaxed mb-3">
             حذف العقار يأخذ معه كل وحداته وعقودها ودفعاتها ومصروفاتها وملاحظاتها — بلا رجعة.
@@ -4801,7 +4868,7 @@ function AfterPropModal({ propertyName, unitWord, demo, onAddUnit, onBulk, onClo
           )}
           <button type="button" className="btn btn-gold w-full justify-center mt-3" disabled={!valid || busy}
             onClick={async () => { if (busyRef.current) return; busyRef.current = true; setBusy(true); try { await onBulk(n, first, Number(rent) || 0, prefix); } finally { busyRef.current = false; setBusy(false); } }}>
-            {busy ? "جارٍ الإنشاء…" : valid ? `أنشئ ${n} ${n === 1 ? "وحدة" : "وحدات"}` : "أدخل عددًا من 1 إلى 200"}
+            {busy ? "جارٍ الإنشاء…" : valid ? `أنشئ ${countAr(n, "وحدة واحدة", "وحدتين", "وحدات", "وحدة")}` : "أدخل عددًا من 1 إلى 200"}
           </button>
         </div>
       )}
@@ -5415,7 +5482,7 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
   const supabase: any = db || createClient();
   /* كان الشهر الواحد هو الخيار الوحيد. المالك يطلب الربع والسنة و«منذ
      البداية»، والمكتب يحتاج فترة مخصّصة عند التسليم أو النزاع. */
-  const [preset, setPreset] = useState<"month" | "quarter" | "half" | "year" | "all" | "custom">("month");
+  const [preset, setPreset] = useState<"month" | "lastMonth" | "quarter" | "half" | "year" | "all" | "custom">("month");
   const [from, setFrom] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; });
   const [to, setTo] = useState(today());
   const [mode, setMode] = useState<"full" | "brief">("full");
@@ -5427,6 +5494,8 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
     const n = new Date(); const p2 = (x: number) => String(x).padStart(2, "0");
     const ymd = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
     if (k === "month") { setFrom(`${n.getFullYear()}-${p2(n.getMonth() + 1)}-01`); setTo(ymd(n)); }
+    /* (محاكاة 10 ديسمبر) التقرير يُصدر غالبًا أول الشهر عن الشهر الماضي — كان «هذا الشهر» وحده فيخرج تقرير يومين */
+    else if (k === "lastMonth") { setFrom(ymd(new Date(n.getFullYear(), n.getMonth() - 1, 1))); setTo(ymd(new Date(n.getFullYear(), n.getMonth(), 0))); }
     else if (k === "quarter") { setFrom(ymd(new Date(n.getFullYear(), n.getMonth() - 2, 1))); setTo(ymd(n)); }
     else if (k === "half") { setFrom(ymd(new Date(n.getFullYear(), n.getMonth() - 5, 1))); setTo(ymd(n)); }
     else if (k === "year") { setFrom(`${n.getFullYear()}-01-01`); setTo(ymd(n)); }
@@ -5434,7 +5503,7 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
   }
   const valid = !!from && !!to && from <= to;
   const label = preset === "all" ? "منذ البداية حتى اليوم"
-    : preset === "month" ? `${AR_MONTHS[Number(from.slice(5, 7)) - 1]} ${from.slice(0, 4)}`
+    : preset === "month" || preset === "lastMonth" ? `${AR_MONTHS[Number(from.slice(5, 7)) - 1]} ${from.slice(0, 4)}`
     : preset === "year" ? `سنة ${from.slice(0, 4)}`
     : `${arDate(from)} — ${arDate(to)}`;
 
@@ -5474,8 +5543,9 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
       const calc = feeInvoiceCalc({ basis: RF.basis, pct: RF.feeSpec.pct, fixed: RF.feeSpec.fixed, times: RF.feeSpec.times,
                                     officeVatValid: RF.feeVatRate > 0, vatRate: RF.feeVatRate || (Number(property.vat_rate) || 15), inclusive: !!(property as any).fee_vat_inclusive });
       const gaps = feeInvoiceGaps(calc, property as any, issuer || {});
-      const dup = (feeList || []).find((x) => x.doc_type === "invoice" && x.status !== "void" && x.period_from === from && x.period_to === to);
-      if (dup) gaps.unshift(`صدرت فاتورة أتعاب لهذه الفترة من قبل (${dup.invoice_no}) — ألغِها بإشعار دائن أولًا إن أردت إعادة الإصدار`);
+      /* (تدقيق الجزء 2 #3) التداخل لا التطابق الحرفي: فاتورة 1–9 ديسمبر ثم 1–31 ديسمبر كانت تُقبلان فتتكرر الأتعاب */
+      const dup = (feeList || []).find((x) => x.doc_type === "invoice" && x.status !== "void" && x.period_from && x.period_to && x.period_from <= to && x.period_to >= from);
+      if (dup) gaps.unshift(`صدرت فاتورة أتعاب تغطي جزءًا من هذه الفترة (${dup.invoice_no}: ${dup.period_from} → ${dup.period_to}) — اختر فترة لا تتداخل معها، أو ألغِها بإشعار دائن أولًا`);
       setFee({ calc, gaps, explain: feeInvoiceExplain(calc), basis: RF.basis, label: feePeriodLabel(from, to), feeSpec: RF.feeSpec });
     } catch (e: any) { setErr(friendlyError(e?.message || "تعذّر حساب الأتعاب")); }
     setFeeBusy(false);
@@ -5575,7 +5645,7 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
         <div>
           <label className="block text-sm font-semibold mb-1.5">الفترة</label>
           <div className="flex flex-wrap gap-1.5 mb-2">
-            {([["month", "هذا الشهر"], ["quarter", "آخر 3 أشهر"], ["half", "آخر 6 أشهر"],
+            {([["lastMonth", "الشهر الماضي"], ["month", "هذا الشهر"], ["quarter", "آخر 3 أشهر"], ["half", "آخر 6 أشهر"],
                ["year", "هذه السنة"], ["all", "منذ البداية"], ["custom", "من — إلى"]] as const).map(([k, l]) => (
               <button key={k} type="button" onClick={() => (k === "custom" ? setPreset("custom") : applyPreset(k))}
                 className={`text-xs px-3 py-1.5 rounded-full border ${preset === k ? "bg-deep text-goldSoft border-deep" : "border-line text-muted hover:text-deep"}`}>{l}</button>
@@ -5628,7 +5698,7 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
                   <span className="text-muted">الأتعاب{fee.calc.vatEnabled && !fee.calc.inclusive ? " قبل الضريبة" : fee.calc.inclusive ? " (شاملة الضريبة)" : ""}</span><b className="tabular-nums">{sar(fee.calc.amount)} ريال</b>
                   {fee.calc.vatEnabled && <><span className="text-muted">ضريبة القيمة المضافة {fee.calc.rate}%</span><b className="tabular-nums">{sar(fee.calc.vat)} ريال</b></>}
                   <span className="text-muted font-semibold">إجمالي الفاتورة</span><b className="text-deep tabular-nums">{sar(fee.calc.total)} ريال</b>
-                  <span className="text-muted">يتبقى للمالك من المحصَّل بعد الأتعاب</span><b className="tabular-nums">{sar(fee.calc.ownerAfter)} ريال</b>
+                  <span className="text-muted">المحصَّل بعد خصم الأتعاب <span className="text-[11px]">(قبل المصروفات وما استلمه المالك مباشرة — المستحق تحويله في تقرير المالك)</span></span><b className="tabular-nums">{sar(fee.calc.ownerAfter)} ريال</b>
                 </div>
                 <details className="text-xs text-muted"><summary className="cursor-pointer">كيف حُسبت؟</summary>
                   <ul className="list-disc pr-4 mt-1 space-y-0.5">{fee.explain.map((l, i) => <li key={i}>{l}</li>)}</ul>

@@ -27,7 +27,7 @@ type Prop = { id: string; name: string | null };
  */
 const PERMS: { k: string; label: string; hint: string; def: Record<string, boolean>; group: string; locked?: boolean }[] = [
   { group: "التحصيل اليومي", k: "record_payments", label: "تسجيل الدفعات", hint: "زر «💰 تسجيل دفعة» في اللوحة", def: { manager: true, collector: true, viewer: false } },
-  { group: "التحصيل اليومي", k: "issue_invoices",  label: "إصدار الفواتير", hint: "الفاتورة الضريبية المرقّمة", def: { manager: true, collector: true, viewer: false } },
+  { group: "التحصيل اليومي", k: "issue_invoices",  label: "إصدار الفواتير والمطالبات", hint: "الفاتورة أو المطالبة المرقّمة", def: { manager: true, collector: true, viewer: false } },
   { group: "التحصيل اليومي", k: "send_reminders",  label: "التذكيرات والخطابات", hint: "تذكير واتساب ونموذج الإشعار", def: { manager: true, collector: true, viewer: false } },
   { group: "التحصيل اليومي", k: "add_notes",       label: "إضافة ملاحظات", hint: "سجل العقار", def: { manager: true, collector: true, viewer: false } },
   { group: "التحصيل اليومي", k: "view_activity",   label: "سجل العمليات", hint: "من سجّل ماذا ومتى", def: { manager: true, collector: true, viewer: true } },
@@ -95,7 +95,7 @@ export default function TeamSection() {
       supabase.from("team_invites").select("*")
         .eq("owner_id", user.id).is("used_at", null).gt("expires_at", new Date().toISOString())
         .order("created_at", { ascending: false }),
-      supabase.from("properties").select("id, name").eq("user_id", user.id).order("name").limit(2000),
+      supabase.from("properties").select("id, name").eq("user_id", user.id).is("archived_at", null).order("name").limit(2000),
     ]);
     setProps((p.data as Prop[]) || []);
     setMembers((m.data as Member[]) || []);

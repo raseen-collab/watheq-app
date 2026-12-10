@@ -309,6 +309,13 @@ async function handleCallback(db: DB, cq: any) {
 
   const [action, a1, a2, a3] = data.split(":");
   switch (action) {
+    /* (9 ديسمبر 2026) أزرار الملخّص اليومي: التقرير في رسالة جديدة — لو عدّلنا رسالة
+       الملخّص نفسها لضاع الملخّص بعد أول ضغطة */
+    case "new": {
+      if (a1 === "status") return tgSend(chatId, await statusReport(db, p), statusButtons());
+      if (a1 === "today" || a1 === "late" || a1 === "summary") return tgSend(chatId, await buildReport(db, p, a1), reportButtons(a1));
+      return;
+    }
     case "cmd": {
       /* 30 سبتمبر 2026: زرّ «⬅︎ القائمة» (cmd:menu) كان يسقط إلى buildReport فيفتح تقرير اليوم */
       if (a1 === "menu") return tgEdit(chatId, messageId, "اختر من القائمة:", [...reportButtons("late"), ...trackButtons(p)]);

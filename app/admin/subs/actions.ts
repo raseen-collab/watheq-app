@@ -89,14 +89,22 @@ async function applySubPayment(input: PaymentInput): Promise<RecordResult> {
     return { ok: false, error: "هذا الحساب بلا باقة مدفوعة — اختر الباقة قبل التسجيل، وإلا يبقى في وضع التجربة عند صاحبه." };
   }
   if (hoaPlan && !isBoth) return { ok: false, error: "باقة الجمعيات المنفصلة للحساب المزدوج فقط." };
+  /* (قرار عبيد 10 ديسمبر) اشتراك المكتب في الحساب المزدوج يعطي اتحاد الملاك اشتراكًا مجانيًا بنفس المدة */
+  const effHoa = hoaPlan || (isBoth && plan === "full" ? "full" : null);
 
-  // التمديد من تاريخ الانتهاء إن كان ساريًا (فلا يخسر أيامه من جدّد مبكرًا)،
-  // ومن اليوم إن كان منتهيًا (فلا يُمدَّد إلى الماضي).
+  // التمديد من أبعد الثلاثة: اليوم، نهاية الاشتراك الساري، نهاية التجربة السارية —
+  // فلا يخسر أيامه من جدّد مبكرًا، ولا من اشترك وتجربته لم تنتهِ (تدقيق 9 ديسمبر:
+  // كان من اليوم فتضيع بقية التجربة)، ولا يُمدَّد إلى الماضي.
   const now = new Date();
-  const current = prof.subscribed_until ? new Date(prof.subscribed_until) : null;
-  const startFrom = current && current > now ? current : now;
+  const dateOr = (v: unknown) => { const d = v ? new Date(String(v)) : null; return d && !isNaN(d.getTime()) ? d : null; };
+  const startFrom = [dateOr(prof.subscribed_until), dateOr((prof as any).trial_ends_at)]
+    .reduce<Date>((m, d) => (d && d > m ? d : m), now);
+  /* بلا فيضان آخر الشهر: 31 يناير + شهر = 28/29 فبراير لا 3 مارس */
   const extended = new Date(startFrom);
+  const day = extended.getDate();
+  extended.setDate(1);
   extended.setMonth(extended.getMonth() + months);
+  extended.setDate(Math.min(day, new Date(extended.getFullYear(), extended.getMonth() + 1, 0).getDate()));
 
   // رقم الفاتورة: WTQ-YYYY-NNNN بترتيب السنة (سنة الرياض).
   /* 30 سبتمبر 2026: كان «عدد صفوف السنة + 1» — حذف صفٍّ واحد يعيد رقمًا صدر،
@@ -124,7 +132,7 @@ async function applySubPayment(input: PaymentInput): Promise<RecordResult> {
       amount,
       plan,
       method: input.method || null,
-      note: [input.note || "", hoaPlan ? `باقة الجمعيات: ${hoaPlan}` : ""].filter(Boolean).join(" · ") || null,
+      note: [input.note || "", effHoa ? `باقة الجمعيات: ${effHoa}${!hoaPlan ? " (مجانًا مع باقة المكتب)" : ""}` : ""].filter(Boolean).join(" · ") || null,
       extended_to: extended.toISOString(),
     }).select("id").single();
     if (!ie) { paymentId = (ins as any)?.id ?? null; break; }
@@ -137,7 +145,7 @@ async function applySubPayment(input: PaymentInput): Promise<RecordResult> {
      المحاولة فتُسجَّل دفعتان لتجديد واحد. الذرّية الكاملة تحتاج دالة SQL واحدة. */
   const patch: Record<string, any> = { subscribed_until: extended.toISOString() };
   if (plan) patch.plan = plan;
-  if (hoaPlan) patch.hoa_plan = hoaPlan;
+  if (effHoa) patch.hoa_plan = effHoa;
   const { error: ue } = await db.from("profiles").update(patch).eq("id", input.userId);
   if (ue) {
     const { error: rb } = await db.from("subscription_payments").delete().eq("id", paymentId);

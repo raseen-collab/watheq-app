@@ -17,13 +17,18 @@ import { systemGap } from "@/lib/friendlyError";
 
 const KIND_ICON = { land: "land", apartment: "apartment", villa: "villa", building: "building", shop: "shop", other: "box" } as const;
 
-export default function RequestsPanel({ initial, listings, prefill, onPrefillUsed }: {
+export default function RequestsPanel({ initial, listings, prefill, onPrefillUsed, onChange }: {
   initial: SeekerRequest[]; listings: Listing[];
+  /** (محاكاة 10 ديسمبر) الحالة الحيّة للأب — كانت تضيع بتبديل التبويب ولا تراها مطابقة البطاقات */
+  onChange?: (items: SeekerRequest[]) => void;
   /** بحث زبون من تبويب المعروضات ← نموذج طلب معبّأ (29 أكتوبر 2026) */
   prefill?: Partial<SeekerRequest> | null; onPrefillUsed?: () => void;
 }) {
   const supabase = createClient();
-  const [items, setItems] = useState<SeekerRequest[]>(initial || []);
+  const [items, setItemsRaw] = useState<SeekerRequest[]>(initial || []);
+  const setItems = (v: SeekerRequest[]) => { setItemsRaw(v); onChange?.(v); };
+  /** طلب قيد التعديل (لا تعديل كان ممكنًا قبل 10 ديسمبر — حذف وإعادة إدخال) */
+  const [editing, setEditing] = useState<SeekerRequest | null>(null);
   const [showClosed, setShowClosed] = useState(false);
   const [form, setForm] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -55,14 +60,24 @@ export default function RequestsPanel({ initial, listings, prefill, onPrefillUse
 
   /** «تواصلت اليوم» و«موعد المتابعة» — تحديث حقل واحد بلا نموذج */
   async function patch(r: SeekerRequest, p: Partial<SeekerRequest>) {
-    const { error } = await supabase.from("seeker_requests").update(p).eq("id", r.id);
+    const { data: _up, error } = await supabase.from("seeker_requests").update(p).eq("id", r.id).select("id");
     if (error) return flash("err", friendly(error));
+    if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === r.id ? { ...x, ...p } : x)));
   }
 
   async function save(d: Partial<SeekerRequest>) {
     setBusy(true);
     try {
+      if (editing) {
+        const { data, error } = await supabase.from("seeker_requests").update(d).eq("id", editing.id).select("*");
+        if (error) throw error;
+        if (!data?.length) throw new Error("هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
+        setItems(items.map((x) => (x.id === editing.id ? (data[0] as SeekerRequest) : x)));
+        setForm(false); setEditing(null);
+        flash("ok", "حُدِّث الطلب");
+        return;
+      }
       const uid = await officeId(supabase);
       if (!uid) throw new Error("انتهت الجلسة — سجّل الدخول مجددًا");
       const { data, error } = await supabase.from("seeker_requests")
@@ -75,8 +90,9 @@ export default function RequestsPanel({ initial, listings, prefill, onPrefillUse
   }
 
   async function setStatus(r: SeekerRequest, status: "active" | "closed") {
-    const { error } = await supabase.from("seeker_requests").update({ status }).eq("id", r.id);
+    const { data: _up, error } = await supabase.from("seeker_requests").update({ status }).eq("id", r.id).select("id");
     if (error) return flash("err", friendly(error));
+    if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === r.id ? { ...x, status } : x)));
   }
 
@@ -99,7 +115,7 @@ export default function RequestsPanel({ initial, listings, prefill, onPrefillUse
           <button className="btn btn-ghost text-xs" onClick={() => setShowClosed(!showClosed)}>
             {showClosed ? "إخفاء المنجزة" : "إظهار المنجزة"}
           </button>
-          <button className="btn btn-gold text-sm" onClick={() => { setSeed(null); setForm(true); }}><Icon name="plus" /> طلب</button>
+          <button className="btn btn-gold text-sm" onClick={() => { setSeed(null); setEditing(null); setForm(true); }}><Icon name="plus" /> طلب</button>
         </div>
       </div>
 
@@ -117,7 +133,8 @@ export default function RequestsPanel({ initial, listings, prefill, onPrefillUse
         </div>
       )}
 
-      {form && <RequestForm key={seed ? JSON.stringify(seed) : "new"} seed={seed} busy={busy} onCancel={() => { setForm(false); setSeed(null); }} onSave={save} />}
+      {form && <RequestForm key={editing ? `edit-${editing.id}` : seed ? JSON.stringify(seed) : "new"} seed={editing || seed} editing={!!editing} busy={busy}
+        onCancel={() => { setForm(false); setSeed(null); setEditing(null); }} onSave={save} />}
 
       {!shown.length ? (
         <div className="mt-4 rounded-2xl border border-dashed border-line bg-paper p-8 text-center text-sm text-muted">
@@ -187,6 +204,7 @@ export default function RequestsPanel({ initial, listings, prefill, onPrefillUse
                     {active
                       ? <button className="btn btn-ghost text-xs" onClick={() => setStatus(r, "closed")} title="اشترى/استأجر أو انسحب — يخرج من المطابقة">✓ أُنجز</button>
                       : <button className="btn btn-ghost text-xs" onClick={() => setStatus(r, "active")}>إعادة فتح</button>}
+                    <button className="btn btn-ghost text-xs" onClick={() => { setSeed(null); setEditing(r); setForm(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>تعديل</button>
                     <button className="btn btn-ghost text-xs text-late" onClick={() => remove(r)}>حذف</button>
                   </div>
                 </div>
@@ -213,16 +231,20 @@ export default function RequestsPanel({ initial, listings, prefill, onPrefillUse
   );
 }
 
-function RequestForm({ busy, onSave, onCancel, seed }: {
+function RequestForm({ busy, onSave, onCancel, seed, editing = false }: {
   busy: boolean; onSave: (d: Partial<SeekerRequest>) => void; onCancel: () => void;
-  seed?: Partial<SeekerRequest> | null;
+  seed?: Partial<SeekerRequest> | null; editing?: boolean;
 }) {
+  const sv = (v: any) => (v === null || v === undefined ? "" : String(v));
   const [d, setD] = useState<any>({
     kind: (seed?.kind || "apartment") as ListingKind, offer_type: (seed?.offer_type || "rent") as OfferType,
-    seeker_name: "", seeker_phone: "", districts: seed?.districts || "", city: "",
-    price_max: seed?.price_max ? String(seed.price_max) : "", area_min: "", area_max: "",
-    rooms_min: seed?.rooms_min ? Number(seed.rooms_min) : 0, note: "",
+    seeker_name: sv(seed?.seeker_name), seeker_phone: sv(seed?.seeker_phone), districts: seed?.districts || "", city: sv(seed?.city),
+    price_max: seed?.price_max ? String(seed.price_max) : "", area_min: sv(seed?.area_min), area_max: sv(seed?.area_max),
+    rooms_min: seed?.rooms_min ? Number(seed.rooms_min) : 0, note: sv(seed?.note),
   });
+  /* (محاكاة 10 ديسمبر) ميزانية إيجار صغيرة غالبًا شهرية — المعروضات سنوية فلا تطابق بصمت */
+  const pm = Number(d.price_max) || 0;
+  const looksMonthly = d.offer_type === "rent" && pm > 0 && pm < 6000;
   const land = !!KIND_META[d.kind as ListingKind]?.land;
   const num = (v: any) => (v === "" || v == null ? null : Number(v));
   const txt = (v: any) => (String(v || "").trim() || null);
@@ -230,7 +252,7 @@ function RequestForm({ busy, onSave, onCancel, seed }: {
 
   return (
     <div className="mt-4 border border-line rounded-2xl p-4 bg-paper space-y-3">
-      {seed && (
+      {seed && !editing && (
         <div className="rounded-lg bg-[#E6F4EC] border border-[#B7DFC7] text-[#137a50] text-[12.5px] px-3 py-2 inline-flex items-center gap-1.5">
           <Icon name="sparkle" size={14} /> عبّأنا الطلب من بحثك — أضف اسم الزبون وجواله واحفظ.
         </div>
@@ -277,8 +299,14 @@ function RequestForm({ busy, onSave, onCancel, seed }: {
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        <label className="block"><span className="block text-sm font-semibold mb-1">أقصى ميزانية <span className="text-muted text-xs font-normal">— ريال</span></span>
-          <input className="fld" type="number" value={d.price_max} onChange={(e) => setD({ ...d, price_max: e.target.value })} placeholder="45000" /></label>
+        <label className="block"><span className="block text-sm font-semibold mb-1">{d.offer_type === "rent" ? "أقصى إيجار سنوي" : "أقصى ميزانية"} <span className="text-muted text-xs font-normal">— ريال</span></span>
+          <input className="fld" type="number" value={d.price_max} onChange={(e) => setD({ ...d, price_max: e.target.value })} placeholder="45000" />
+          {looksMonthly && (
+            <button type="button" className="text-[11px] text-gold font-semibold underline mt-1 text-start"
+              onClick={() => setD({ ...d, price_max: String(pm * 12) })}>
+              يبدو شهريًّا — اجعله {(pm * 12).toLocaleString("en-US")} سنويًّا؟
+            </button>
+          )}</label>
         <label className="block"><span className="block text-sm font-semibold mb-1">مساحة من <span className="text-muted text-xs font-normal">— م²</span></span>
           <input className="fld" type="number" value={d.area_min} onChange={(e) => setD({ ...d, area_min: e.target.value })} /></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">إلى <span className="text-muted text-xs font-normal">— م²</span></span>
@@ -316,7 +344,7 @@ function RequestForm({ busy, onSave, onCancel, seed }: {
               ...(!land && Number(d.rooms_min) > 0 ? { rooms_min: Number(d.rooms_min) } : {}),
               note: txt(d.note),
             })}>
-            {busy ? "…" : "تسجيل الطلب"}
+            {busy ? "…" : editing ? "حفظ التعديل" : "تسجيل الطلب"}
           </button>
         </div>
       </div>

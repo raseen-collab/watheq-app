@@ -145,7 +145,7 @@ export function readmeText(org: string, month: string, counts: Record<string, nu
     "",
     "في هذا الملف كل ما أُدخل في حسابك، من كل الموظفين، حتى تاريخ النسخة:",
     "• watheq-copy.xlsx — ورقة لكل جدول بكل الأعمدة. يُفتح في Excel أو Google Sheets.",
-    "• watheq-copy.json — النسخة نفسها كاملة حرفًا بحرف، تُستعمل للاسترجاع.",
+    "• watheq-copy.json — البيانات نفسها بصيغة تُستعمل للاسترجاع (روابط الملّاك والمستأجرين تُنشأ من جديد بعده لأن رموزها السرية لا تُحفظ في النسخة).",
     "",
     `المجموع: ${total.toLocaleString("en-US")} سطر في ${Object.values(counts).filter((n) => n > 0).length} جدول.`,
     ...OFFICE_TABLES.filter((s) => counts[s.table]).map((s) => `  - ${s.ar}: ${counts[s.table].toLocaleString("en-US")}`),

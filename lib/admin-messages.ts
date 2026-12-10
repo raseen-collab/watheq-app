@@ -23,6 +23,8 @@ export type MsgCtx = {
   sinceLast?: number | null;
   plan?: string | null;
   price?: number | null;
+  /** «سنويًا» / «شهريًا» — مدة السعر (v115: الأملاك سنوية) */
+  period?: string | null;
 };
 
 const he = (n?: number | null) => (n && n > 0 ? n : 0);
@@ -40,7 +42,7 @@ export function buildMessage(kind: MsgKind, c: MsgCtx): { title: string; text: s
 
 اشتراككم في وثيق ينتهي ${c.endDate ? `بتاريخ ${c.endDate}` : "قريبًا"}${c.daysLeft !== null && c.daysLeft !== undefined ? ` (بقي ${daysAr(c.daysLeft, true)})` : ""}.
 
-للتجديد: ${c.price ? `${c.price} ريال` : "نفس الباقة"} شهريًا، ويستمر كل شيء كما هو — ${units ? `${units} وحدة` : "بياناتكم"} وسجلاتكم بلا انقطاع.
+للتجديد: ${c.price ? `${c.price.toLocaleString("en-US")} ريال ${c.period || ""}`.trim() : "نفس الباقة"}، ويستمر كل شيء كما هو — ${units ? `${units} وحدة` : "بياناتكم"} وسجلاتكم بلا انقطاع.
 
 أرسل لي «جدّد» وأتولّى الباقي، وإن كان عندك أي ملاحظة على الخدمة قبل التجديد أنا أسمعك.`,
       };
@@ -55,7 +57,7 @@ export function buildMessage(kind: MsgKind, c: MsgCtx): { title: string; text: s
 
 شفت إنكم مدخلين ${c.props ? `${c.props} عقار و` : ""}${units} وحدة${c.pays ? ` ومسجّلين ${c.pays} دفعة` : ""} — يعني النظام صار جزءًا من شغلكم.
 
-عشان ما ينقطع شيء: الاشتراك ${c.price ? `${c.price} ريال` : ""} شهريًا وبياناتكم تبقى كما هي.
+عشان ما ينقطع شيء: ${c.price ? `الاشتراك ${c.price.toLocaleString("en-US")} ريال ${c.period || ""}`.trim() : "فعّل الاشتراك"} وبياناتكم تبقى كما هي.
 أرسل لي «أكمل» وأفعّله لك اليوم.`,
       };
 

@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { officeId } from "@/lib/office";
-import { waLink, openExternal } from "@/lib/utils";
+import { waLink, openExternal, riyadhDate } from "@/lib/utils";
 import { arDate } from "@/lib/documents";
 import { systemGap } from "@/lib/friendlyError";
 
@@ -218,7 +218,7 @@ export default function OwnerLinkModal({ propertyId, propertyName, ownerPhoneHin
                     x.revoked ? "bg-[#FBE9E7] text-[#a5322c]" : "bg-[#E6F4EC] text-[#137a50]"}`}>
                     {x.revoked ? "مُبطَل" : "فعّال"}
                   </span>
-                  <span className="text-[.7rem] text-muted">أُنشئ {arDate(String(x.created_at).slice(0, 10))}</span>
+                  <span className="text-[.7rem] text-muted">أُنشئ {arDate(riyadhDate(x.created_at))}</span>
                 </div>
                 <input className="fld font-mono text-[.7rem] mt-2" dir="ltr" readOnly value={urlOf(x.token)} onFocus={(e) => e.currentTarget.select()} />
                 <div className="flex flex-wrap gap-1.5 justify-end mt-2">

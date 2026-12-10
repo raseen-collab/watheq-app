@@ -35,8 +35,23 @@ const skip = !!opt("skip-existing") || office !== null;   // مكتب واحد =
 const withAuth = !!opt("with-auth");
 
 const m = JSON.parse(readFileSync(file, "utf8"));
-if (m?.format !== "watheq-backup") { console.error("ليست نسخة جداول وثيق (format=watheq-backup)"); process.exit(1); }
-if (!m.complete) console.error(`⚠️ النسخة ناقصة: ${m.failed.join(" | ")}`);
+/* (تدقيق 10 ديسمبر #4) ثلاث صيغ: النسخة اليومية، و«تصدير بياناتي» (بلا counts/complete)،
+   و«النسخة الشهرية» على تليجرام (watheq-office-copy) — كلها {tables} */
+if (!["watheq-backup", "watheq-office-copy"].includes(m?.format) || !m.tables || typeof m.tables !== "object") {
+  console.error("ليست نسخة جداول وثيق (format=watheq-backup أو watheq-office-copy)"); process.exit(1);
+}
+m.counts = m.counts || {};
+if (m.complete === false || (Array.isArray(m.failed) && m.failed.length)) console.error(`⚠️ النسخة ناقصة: ${(m.failed || []).join(" | ")}`);
+/* نسخ العميل تحذف رموز الروابط (token) وهو إلزامي — تلك الصفوف لا تُدخل، والروابط تُنشأ من جديد */
+for (const t of ["owner_links", "tenant_portal_links", "hoa_member_links", "listing_links"]) {
+  const rows = m.tables[t];
+  if (!Array.isArray(rows) || !rows.length) continue;
+  const kept = rows.filter((r) => r && r.token);
+  if (kept.length < rows.length) {
+    console.error(`⚠️ ${t}: ${rows.length - kept.length} رابط بلا رمز (نسخة عميل) — لا يُسترجع؛ أنشئ الروابط من جديد`);
+    m.tables[t] = kept; if (t in m.counts) m.counts[t] = kept.length;
+  }
+}
 
 const ident = (s) => {
   if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw new Error(`اسم جدول غير متوقع: ${s}`);
@@ -100,9 +115,24 @@ const CHUNK = 5000;
 for (const t of names) {
   const rows = m.tables[t] || [];
   for (let i = 0; i < rows.length; i += CHUNK) {
-    out.push(`insert into public.${ident(t)} select * from json_populate_recordset(null::public.${ident(t)}, ${lit(rows.slice(i, i + CHUNK))})${skip ? " on conflict do nothing" : ""};`);
+    /* (تدقيق 10 ديسمبر #1) overriding system value: أعمدة identity always (audit_log, site_events)
+       ترفض المعرّف بدونه فتُلغى المعاملة كلها. آمن على الجداول بلا identity */
+    out.push(`insert into public.${ident(t)} overriding system value select * from json_populate_recordset(null::public.${ident(t)}, ${lit(rows.slice(i, i + CHUNK))})${skip ? " on conflict do nothing" : ""};`);
   }
 }
+/* العدّادات: كل جدول معرّفه تسلسلي (identity أو bigserial) يُضبط على أكبر معرّف مسترجَع —
+   وإلا تتصادم أول الإدخالات بعد الاسترجاع (hoa_audit_pkey…) */
+if (names.length) out.push(`do $seq$
+declare t text; s text; mx bigint;
+begin
+  foreach t in array array[${names.map((t) => `'${ident(t)}'`).join(",")}]::text[] loop
+    s := pg_get_serial_sequence(format('public.%I', t), 'id');
+    if s is not null then
+      execute format('select max(id) from public.%I', t) into mx;
+      if mx is not null then perform setval(s, greatest(mx, (select last_value from pg_sequences where schemaname || '.' || sequencename = s))); end if;
+    end if;
+  end loop;
+end $seq$;`);
 out.push("commit;");
 
 /* التحقق بعد الالتزام */

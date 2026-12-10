@@ -37,6 +37,7 @@ npx esbuild lib/office-copy.ts --bundle --format=cjs --platform=node --alias:@=.
 npx esbuild lib/msg-lang.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/msgLang.js
 npx esbuild lib/doc-search.ts --bundle --format=cjs --platform=node --outfile=/tmp/b/docSearch.js
 npx esbuild lib/tenant-messages.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/tenantMessages.js
+npx esbuild lib/tafqit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/tafqit.js
 npx esbuild lib/einvoice.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/einvoice.js
 npx esbuild lib/fee-invoice.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/fee-invoice.js
 npx esbuild lib/help-ai.ts lib/help-kb.ts --bundle --format=cjs --platform=node --alias:@=. --outdir=/tmp/b/helpai
@@ -49,10 +50,12 @@ npx esbuild lib/funnel.ts --bundle --format=cjs --platform=node --alias:@=. --ou
 npx esbuild lib/importParse.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/importParse.js
 npx esbuild lib/importPayload.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/importPayload.js
 npx esbuild lib/listingPublic.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/lpub.js
+npx esbuild lib/digest.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/digest.js
 npx esbuild lib/listings.ts     --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/listings.js
 npx esbuild lib/listings.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/listings.js
 npx esbuild lib/maintenance.ts  --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/maint.js
 npx esbuild lib/office-ledger.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/office-ledger.js
+npx esbuild lib/owner-account.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/owner-account.js
 npx esbuild lib/portalNotify.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/pnotify.js --external:./telegram
 npx esbuild lib/pricing.ts      --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/pricing.js
 npx esbuild lib/pricing.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/pricing.js
