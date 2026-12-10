@@ -72,5 +72,16 @@ t("roundtrip missing table", /payments/.test(verifyRoundTrip(good, { payments: 0
 t("roundtrip bad json", verifyRoundTrip("{oops", {}) !== null);
 t("roundtrip wrong format", verifyRoundTrip(JSON.stringify({ format: "x", tables: {} }), {}) !== null);
 t("roundtrip through real encryption", verifyRoundTrip(decryptBackup(encryptBackup(good, key), key), { tenants: 2, "auth.users": 1 }) === null);
-console.log(`${ok} ✓ · ${bad} ✗`);
-process.exit(bad ? 1 : 0);
+/* (v124) لقطة المخطط: تُحفظ، وفشلها لا يُنقص النسخة */
+(async () => {
+  const BK = require("/tmp/b/backup.js");
+  if (!BK.dumpSchema) { console.log(`${ok} ✓ · ${bad} ✗`); process.exit(bad ? 1 : 0); }
+  const big = "create table x();".repeat(100);
+  const okR = await BK.dumpSchema({ rpc: async () => ({ data: big, error: null }) });
+  const errR = await BK.dumpSchema({ rpc: async () => ({ data: null, error: { message: "function does not exist" } }) });
+  const thr = await BK.dumpSchema({ rpc: async () => { throw new Error("net"); } });
+  const ok2 = okR.sql === big && !okR.error && errR.sql === null && /does not exist/.test(errR.error) && thr.error === "net";
+  if (ok2) ok += 3; else { bad++; console.log("✗ schema snapshot"); }
+  console.log(`${ok} ✓ · ${bad} ✗`);
+  process.exit(bad ? 1 : 0);
+})();

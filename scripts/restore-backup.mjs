@@ -14,6 +14,11 @@
  *                      بالمالك (user_id) أو بعقاراته وعقوده وجمعياته — وإضافة فقط: يفرض
  *                      --skip-existing فلا يمسّ صفًّا موجودًا ولا يمسّ مكتبًا آخر. والتحقق بعده:
  *                      كل صف من صفوف المكتب في النسخة موجود الآن بمعرّفه.
+ *   --schema           (v124) يكتب لقطة المخطط المحفوظة في النسخة (الجداول والدوال والمشغّلات والصلاحيات)
+ *                      بدل البيانات — لقاعدة فارغة: نفّذه أولًا ثم ملف البيانات:
+ *                        node scripts/restore-backup.mjs backup.json --schema > schema.sql
+ *                        psql "<رابط>" -f schema.sql   ثم   psql "<رابط>" -v ON_ERROR_STOP=1 -f restore.sql
+ *                      (القيود المشيرة لجداول Supabase مثل auth.users تُترك بإشعار إن لم تكن موجودة)
  *   --with-auth        يضيف حسابات الدخول إلى auth.users (قاعدة تجريبية فقط؛ في Supabase
  *                      تُستعاد الحسابات من لوحة Authentication أو تُدعى من جديد)
  *
@@ -35,6 +40,13 @@ const skip = !!opt("skip-existing") || office !== null;   // مكتب واحد =
 const withAuth = !!opt("with-auth");
 
 const m = JSON.parse(readFileSync(file, "utf8"));
+if (opt("schema")) {
+  if (typeof m.schema_sql !== "string" || !m.schema_sql) {
+    console.error(`لا لقطة مخطط في هذه النسخة${m.schema_error ? ` (${m.schema_error})` : " — نسخة قبل v124 أو نسخة عميل"}`); process.exit(1);
+  }
+  process.stdout.write(m.schema_sql);
+  process.exit(0);
+}
 /* (تدقيق 10 ديسمبر #4) ثلاث صيغ: النسخة اليومية، و«تصدير بياناتي» (بلا counts/complete)،
    و«النسخة الشهرية» على تليجرام (watheq-office-copy) — كلها {tables} */
 if (!["watheq-backup", "watheq-office-copy"].includes(m?.format) || !m.tables || typeof m.tables !== "object") {

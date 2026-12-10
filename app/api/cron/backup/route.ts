@@ -87,13 +87,15 @@ export async function GET(req: Request) {
       offsite = r.ok;
       if (!r.ok) await alert(`⚠️ نسخة ${day} حُفظت في Supabase لكن تعذّر إرسالها لتليجرام: ${String((r as any).error || "").replace(/[<>&]/g, "").slice(0, 200)}`);
     }
+    /* (v124) لقطة المخطط غابت: تنبيه Sentry فقط (البيانات كاملة) — يُرى ولا يُزعج المالك يوميًّا */
+    if (b.schemaError) Sentry.captureMessage(`backup schema snapshot missing: ${b.schemaError}`, { level: "warning", tags: { job: "backup" } });
     if (b.failed.length) {
       Sentry.captureMessage(`backup partial: ${b.failed.join(" | ")}`, { level: "warning", tags: { job: "backup" } });
       await alert(`⚠️ النسخة الاحتياطية ${day} <b>ناقصة</b>: تعذّر ${b.failed.length} جدول.\n${b.failed.slice(0, 5).map((f) => "• " + f.replace(/[<>&]/g, "")).join("\n")}`);
     }
     return NextResponse.json({
       ok: true, complete: b.failed.length === 0, day, bytes: file.length, sha256_16: sha,
-      tables: Object.keys(b.counts).length, rows, pruned, verified: true, offsite, unordered: b.unordered, failed: b.failed,
+      tables: Object.keys(b.counts).length, rows, pruned, verified: true, offsite, unordered: b.unordered, failed: b.failed, schema: !b.schemaError,
     });
   } catch (e: any) {
     Sentry.captureException(e, { tags: { job: "backup" } });
