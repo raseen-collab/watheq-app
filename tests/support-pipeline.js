@@ -1,0 +1,200 @@
+/* مكتب الدعم — مسار المعالجة كاملًا بقاعدة وهمية وردود Claude/واتساب/تليجرام وهمية (6 ديسمبر 2026)
+   يتحقق: لا يُرسل للعميل ردّ صاغه النموذج إلا بموافقة المراجع · التصعيد · الفويس غير الواضح · سكوت الوكيل حين يرد عبيد بنفسه ·
+   قيود الأدوات على حساب المرسل.
+   تشغيل: npx esbuild lib/support/pipeline.ts --bundle --format=cjs --platform=node --alias:@=. --external:@sentry/nextjs --outfile=/tmp/b/supportPipeline.js && node tests/support-pipeline.js */
+const Module = require("module");
+const orig = Module._load;
+Module._load = function (r, ...a) { if (r === "@sentry/nextjs") return { captureException() {}, captureMessage() {} }; return orig.call(this, r, ...a); };
+
+// ── قاعدة وهمية بالحد الأدنى من واجهة supabase-js المستعملة ──
+function makeDb(seed) {
+  const T = JSON.parse(JSON.stringify(seed)); let seq = 1000;
+  const match = (row, f) => f.every((fn) => fn(row));
+  function q(table) {
+    const st = { table, filters: [], order: null, lim: null, op: "select", vals: null, cols: "*", head: false, count: false, ret: false };
+    const api = {
+      select(cols, o) { if (st.op === "select") { st.cols = cols; if (o?.count) st.count = true; if (o?.head) st.head = true; } else st.ret = true; return api; },
+      insert(v) { st.op = "insert"; st.vals = Array.isArray(v) ? v : [v]; return api; },
+      update(v) { st.op = "update"; st.vals = v; return api; },
+      eq(c, v) { st.filters.push((r) => String(r[c]) === String(v)); return api; },
+      neq(c, v) { st.filters.push((r) => String(r[c]) !== String(v)); return api; },
+      gt(c, v) { st.filters.push((r) => r[c] > v); return api; },
+      gte(c, v) { st.filters.push((r) => r[c] >= v); return api; },
+      lt(c, v) { st.filters.push((r) => r[c] < v); return api; },
+      in(c, vs) { st.filters.push((r) => vs.map(String).includes(String(r[c]))); return api; },
+      is(c, v) { st.filters.push((r) => (r[c] ?? null) === v); return api; },
+      not(c, op, v) { st.filters.push((r) => (r[c] ?? null) !== v); return api; },
+      or(expr) {
+        const parts = expr.split(",").map((p) => p.trim());
+        st.filters.push((r) => parts.some((p) => {
+          const m = p.match(/^(\w+)\.(is|lt|ilike)\.(.*)$/); if (!m) return false;
+          const [, c, op, v] = m;
+          if (op === "is") return (r[c] ?? null) === null;
+          if (op === "lt") return r[c] != null && r[c] < v;
+          if (op === "ilike") return String(r[c] ?? "").toLowerCase().includes(v.replace(/%/g, "").toLowerCase());
+        }));
+        return api;
+      },
+      order(c, o) { st.order = [c, o?.ascending !== false]; return api; },
+      limit(n) { st.lim = n; return api; },
+      maybeSingle() { return run().then((r) => ({ ...r, data: Array.isArray(r.data) ? (r.data[0] ?? null) : r.data })); },
+      single() { return api.maybeSingle(); },
+      then(res, rej) { return run().then(res, rej); },
+    };
+    async function run() {
+      T[table] = T[table] || [];
+      if (st.op === "insert") {
+        const out = [];
+        for (const v of st.vals) {
+          if (table === "support_messages" && v.provider_msg_id && T[table].some((r) => r.provider_msg_id === v.provider_msg_id)) return { data: null, error: { message: "duplicate" } };
+          const row = { id: v.id || (table === "support_events" ? ++seq : `id-${++seq}`), created_at: new Date(Date.now() + seq).toISOString(), ...v };
+          T[table].push(row); out.push(row);
+        }
+        return { data: out, error: null };
+      }
+      let rows = T[table].filter((r) => match(r, st.filters));
+      if (st.op === "update") { rows.forEach((r) => Object.assign(r, st.vals)); return { data: st.ret ? rows : null, error: null }; }
+      if (st.order) { const [c, asc] = st.order; rows = rows.slice().sort((a, b) => (a[c] > b[c] ? 1 : a[c] < b[c] ? -1 : 0) * (asc ? 1 : -1)); }
+      if (st.lim != null) rows = rows.slice(0, st.lim);
+      return { data: st.head ? null : rows, count: rows.length, error: null };
+    }
+    return api;
+  }
+  return { from: q, T };
+}
+
+// ── fetch وهمي: Claude (سيناريو) + واتساب + تليجرام ──
+let claudeScript = [], sent = [], tg = [], claudeCalls = [];
+global.fetch = async (url, init) => {
+  const u = String(url);
+  const body = init?.body && typeof init.body === "string" ? JSON.parse(init.body) : {};
+  if (u.includes("api.anthropic.com")) {
+    claudeCalls.push({ model: body.model, tools: !!body.tools, msgs: body.messages });
+    const next = claudeScript.shift();
+    if (!next) throw new Error("لا رد Claude متبقٍ في السيناريو");
+    return { ok: true, json: async () => next(body) };
+  }
+  if (u.includes("graph.facebook.com")) { sent.push(body.text?.body); return { ok: true, json: async () => ({ messages: [{ id: `wamid.${sent.length}` }] }) }; }
+  if (u.includes("api.telegram.org")) { tg.push(body.text); return { ok: true, json: async () => ({ ok: true, result: { message_id: 500 + tg.length } }) }; }
+  throw new Error("fetch غير متوقع: " + u);
+};
+process.env.ANTHROPIC_API_KEY = "x"; process.env.WHATSAPP_TOKEN = "x"; process.env.WHATSAPP_PHONE_NUMBER_ID = "1"; process.env.TELEGRAM_BOT_TOKEN = "x"; process.env.ADMIN_TELEGRAM_CHAT_ID = "99";
+
+const P = require("/tmp/b/supportPipeline.js");
+const text = (t) => () => ({ content: [{ type: "text", text: t }], stop_reason: "end_turn" });
+const tool = (name, input) => () => ({ content: [{ type: "tool_use", id: "tu1", name, input }], stop_reason: "tool_use" });
+const review = (v, notes = "") => text(JSON.stringify({ verdict: v, problems: v === "approve" ? [] : ["مشكلة"], notes }));
+
+const seed = () => ({
+  profiles: [{ id: "u1", billing_phone: "0551112222", org_name: "مكتب الاختبار", plan: "full", subscribed_until: "2027-01-01T00:00:00Z" }, { id: "u2", billing_phone: "0553334444", org_name: "مكتب آخر" }],
+  properties: [{ id: "p1", user_id: "u1", name: "عمارة أ", grace_days: 3 }, { id: "p2", user_id: "u2", name: "عمارة غيره" }],
+  tenants: [
+    { id: "t1", property_id: "p1", unit: "101", name: "سعد", rent_amount: 3000, payment_frequency: "monthly", contract_start: "2026-09-01", contract_periods: 12, paid_periods: 1, calendar: "gregorian", status: "active" },
+    { id: "t2", property_id: "p2", unit: "101", name: "سعد الآخر", rent_amount: 5000, payment_frequency: "monthly", contract_start: "2026-01-01", contract_periods: 12, paid_periods: 0, calendar: "gregorian", status: "active" },
+  ],
+  payments: [{ id: "pay1", tenant_id: "t1", paid_on: "2026-09-01", amount: 3000, method: "cash", receipt_no: "RC-00001", created_at: "2026-09-01T10:00:00Z" }],
+  support_threads: [{ id: "th1", channel: "whatsapp", contact: "966551112222", contact_name: "أبو سعد", user_id: "u1", status: "open" }],
+  support_messages: [], support_events: [], problem_reports: [], team_members: [],
+});
+let ok = 0, bad = 0;
+const t = (n, c) => { if (c) ok++; else { bad++; console.log("✗", n); } };
+const inbound = (db, body, extra = {}) => db.T.support_messages.push({ id: `m${db.T.support_messages.length + 1}`, thread_id: "th1", direction: "in", kind: "text", body, author: "customer", created_at: new Date().toISOString(), ...extra });
+const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; };
+
+(async () => {
+  // 1) سؤال استخدام: أداة ← مسودة ← موافقة ← إرسال
+  { reset(); const db = makeDb(seed()); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("سعد في عمارة أ عليه دفعات متأخرة."), review("approve")];
+    await P.processThread(db, "th1");
+    t("1 sent after approve", sent.length === 1 && /سعد/.test(sent[0]));
+    t("1 reviewer is opus", claudeCalls[2].model === "claude-opus-5-5" && claudeCalls[0].model === "claude-sonnet-5-5");
+    const toolRes = JSON.stringify(claudeCalls[1].msgs);
+    t("1 tool scoped to own account", toolRes.includes("عمارة أ") && !toolRes.includes("سعد الآخر") && !toolRes.includes("عمارة غيره"));
+    t("1 inbound marked processed", db.T.support_messages.filter((m) => m.direction === "in").every((m) => m.processed_at));
+    t("1 lock released", db.T.support_threads[0].processing_until === null);
+  }
+  // 2) المراجع يرفض ثم يوافق على التعديل
+  { reset(); const db = makeDb(seed()); inbound(db, "كيف أطلع كشف المالك؟");
+    claudeScript = [text("اضغط زر التقارير الذهبي."), review("revise", "الزر غير موجود في الدليل"), text("من «أدوات» اختر «تقرير المالك»."), review("approve")];
+    await P.processThread(db, "th1");
+    t("2 only revised draft sent", sent.length === 1 && /تقرير المالك/.test(sent[0]) && !/الذهبي/.test(sent[0]));
+    t("2 reviewer notes passed to agent", JSON.stringify(claudeCalls[2].msgs).includes("الزر غير موجود"));
+  }
+  // 3) المراجع يرفض 3 مرات ← لا يُرسل نص النموذج: تصعيد لعبيد + رد انتظار ثابت
+  { reset(); const db = makeDb(seed()); inbound(db, "ليش الحساب غلط؟");
+    claudeScript = [text("م1"), review("revise", "x"), text("م2"), review("revise", "y"), text("م3"), review("revise", "z")];
+    await P.processThread(db, "th1");
+    t("3 no model text sent", sent.length === 1 && /استلمنا رسالتك/.test(sent[0]) && !sent.includes("م3"));
+    t("3 owner alerted with draft", tg.length === 1 && /يحتاج قرارك/.test(tg[0]) && /م3/.test(tg[0]));
+    t("3 thread waiting owner", db.T.support_threads[0].status === "waiting_owner");
+    t("3 escalation linked to telegram msg", db.T.support_events.some((e) => e.type === "escalated" && e.tg_message_id === 501));
+  }
+  // 4) سؤال سعر ← الوكيل يصعّد ← رد مراجَع للعميل + تليجرام لعبيد
+  { reset(); const db = makeDb(seed()); inbound(db, "كم سعر الاشتراك السنوي؟");
+    claudeScript = [tool("escalate_to_owner", { category: "pricing", summary: "يسأل عن السعر", question_for_owner: "كم نعطيه؟" }), text("وصل طلبك لعبيد وبيرد عليك."), review("approve")];
+    await P.processThread(db, "th1");
+    t("4 owner got question", tg.length === 1 && /كم نعطيه/.test(tg[0]));
+    t("4 customer told", sent.length === 1 && /عبيد/.test(sent[0]));
+  }
+  // 5) قرار عبيد يعود للعميل بعد المراجعة
+  { reset(); const db = makeDb(seed()); db.T.support_threads[0].status = "waiting_owner";
+    claudeScript = [text("أبشر، عبيد يقول السعر الحالي حسب الصفحة الرسمية."), review("approve")];
+    await P.processThread(db, "th1", { ownerInstruction: "قل له يشوف صفحة الأسعار" });
+    t("5 owner decision in prompt", JSON.stringify(claudeCalls[0].msgs).includes("[قرار عبيد] قل له يشوف صفحة الأسعار"));
+    t("5 sent", sent.length === 1);
+  }
+  // 6) فويس غير واضح ← طلب كتابة بلا أي استدعاء للنموذج
+  { reset(); const db = makeDb(seed()); inbound(db, "اه", { kind: "voice", stt_confidence: 0.2 });
+    await P.processThread(db, "th1");
+    t("6 ask to write", sent.length === 1 && /تكتب/.test(sent[0]) && claudeCalls.length === 0);
+  }
+  // 7) فويس واضح ← يُعالج كنص
+  { reset(); const db = makeDb(seed()); inbound(db, "ابغا اعرف كيف اسجل دفعة جزئية", { kind: "voice", stt_confidence: 0.9 });
+    claudeScript = [text("من زر «تسجيل دفعة» اكتب المبلغ."), review("approve")];
+    await P.processThread(db, "th1");
+    t("7 voice answered", sent.length === 1 && JSON.stringify(claudeCalls[0].msgs).includes("فويس محوَّل لنص"));
+  }
+  // 8) عبيد يرد بنفسه من التطبيق ← الوكيل يسكت
+  { reset(); const db = makeDb(seed()); db.T.support_threads[0].owner_active_until = new Date(Date.now() + 3600e3).toISOString(); inbound(db, "تمام شكرًا");
+    await P.processThread(db, "th1");
+    t("8 silent while owner active", sent.length === 0 && claudeCalls.length === 0);
+    t("8 still marked processed", db.T.support_messages.every((m) => m.processed_at));
+  }
+  // 9) رقم غير مسجّل ← الأدوات لا تعطي بيانات
+  { reset(); const db = makeDb(seed()); db.T.support_threads[0].user_id = null; inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("ممكن تراسلنا من رقمك المسجل؟"), review("approve")];
+    await P.processThread(db, "th1");
+    const res = JSON.stringify(claudeCalls[1].msgs);
+    t("9 unknown number gets no data", res.includes("found") && !res.includes("عمارة أ"));
+  }
+  // 10) عقد من حساب آخر عبر tenant_payments ← مرفوض
+  { reset(); const db = makeDb(seed()); inbound(db, "دفعات العقد t2");
+    claudeScript = [tool("tenant_payments", { tenant_id: "t2" }), text("ما لقيت هذا العقد في حسابك."), review("approve")];
+    await P.processThread(db, "th1");
+    t("10 cross-account blocked", JSON.stringify(claudeCalls[1].msgs).includes("ليس في حساب المرسل"));
+  }
+  // 11) معالج آخر يعمل ← لا تكرار
+  { reset(); const db = makeDb(seed()); db.T.support_threads[0].processing_until = new Date(Date.now() + 60e3).toISOString(); inbound(db, "؟");
+    await P.processThread(db, "th1");
+    t("11 locked → skipped", claudeCalls.length === 0 && sent.length === 0);
+  }
+  // 12) وضع التجربة: لا واتساب ولا تليجرام
+  { reset(); const db = makeDb(seed()); inbound(db, "سعر؟"); const sim = { out: [] };
+    claudeScript = [tool("escalate_to_owner", { category: "pricing", summary: "s", question_for_owner: "q" }), text("وصل طلبك."), review("approve")];
+    await P.processThread(db, "th1", { sim });
+    t("12 sim no external sends", sent.length === 0 && tg.length === 0 && sim.out.some((o) => o.type === "escalated") && sim.out.some((o) => o.type === "sent"));
+  }
+  // 13) بلاغ خلل: المراجع يرفض النص (فيه اسم) ثم يوافق ← لا GitHub بلا رمز: تنبيه لعبيد
+  { reset(); const db = makeDb(seed()); inbound(db, "زر البحث ما يشتغل");
+    claudeScript = [
+      tool("report_bug", { title: "البحث لا يعمل لسعد", what_happened: "x", expected: "y", risk: "low" }), text(JSON.stringify({ verdict: "revise", risk: "low", problems: ["اسم عميل"], notes: "احذف الاسم" })),
+      tool("report_bug", { title: "البحث لا يعمل", what_happened: "x", expected: "y", risk: "low" }), text(JSON.stringify({ verdict: "approve", risk: "low", problems: [], notes: "" })),
+      text("وصلت المشكلة للفريق التقني وبنبلغك أول ما تنحل."), review("approve")];
+    await P.processThread(db, "th1");
+    t("13 bug report gated by reviewer", db.T.support_events.filter((e) => e.type === "bug_review").length === 2);
+    t("13 no token → owner told", tg.some((x) => /بلاغ خلل/.test(x)));
+    t("13 customer told", sent.length === 1 && /التقني/.test(sent[0]));
+  }
+  console.log(`support-pipeline: ${ok} ✓  ${bad} ✗`);
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
