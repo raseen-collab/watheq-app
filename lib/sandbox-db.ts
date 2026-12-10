@@ -27,6 +27,9 @@ export type SandboxStore = {
   past_tenancies?: Row[];
   /** (v87) الأمانات — تأمين وحصص عداد مشترك؛ تُنشأ عند أول قيد في التجربة */
   trust_ledger?: Row[];
+  /** (v121) حساب المالك الجاري — تحويلات ورصيد افتتاحي؛ تُنشأ عند أول قيد في التجربة */
+  owner_transfers?: Row[];
+  owner_opening_balances?: Row[];
 };
 
 /** شرط واحد من or(): eq/neq/gt/lt/gte/lte/ilike/like/is — والمجهول متحقق */
@@ -122,6 +125,18 @@ function table(store: SandboxStore, name: keyof SandboxStore) {
             x.buyer_address = pp.owner_address || [pp.address, pp.city].filter(Boolean).join("، ") || null; x.property_name = pp.name;
             x.invoice_kind = /^3\d{13}3$/.test(String(pp.owner_vat_number || "")) ? "standard" : "simplified";
             x.vat_enabled = x.vat_enabled === true; x.vat_inclusive = !!pp.fee_vat_inclusive; x.vat_rate = x.vat_rate || 15; x.payment_means = x.payment_means || "deduction";
+          }
+          /* (v121) تحويلات المالك: نحاكي حارس القاعدة — مفتاح مقلَّم، رقم OT-، والعكس ينسخ الأصل سالبًا ومرة واحدة */
+          if (name === "owner_transfers") for (const x of added as any[]) {
+            x.owner_key = String(x.owner_key || "").replace(/\s+/g, " ").trim();
+            if (x.reverses) {
+              const o: any = rows.find((r) => r.id === x.reverses);
+              if (!o || o.reverses) throw new Error("القيد المعكوس غير موجود");
+              if (rows.some((r) => r.reverses === x.reverses)) throw new Error("owner_transfers_one_reversal");
+              x.owner_key = o.owner_key; x.direction = o.direction; x.amount = -Math.abs(Number(o.amount));
+            } else if (!(Number(x.amount) > 0)) throw new Error("owner_transfers_sign");
+            const n = [...rows, ...(added as any[])].filter((e) => e.voucher_no).length + 1;
+            x.voucher_no = `OT-${String(n).padStart(5, "0")}`;
           }
           store[name] = [...added, ...rows];
           data = clone(added);
