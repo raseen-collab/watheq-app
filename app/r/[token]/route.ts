@@ -1,3 +1,4 @@
+import { effectiveVatProperty } from "@/lib/contracts";
 import { today } from "@/lib/utils";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -162,7 +163,7 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
       const byId: Record<string, any> = {};
       (p.tenants || []).forEach((t: any) => { byId[t.id] = t; });
       return {
-        property: p,
+        property: effectiveVatProperty(p, (profile as any)?.vat_number || null),   // (10 ديسمبر) ضريبة برقم صحيح فقط
         payments: pays.filter((x) => x.property_id === p.id).map((x) => toOwnerReportPayment(x, byId)),
         expenses: exps.filter((x) => x.property_id === p.id),
         fee_pct: p.mgmt_fee_pct,
@@ -245,7 +246,7 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
 
   const { trial, expired } = issuerMarks(profile || {});
   const html = ownerReportHTML(
-    property as any,
+    effectiveVatProperty(property as any, (profile as any)?.vat_number || null) as any,
     { label, from, to },
     payments,
     { ...(profile || {}), trial, expired },

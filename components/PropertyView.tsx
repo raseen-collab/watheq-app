@@ -22,7 +22,7 @@ import { endNoticeText, endNoticeTextEn, meterNoticeText, meterNoticeTextEn, not
   reminderText, reminderTextEn, receiptMsg, receiptMsgEn, type ReminderInput } from "@/lib/tenant-messages";
 import { pickMsg, normLang, suggestLang, MSG_LANGS, langLabel, type MsgLang } from "@/lib/msg-lang";
 import { unitWordEn } from "@/lib/docEn";
-import { contractState, expectedNext12, buildSchedule, FREQUENCIES, freqLabel, freqShort, freqMonths, periodsPerYear, customMonths, normalizeFreq, derivedEndDate, renewContract, needsRenewal, applyPayment, splitVat, isCommercial, isVacant, settleDeposit, unitVatApplies,
+import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FREQUENCIES, freqLabel, freqShort, freqMonths, periodsPerYear, customMonths, normalizeFreq, derivedEndDate, renewContract, needsRenewal, applyPayment, splitVat, isCommercial, isVacant, settleDeposit, unitVatApplies,
   vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
@@ -231,7 +231,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       property_notes: Array.isArray(p?.property_notes) ? p.property_notes : [],
     }));
 
-  const [items, setItems] = useState<Property[]>(() => normalize(initial));
+  const [rawItems, setItems] = useState<Property[]>(() => normalize(initial));
+  /* (10 ديسمبر) بوابة الضريبة: كل حفظ يعيد صف القاعدة الخام — نعيد تطبيقها هنا فلا يرجع الاحتساب بعد التعديل */
+  const officeVatNo: string | null = issuer?.vat_number || null;
+  const items = useMemo(() => rawItems.map((p) => effectiveVatProperty(p as any, officeVatNo) as unknown as Property), [rawItems, officeVatNo]);
   const [activeId, setActiveId] = useState<string | null>(initial[0]?.id || null);
   // وصول مباشر من صفحة النظرة العامة: ?p=<معرّف العقار>&q=<نص بحث>
   useEffect(() => {
@@ -2469,13 +2472,13 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         );
         const act = "btn btn-ghost text-xs bg-white min-h-[36px]";
         /* (محاكاة 10 ديسمبر 🔴) ضريبة مفعّلة بلا رقم ضريبي صحيح للمؤجّر: التقارير تطرحها والتذكير يذكرها */
-        const vatNoSeller = !!p.vat_enabled && !isValidVatNo((p as any).rent_seller === "owner" ? (p as any).owner_vat_number : issuer?.vat_number)
-          && (p.tenants || []).some((t) => unitVatApplies(t as any, p as any));
+        const vatNoSeller = !!(p as any).vat_blocked
+          && (p.tenants || []).some((t) => unitVatApplies(t as any, { ...(p as any), vat_enabled: true }));
         return (
           <>
           {vatNoSeller && (
             <div className="mb-3 rounded-xl px-3 py-2.5 border text-sm bg-[#FBE9E7] border-[#F5C6C2] text-[#8f2b26] flex flex-wrap items-center gap-2">
-              <span className="flex-1 min-w-[12rem] leading-relaxed">⚠️ الضريبة مفعّلة على هذا العقار ولا رقم ضريبي صحيح {(p as any).rent_seller === "owner" ? "للمالك" : "للمكتب"} — من لم يسجّل لا يحصّلها، وتقرير المالك يطرحها والتذكير يذكرها. أضف الرقم أو أطفئ الضريبة.</span>
+              <span className="flex-1 min-w-[12rem] leading-relaxed">⚠️ الضريبة مفعّلة في إعداد هذا العقار ولا رقم ضريبي صحيح {(p as any).rent_seller === "owner" ? "للمالك" : "للمكتب"} — فلا تُحتسب في الكشوف والتقارير والتذكير (من لم يسجّل لا يحصّلها). إن كنت مسجّلًا أضف الرقم، وإلا أطفئ الضريبة.</span>
               {isManager && <button type="button" className="btn btn-ghost text-xs bg-white min-h-[36px]" onClick={() => setModal({ kind: "editProp" })}>بيانات العقار</button>}
             </div>
           )}
@@ -3326,7 +3329,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         <PropertyModal open orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       )}
       {modal?.kind === "editProp" && active && (
-        <PropertyModal open initial={active} orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
+        <PropertyModal open initial={{ ...active, vat_enabled: (active as any).vat_enabled_setting ?? active.vat_enabled } as Property} orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
           onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} onArchive={demo ? undefined : archiveProperty} />
       )}
       {modal?.kind === "afterProp" && active && active.id === modal.id && (
@@ -3350,7 +3353,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       {/* الصفحة العامة ترسم دليلها بنفسها — لا نكرّره هنا */}
       {dueOpen && <DueListModal properties={items as any} issuer={issuer} db={db} onClose={() => setDueOpen(false)} />}
       {collOpen && <CollectionStatementModal properties={items as any /* كاملة: نسبة الأتعاب وإعدادات الضريبة تحدّد صافي المالك */} issuer={issuer} db={db} onClose={() => setCollOpen(false)} />}
-      {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} onClose={() => setDebtOpen(false)} />}
+      {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} officeVat={officeVatNo} onClose={() => setDebtOpen(false)} />}
       {invoicesFor && active && <UnitInvoicesModal tenant={invoicesFor} property={active} issuer={issuer} db={db}
         canIssue={may("issue_invoices")} onClose={() => setInvoicesFor(null)} />}
       {filesFor && <TenantFilesModal tenant={filesFor} propertyName={active?.name} canEdit={may("edit_tenants")} demo={demo || !!(active as any)?.is_demo} onClose={() => setFilesFor(null)} />}
@@ -4719,7 +4722,7 @@ function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = 
           {d.vat_enabled && !isValidVatNo(d.rent_seller === "owner" ? d.owner_vat_number : officeVat) && (
             <p className="text-xs mt-2 rounded-lg px-3 py-2 bg-[#FBE9E7] border border-[#F5C6C2] text-[#a5322c] leading-relaxed">
               ⚠️ لا رقم ضريبي صحيح {d.rent_seller === "owner" ? "للمالك (أضفه في بيانات المالك)" : "للمكتب (أضفه من الإعدادات ← بيانات المكتب)"}.
-              من لم يسجّل في ضريبة القيمة المضافة لا يحصّلها: بدونه تُطرح الضريبة من صافي المالك وتُذكر في رسائل التذكير بلا وجه. أضف الرقم أو أطفئ الضريبة.
+              من لم يسجّل في ضريبة القيمة المضافة لا يحصّلها: بدونه لا تُحتسب الضريبة في الكشوف والتقارير والتذكير حتى تضيفه.
             </p>
           )}
           {d.vat_enabled && (

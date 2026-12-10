@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { normalizeAccountType, canAccess, isMarketer } from "@/lib/roles";
 import { issuerMarks } from "@/lib/subscription";
 import { getOfficeContext } from "@/lib/office-context";
+import { effectiveVatProperty } from "@/lib/contracts";
 import { limitsFor, productProfile, toWire } from "@/lib/entitlements";
 import { withClockSkewRetry, isClockSkew, isTransient } from "@/lib/db-retry";
 import RetryScreen from "@/components/RetryScreen";
@@ -68,15 +69,17 @@ export default async function PropertyPage() {
     (q: any) => q.order("created_at", { ascending: true }));
   const byProp: Record<string, any[]> = {};
   allTenants.forEach((t: any) => { (byProp[t.property_id] ||= []).push(t); });
-  /* (v117) المؤرشف خارج اللوحة كلها — يُعرض في قائمة «المؤرشفة» تحتها للاسترجاع */
-  const properties = (propsRaw || []).filter((p: any) => !p.archived_at).map((p: any) => ({ ...p, tenants: byProp[p.id] || [] }));
-  const archived = (propsRaw || []).filter((p: any) => p.archived_at)
-    .map((p: any) => ({ id: p.id as string, name: (p.name || "عقار") as string, archived_at: p.archived_at as string, units: (byProp[p.id] || []).length }));
-
   const { data: { user } } = await supabase.auth.getUser();
   /* ملف المكتب لا ملف المستخدم: الموظف يُصدر مستندات مكتبه بباقته وهويته */
   const profile = await getOfficeContext(supabase, user!.id);
   if (profile.transientError) return <RetryScreen detail={profile.transientError} />;
+
+  /* (v117) المؤرشف خارج اللوحة كلها — يُعرض في قائمة «المؤرشفة» تحتها للاسترجاع.
+     (10 ديسمبر) الضريبة تُحتسب فقط برقم ضريبي صحيح للمؤجّر — effectiveVatProperty */
+  const properties = (propsRaw || []).filter((p: any) => !p.archived_at)
+    .map((p: any) => effectiveVatProperty({ ...p, tenants: byProp[p.id] || [] }, profile.vat_number || null));
+  const archived = (propsRaw || []).filter((p: any) => p.archived_at)
+    .map((p: any) => ({ id: p.id as string, name: (p.name || "عقار") as string, archived_at: p.archived_at as string, units: (byProp[p.id] || []).length }));
 
   // ثلاث حالات: مشترك = مستند نظيف · تجربة نشطة = سطر «أُنشئ عبر وثيق» · انتهت بلا اشتراك = علامة مائية
   const { trial, expired } = issuerMarks(productProfile(profile, "property"));
