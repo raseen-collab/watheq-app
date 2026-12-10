@@ -22,7 +22,7 @@ import { endNoticeText, endNoticeTextEn, meterNoticeText, meterNoticeTextEn, not
   reminderText, reminderTextEn, receiptMsg, receiptMsgEn, type ReminderInput } from "@/lib/tenant-messages";
 import { pickMsg, normLang, suggestLang, MSG_LANGS, langLabel, type MsgLang } from "@/lib/msg-lang";
 import { unitWordEn } from "@/lib/docEn";
-import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FREQUENCIES, freqLabel, freqShort, freqMonths, periodsPerYear, customMonths, normalizeFreq, derivedEndDate, renewContract, needsRenewal, applyPayment, splitVat, isCommercial, isVacant, settleDeposit, unitVatApplies,
+import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FREQUENCIES, freqLabel, freqShort, freqMonths, periodsPerYear, customMonths, normalizeFreq, derivedEndDate, renewContract, needsRenewal, applyPayment, splitVat, isCommercial, isVacant, settleDeposit, depositPlan, type DepositPlan, unitVatApplies,
   vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
@@ -42,7 +42,7 @@ import ExpensesModal from "@/components/ExpensesModal";
 import TrustLedgerModal from "@/components/TrustLedgerModal";
 import OwnerLinkModal from "@/components/OwnerLinkModal";
 import { TenantLinkModal, TenantPortalInbox, type TenantClaim } from "@/components/TenantPortal";
-import { FEE_PERIODS, type ExpenseRow } from "@/lib/expenses";
+import { FEE_PERIODS, feeAt, loadFeeHistory, type ExpenseRow } from "@/lib/expenses";
 import DateField from "@/components/DateField";
 
 /** تحويل كل دورة إلى مكافئ شهري لحساب الدخل التقريبي */
@@ -202,8 +202,10 @@ function plural(n: number, one: string, two: string, few: string, many = one): s
 
 const URGENCY: Record<RowKey, number> = { incomplete: 0, late: 1, partial: 2, due: 3, soon: 4, expiring: 5, litigation: 6, vacant: 7, ok: 8 };
 
-export default function PropertyView({ initial, orgName, issuer, compliance, dueSoonDays, dueImminentDays, expiringDays, db, demo = false, limits }: {
+export default function PropertyView({ initial, orgName, issuer, compliance, dueSoonDays, dueImminentDays, expiringDays, db, demo = false, limits, archivedFull }: {
   initial: Property[]; orgName: string; issuer?: any; compliance?: ComplianceItem[];
+  /** العقارات المؤرشفة كاملة — للكشوف عن فترات قبل أرشفتها فقط */
+  archivedFull?: Property[];
   /** حدود الباقة (v67) — القاعدة تمنع، وهذا ينبّه قبل ملء نموذج سيُرفض */
   limits?: LimitsWire;
   dueSoonDays?: number | null; dueImminentDays?: number | null; expiringDays?: number | null;
@@ -897,6 +899,26 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /** تسجيل الإخلاء: تتحوّل الوحدة إلى «شاغرة» ويُوثَّق التسليم */
   async function saveTurnover(t: Tenant, d: any) {
     if (!active) return;
+    /* (v122) المخالصة تُقيَّد قبل الإخلاء وفي معاملة واحدة: الإيجار المتأخر من الضمان دفعةً في الدفتر،
+       والتلفيات دينًا ثم يُسدَّد منها ما غطّاه الضمان، وقيد «خصم من الضمان» وردّ الباقي في الأمانات.
+       كانت المخالصة ورقة فقط: اللوحة تبقى «على المستأجر 3,200» وتقرير المالك بلا أثر. إن فشلت لا يُسجَّل الإخلاء. */
+    const plan = d._plan as DepositPlan | undefined;
+    let settled: any = null;
+    if (plan && !(t as any).deposit_settled_at && (plan.applied > 0 || plan.damages > 0 || (d._refundNow && plan.refund > 0))) {
+      const { data, error } = await supabase.rpc("watheq_settle_deposit", {
+        p_tenant: t.id, p_deposit: plan.deposit, p_deductions: plan.damages,
+        p_rent: plan.rent, p_rent_gross: plan.rentGross, p_carried: plan.carried, p_damages_paid: plan.damagesPaid,
+        p_refund: plan.refund, p_refund_now: !!d._refundNow, p_refund_method: d._refundMethod || "transfer",
+        /* تاريخ التسوية اليوم لا تاريخ الإخلاء: إخلاء بأثر رجعي لا يغيّر كشف مالك صدر عن شهر مضى */
+        p_on: today(),
+      });
+      if (error) {
+        const m = String(error.message || "");
+        return notify("err", /not authorized/.test(m) ? "تسوية الضمان تسجّل دفعات — تحتاج صلاحية «تسجيل الدفعات» مع الإخلاء. لم يُسجَّل الإخلاء."
+          : /does not exist|function/.test(m) ? systemGap("PropertyView:settle", m) : `${friendlyError(m)} — لم يُسجَّل الإخلاء.`);
+      }
+      settled = data;
+    }
     const patch = {
       status: "vacated",
       notice_date: d.notice_date || null,
@@ -922,7 +944,15 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
             (covered.length ? ` · ومعها ${covered.map((c: Tenant) => c.unit || "—").join("، ")} (ضمن العقد نفسه)` : ""),
     });
     setTurnover(null);
-    notify("ok", noteRes.error ? "سُجّل الإخلاء — الوحدة صارت شاغرة. (تعذّر كتابة الملاحظة في السجل)" : "سُجّل الإخلاء — الوحدة صارت شاغرة.");
+    const parts: string[] = [];
+    if (plan && settled) {
+      if (plan.applied > 0) parts.push(`${sar(plan.applied)} من الضمان سُجّلت دفعة (تظهر في تقرير المالك)`);
+      if (plan.damagesLeft > 0 || plan.rentLeftGross > 0 || plan.carriedLeft > 0) parts.push(`يبقى على المستأجر ${sar(plan.damagesLeft + plan.rentLeftGross + plan.carriedLeft)}`);
+      if (Number(settled.trust_refund) > 0) parts.push(`ورُدّ له ${sar(Number(settled.trust_refund))} (سند ${settled.trust_refund_doc || ""})`);
+      else if (plan.refund > 0) parts.push(d._refundNow ? `ردّ ${sar(plan.refund)} لا يقابله استلام مسجَّل في «الأمانات»` : `باقي الضمان ${sar(plan.refund)} يُردّ لاحقًا من «الضمان والعدادات»`);
+    }
+    notify("ok", (noteRes.error ? "سُجّل الإخلاء — الوحدة صارت شاغرة. (تعذّر كتابة الملاحظة في السجل)" : "سُجّل الإخلاء — الوحدة صارت شاغرة.")
+      + (parts.length ? ` ${parts.join(" · ")}.` : ""));
     router.refresh();
   }
 
@@ -980,6 +1010,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       fate = pick as "open" | "paid" | "forgiven";
     }
     const keepDebt = debt > 0 ? debt : 0;
+    /* (v122) ضمان السابق المحتجز ينتقل معه عند الحفظ — نقولها حتى لا يُردّ باسم الجديد أو يُنسى */
+    let heldPrev = 0;
+    {
+      const { data: tr } = await supabase.from("trust_ledger").select("kind,amount").eq("tenant_id", t.id).limit(500);
+      for (const r of (tr || []) as any[]) {
+        if (r.kind === "deposit_in") heldPrev += Math.abs(Number(r.amount) || 0);
+        else if (r.kind === "deposit_out" || r.kind === "deposit_applied") heldPrev -= Math.abs(Number(r.amount) || 0);
+      }
+      heldPrev = Math.round(heldPrev * 100) / 100;
+    }
     const x = t as any;
     setModal({ kind: "tenant", id: t.id, preset: {
       _relet: true, _reletDebt: keepDebt, _reletFate: fate, _prevName: t.name,
@@ -994,11 +1034,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       /* قراءة التسليم للجديد = قراءة الخروج للسابق */
       meter_elec_in: x.meter_elec_out || x.meter_elec_in || "", meter_water_in: x.meter_water_out || x.meter_water_in || "",
     } } as any);
-    notify("ok", fate === "open"
+    notify("ok", (fate === "open"
       ? `أدخل بيانات المستأجر الجديد — ودين ${t.name} (${sar(keepDebt)} ريال) يُحفظ باسمه عند الحفظ.`
       : fate === "paid" ? `أدخل بيانات المستأجر الجديد — وسداد ${t.name} (${sar(keepDebt)} ريال) يُسجَّل في الدفتر عند الحفظ.`
       : fate === "forgiven" ? `أدخل بيانات المستأجر الجديد — ودين ${t.name} يُشطب بأثر عند الحفظ.`
-      : "أدخل بيانات المستأجر الجديد — ستعود الوحدة مؤجّرة عند الحفظ.");
+      : "أدخل بيانات المستأجر الجديد — ستعود الوحدة مؤجّرة عند الحفظ.")
+      + (heldPrev > 0.005 ? ` · ضمان ${t.name} المحتجز (${sar(heldPrev)} ريال) يبقى باسمه في «الضمان والعدادات» — سجّل ردّه له من هناك.` : ""));
   }
 
 
@@ -1170,7 +1211,19 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /** (v117) أرشفة بدل الحذف: يختفي من اللوحة والتذكيرات، وتبقى دفعاته وتقاريره ودفتر المكتب كما هي */
   async function archiveProperty() {
     if (!active) return;
-    if (!(await wqConfirm(`أرشفة «${active.name}»؟\n\nيختفي من اللوحة والتذكيرات والتقرير اليومي، ولا يُعدّ في وحدات اشتراكك.\nتبقى دفعاته ومصروفاته وسنداته وتقارير أشهره السابقة كما هي، وتسترجعه متى شئت من «العقارات المؤرشفة» أسفل اللوحة.`))) return;
+    /* (تدقيق 5 #8) أمانات العقار (ضمانات وحصص فواتير) لا تظهر في شاشة بعد أرشفته — نقولها قبل الأرشفة */
+    let dep = 0, util = 0;
+    {
+      const { data: tr } = await supabase.from("trust_ledger").select("kind,amount").eq("property_id", active.id).limit(3000);
+      for (const r of (tr || []) as any[]) {
+        const a = Math.abs(Number(r.amount) || 0);
+        if (r.kind === "deposit_in") dep += a; else if (r.kind === "deposit_out" || r.kind === "deposit_applied") dep -= a;
+        else if (r.kind === "utility_in") util += a; else if (r.kind === "utility_out") util -= a;
+      }
+    }
+    const trustWarn = Math.abs(dep) > 0.005 || Math.abs(util) > 0.005
+      ? `\n\n⚠️ فيه أمانات برصيد: ضمانات ${sar(Math.round(dep * 100) / 100)} ريال · حصص فواتير ${sar(Math.round(util * 100) / 100)} ريال. سجّل ردّها أو سدادها من «الضمان والعدادات» قبل الأرشفة — لا تظهر بعدها إلا بالاسترجاع.` : "";
+    if (!(await wqConfirm(`أرشفة «${active.name}»؟\n\nيختفي من اللوحة والتذكيرات والتقرير اليومي، ولا يُعدّ في وحدات اشتراكك.\nتبقى دفعاته ومصروفاته وسنداته وتقارير أشهره السابقة كما هي (تدخل كشوف الفترات قبل أرشفته)، وتسترجعه متى شئت من «العقارات المؤرشفة» أسفل اللوحة.${trustWarn}`))) return;
     const { data, error } = await supabase.from("properties").update({ archived_at: new Date().toISOString() }).eq("id", active.id).select("id");
     if (error) { console.error("Watheq archive error:", error); return notify("err", friendlyError(error.message)); }
     if (!data?.length) return notify("err", "الأرشفة تحتاج صلاحية تعديل العقار — اطلبها من صاحب المكتب.");
@@ -3347,12 +3400,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         <QuoteModal property={active} unitWord={ul} issuer={issuer || {}} onClose={() => setQuoteOpen(false)} />
       )}
 
-      {ownerStmtOpen && <OwnerStatementModal properties={items} issuer={issuer} db={db} onClose={() => setOwnerStmtOpen(false)} />}
+      {ownerStmtOpen && <OwnerStatementModal properties={[...items, ...(archivedFull || [])]} issuer={issuer} db={db} onClose={() => setOwnerStmtOpen(false)} />}
       {logOpen && <ActivityLog properties={items} db={db} onClose={() => setLogOpen(false)} />}
       {choiceEl}
       {/* الصفحة العامة ترسم دليلها بنفسها — لا نكرّره هنا */}
       {dueOpen && <DueListModal properties={items as any} issuer={issuer} db={db} onClose={() => setDueOpen(false)} />}
-      {collOpen && <CollectionStatementModal properties={items as any /* كاملة: نسبة الأتعاب وإعدادات الضريبة تحدّد صافي المالك */} issuer={issuer} db={db} onClose={() => setCollOpen(false)} />}
+      {collOpen && <CollectionStatementModal properties={[...items, ...(archivedFull || [])] as any /* كاملة: نسبة الأتعاب وإعدادات الضريبة تحدّد صافي المالك */} issuer={issuer} db={db} onClose={() => setCollOpen(false)} />}
       {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} officeVat={officeVatNo} onClose={() => setDebtOpen(false)} />}
       {invoicesFor && active && <UnitInvoicesModal tenant={invoicesFor} property={active} issuer={issuer} db={db}
         canIssue={may("issue_invoices")} onClose={() => setInvoicesFor(null)} />}
@@ -3371,7 +3424,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       )}
       {trustFor && active && (
         <TrustLedgerModal propertyId={active.id} propertyName={active.name} propertyType={active.property_type}
-          tenants={(active.tenants || []).filter((x) => !x.covered_by).map((x) => ({ id: x.id, name: x.name, unit: x.unit, unit_type: (x as any).unit_type, deposit_amount: x.deposit_amount, vacant: isVacant(x) }))}
+          tenants={(active.tenants || []).filter((x) => !x.covered_by).map((x) => ({ id: x.id, name: x.name, unit: x.unit, unit_type: (x as any).unit_type, deposit_amount: x.deposit_amount, vacant: isVacant(x), contract_start: x.contract_start }))}
           meters={active.meters} issuer={issuer} db={db} focusTenantId={trustFor.tenantId}
           canIn={may("record_payments")} canOut={may("manage_expenses")} canDelete={may("undo_actions")}
           onClose={() => setTrustFor(null)} />
@@ -3813,6 +3866,15 @@ function TurnoverModal({ tenant, unitWord, onClose, onSubmit, vat }: {
     { deposit_amount: Number(d.deposit_amount) || 0, deposit_deductions: Number(d.deposit_deductions) || 0 },
     Math.round((rentOwed + carriedOwed) * 100) / 100
   );
+  /* (v122) ما يُقيَّد عند الحفظ — من الأرقام نفسها المعروضة في المخالصة */
+  const plan = depositPlan({ deposit: Number(d.deposit_amount) || 0, deductions: Number(d.deposit_deductions) || 0,
+    rentOwedGross: rentOwed, rentOwedCounter: st.amountDue, carriedOwed, vat });
+  const settledAt = (tenant as any).deposit_settled_at as string | null | undefined;
+  const [refundNow, setRefundNow] = useState(false);
+  /* وحدة أُخليت قبل v122 وتُفتح لتعديل بيانات الإخلاء (قراءة عداد مثلًا): لا تسوية مالية تلقائية — باختيار صريح فقط */
+  const wasVacant = isVacant(tenant);
+  const [settleNow, setSettleNow] = useState(!wasVacant);
+  const [refundMethod, setRefundMethod] = useState("transfer");
   const doneCount = list.filter((x) => x.done).length;
 
   return (
@@ -3872,6 +3934,38 @@ function TurnoverModal({ tenant, unitWord, onClose, onSubmit, vat }: {
         </div>
       </div>
 
+      {/* (v122) ما يُقيَّد في الدفاتر */}
+      {settledAt ? (
+        <p className="text-xs text-muted mt-2">سُوّي مبلغ الضمان لهذا العقد في {arDate(String(settledAt).slice(0, 10))} — لا يُقيَّد مرة أخرى.</p>
+      ) : (plan.applied > 0 || plan.damages > 0 || plan.refund > 0) && wasVacant && !settleNow ? (
+        <label className="mt-2 flex items-start gap-2 text-xs cursor-pointer rounded-xl p-3 border border-line bg-paper">
+          <input type="checkbox" className="w-4 h-4 mt-0.5 accent-[#1E9E6A]" checked={settleNow} onChange={(e) => setSettleNow(e.target.checked)} />
+          <span>قيّد تسوية الضمان في الدفاتر الآن (الإيجار المتأخر من الضمان دفعةً، والتلفيات دينًا) — لم تُقيَّد عند الإخلاء.</span>
+        </label>
+      ) : (plan.applied > 0 || plan.damages > 0 || plan.refund > 0) && (
+        <div className="rounded-xl p-3 mt-2 text-xs border border-line bg-paper leading-relaxed">
+          <div className="font-semibold text-sm mb-1">عند الحفظ يُسجَّل في الدفاتر</div>
+          {plan.rentGross > 0 && <div>• دفعة إيجار <b className="tabular-nums">{sar(plan.rentGross)}</b> «من مبلغ الضمان» — تدخل المحصَّل وتقرير المالك.</div>}
+          {plan.carried > 0 && <div>• سداد متأخرات سابقة <b className="tabular-nums">{sar(plan.carried)}</b> من الضمان.</div>}
+          {plan.damages > 0 && <div>• التلفيات <b className="tabular-nums">{sar(plan.damages)}</b> دينًا على المستأجر{plan.damagesPaid > 0 ? <>، ويُسدَّد منها <b className="tabular-nums">{sar(plan.damagesPaid)}</b> من الضمان (تعويض للمالك)</> : null}.</div>}
+          {(plan.rentLeftGross + plan.carriedLeft + plan.damagesLeft) > 0 && <div className="text-late">• يبقى على المستأجر <b className="tabular-nums">{sar(plan.rentLeftGross + plan.carriedLeft + plan.damagesLeft)}</b> — يُسأل عن مصيره عند إعادة التأجير.</div>}
+          {plan.refund > 0 && (
+            <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" className="w-4 h-4 accent-[#1E9E6A]" checked={refundNow} onChange={(e) => setRefundNow(e.target.checked)} />
+                <span>رددتُ الباقي <b className="tabular-nums">{sar(plan.refund)}</b> للمستأجر الآن</span>
+              </label>
+              {refundNow && (
+                <select className="fld !py-1 !text-xs w-auto" value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}>
+                  <option value="transfer">تحويل بنكي</option><option value="cash">نقدًا</option><option value="cheque">شيك</option><option value="other">أخرى</option>
+                </select>
+              )}
+              {!refundNow && <span className="text-muted">(وإلا يبقى أمانة باسمه وتسجّل ردّه لاحقًا)</span>}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* قائمة التحقّق */}
       <div className="mt-4">
         <div className="flex items-center justify-between mb-2">
@@ -3897,7 +3991,7 @@ function TurnoverModal({ tenant, unitWord, onClose, onSubmit, vat }: {
       <div className="flex gap-2 mt-5">
         <button type="button" data-shell-cancel className="btn btn-ghost flex-1 justify-center" onClick={onClose}>إلغاء</button>
         <button type="button" className="btn btn-gold flex-1 justify-center"
-          onClick={() => onSubmit({ ...d, checklist: list })}>تسجيل الإخلاء</button>
+          onClick={() => onSubmit({ ...d, checklist: list, _plan: settledAt || !settleNow ? undefined : plan, _refundNow: refundNow, _refundMethod: refundMethod })}>تسجيل الإخلاء</button>
       </div>
     </Shell>
   );
@@ -4705,6 +4799,10 @@ function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = 
               <span><b>الأتعاب شاملة ضريبة القيمة المضافة</b> — افتراضيًّا الضريبة (15%) تُضاف فوق الأتعاب. فعّل هذا إن كان اتفاقك مع المالك «{d.mgmt_fee_mode === "fixed" ? "المبلغ" : "النسبة"} شامل الضريبة».
                 الضريبة على أتعاب الإدارة واجبة حتى للعقار السكني — وتُفرض فقط إن كان لمكتبك رقم ضريبي صحيح في الإعدادات.</span>
             </label>
+          )}
+          {/* (v123) «كل فترة على نسبتها» */}
+          {initial?.id && (String(initial.mgmt_fee_pct ?? "") !== String(d.mgmt_fee_pct ?? "") || (initial.mgmt_fee_mode || "pct") !== (d.mgmt_fee_mode || "pct") || String(initial.mgmt_fee_amount ?? "") !== String(d.mgmt_fee_amount ?? "")) && (
+            <p className="text-[11px] text-[#8a5a11] mt-1.5">يسري التغيير على كشوف الشهر الجاري وما بعده — الأشهر المنتهية تبقى على الإعداد السابق.</p>
           )}
         </Field>
 
@@ -5539,9 +5637,11 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
     setFeeBusy(true); setErr(null);
     try {
       const { data, expenses, pastVat } = await fetchPeriod();
-      const RF = ownerReportFinance(property as any, { from, to }, data as any, issuer || {}, { expenses, fee_pct: (property as any).mgmt_fee_pct, pastVat });
+      /* (v123) فاتورة الأتعاب بنسبة الفترة لا بالنسبة الحالية */
+      const pf: any = feeAt(property as any, await loadFeeHistory(supabase, [property.id]), to);
+      const RF = ownerReportFinance(pf, { from, to }, data as any, issuer || {}, { expenses, fee_pct: pf.mgmt_fee_pct, pastVat });
       const calc = feeInvoiceCalc({ basis: RF.basis, pct: RF.feeSpec.pct, fixed: RF.feeSpec.fixed, times: RF.feeSpec.times,
-                                    officeVatValid: RF.feeVatRate > 0, vatRate: RF.feeVatRate || (Number(property.vat_rate) || 15), inclusive: !!(property as any).fee_vat_inclusive });
+                                    officeVatValid: RF.feeVatRate > 0, vatRate: RF.feeVatRate || (Number(property.vat_rate) || 15), inclusive: !!pf.fee_vat_inclusive });
       const gaps = feeInvoiceGaps(calc, property as any, issuer || {});
       /* (تدقيق الجزء 2 #3) التداخل لا التطابق الحرفي: فاتورة 1–9 ديسمبر ثم 1–31 ديسمبر كانت تُقبلان فتتكرر الأتعاب */
       const dup = (feeList || []).find((x) => x.doc_type === "invoice" && x.status !== "void" && x.period_from && x.period_to && x.period_from <= to && x.period_to >= from);
@@ -5629,8 +5729,10 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
     const pastQ = await supabase.from("past_tenancies").select("id, snapshot").eq("property_id", property.id).limit(1000);
     const termRentPaid = termRentPaidOf(property.tenants as any, allPaysRows as any);
     const pastVat = pastQ.error ? undefined : pastVatOf(pastQ.data as any);
-    openDoc(ownerReportHTML(property as any, { label, from, to }, payments, issuer || {},
-      { expenses, fee_pct: (property as any).mgmt_fee_pct, termRentPaid, pastVat }, mode));
+    /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة */
+    const pf: any = feeAt(property as any, await loadFeeHistory(supabase, [property.id]), to);
+    openDoc(ownerReportHTML(pf, { label, from, to }, payments, issuer || {},
+      { expenses, fee_pct: pf.mgmt_fee_pct, termRentPaid, pastVat }, mode));
     onClose();
   }
 

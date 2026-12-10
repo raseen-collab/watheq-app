@@ -80,6 +80,10 @@ export default async function PropertyPage() {
     .map((p: any) => effectiveVatProperty({ ...p, tenants: byProp[p.id] || [] }, profile.vat_number || null));
   const archived = (propsRaw || []).filter((p: any) => p.archived_at)
     .map((p: any) => ({ id: p.id as string, name: (p.name || "عقار") as string, archived_at: p.archived_at as string, units: (byProp[p.id] || []).length }));
+  /* (تدقيق 5 #8) كشوف الفترات السابقة تشمل المؤرشف لأشهره قبل الأرشفة — كان كشف أكتوبر لعقار
+     أُرشف في ديسمبر يصدر بلا تحصيله وأتعابه، ودفتر المكتب ما زال يحسبها */
+  const archivedFull = (propsRaw || []).filter((p: any) => p.archived_at)
+    .map((p: any) => effectiveVatProperty({ ...p, tenants: byProp[p.id] || [] }, profile.vat_number || null));
 
   // ثلاث حالات: مشترك = مستند نظيف · تجربة نشطة = سطر «أُنشئ عبر وثيق» · انتهت بلا اشتراك = علامة مائية
   const { trial, expired } = issuerMarks(productProfile(profile, "property"));
@@ -90,7 +94,7 @@ export default async function PropertyPage() {
 
   return <>
     <PropertyView dueSoonDays={(profile as any)?.due_soon_days} dueImminentDays={(profile as any)?.due_imminent_days} expiringDays={(profile as any)?.expiring_days} initial={properties} orgName={profile?.org_name || ""}
-    issuer={{ ...(profile || {}), trial, expired }} limits={limits} />
+    issuer={{ ...(profile || {}), trial, expired }} limits={limits} archivedFull={archivedFull} />
     <ArchivedProperties items={archived} />
   </>;
 }

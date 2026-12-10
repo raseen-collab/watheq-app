@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { tgSend } from "./telegram";
 import { requestCatAr, requestLocAr } from "./hoaMoney";
+import { pushToOffice, claimPushText, requestPushText } from "./push";
 
 /**
  * وثيق — تنبيه تليجرام فوري للمكتب حين يصل بلاغ من رابط خاص (3 أكتوبر 2026):
@@ -47,10 +48,17 @@ export async function notifyPortalEvent(db: SupabaseClient, kind: "tenant" | "ho
       if (!/Could not find|does not exist|schema cache/i.test(error.message || "")) console.error("portal notify info failed", error.message);
       return;
     }
-    const info = data as { chat_id?: string; place?: string; unit?: string; name?: string } | null;
-    if (!info?.chat_id) return;   // المكتب لم يربط تليجرام
-    const url = `https://app.watheqapp.com/dashboard/${kind === "tenant" ? (ev.type === "request" ? "property/maintenance" : "property") : "association"}`;
-    await tgSend(info.chat_id, portalNotifyText(kind, info, ev), [[{ text: "افتح اللوحة", url }]]);
+    const info = data as { chat_id?: string | null; place?: string; unit?: string; name?: string; office_id?: string; property_id?: string | null } | null;
+    if (!info) return;
+    const path = `/dashboard/${kind === "tenant" ? (ev.type === "request" ? "property/maintenance" : "property") : "association"}`;
+    const url = `https://app.watheqapp.com${path}`;
+    /* (v125) الإشعار على الجوال والمتصفح لمن فعّله — بجانب تليجرام لا بدله. قبل v125 لا office_id فلا إشعار */
+    const push = info.office_id
+      ? pushToOffice(db, { officeId: info.office_id, propertyId: info.property_id || null, perm: ev.type === "claim" ? "record_payments" : "edit_tenants" },
+          { ...(ev.type === "claim" ? claimPushText(info, ev.amount) : requestPushText(info, ev.urgent)), url: path })
+      : Promise.resolve(0);
+    const tg = info.chat_id ? tgSend(info.chat_id, portalNotifyText(kind, info, ev), [[{ text: "افتح اللوحة", url }]]) : Promise.resolve(null);
+    await Promise.all([push, tg]);
   })().catch((e) => console.error("portal notify failed", e?.message || e));
   await Promise.race([work, new Promise((r) => setTimeout(r, 2500))]);
 }

@@ -13,12 +13,12 @@ import { systemGap } from "@/lib/friendlyError";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { officeId } from "@/lib/office";
-import { sar, today } from "@/lib/utils";
+import { sar, today, countAr } from "@/lib/utils";
 import { arDate, openDoc, trustDocHTML } from "@/lib/documents";
 import { unitWordFor } from "@/lib/domain";
 import type { PropertyMeter } from "@/lib/meters";
-import { TRUST_KINDS, trustKindLabel, trustKindIcon, isTrustIn, isDepositKind, depositBalances, meterBalances, trustTotals, checkTrustDraft,
-  type TrustRow, type TrustKind } from "@/lib/trust";
+import { TRUST_KINDS, trustKindLabel, trustKindIcon, isTrustIn, isDepositKind, depositBalances, depositKey, meterBalances, trustTotals, checkTrustDraft,
+  type TrustRow, type TrustKind, type DepositBalance } from "@/lib/trust";
 
 const METHODS: { v: string; l: string }[] = [
   { v: "transfer", l: "تحويل بنكي" }, { v: "ejar", l: "منصة إيجار" }, { v: "cash", l: "نقدًا" },
@@ -26,7 +26,7 @@ const METHODS: { v: string; l: string }[] = [
 ];
 const methodL = (v?: string | null) => METHODS.find((m) => m.v === v)?.l || (v === "card" ? "بطاقة" : "أخرى");
 
-export type TrustTenant = { id: string; name?: string | null; unit?: string | null; unit_type?: string | null; deposit_amount?: number | null; vacant?: boolean };
+export type TrustTenant = { id: string; name?: string | null; unit?: string | null; unit_type?: string | null; deposit_amount?: number | null; vacant?: boolean; contract_start?: string | null };
 
 type Tab = "all" | "deposit" | "utility";
 
@@ -41,8 +41,12 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
   const supabase: any = useMemo(() => db || createClient(), [db]);
   const [rows, setRows] = useState<TrustRow[] | null>(null);
   const [tab, setTab] = useState<Tab>("all");
-  const [onlyTenant, setOnlyTenant] = useState<string | null>(focusTenantId || null);
+  /* مفتاح التصفية: «t:» وحدة حالية، «p:» مستأجر سابق (v122) */
+  const [onlyKey, setOnlyKey] = useState<string | null>(focusTenantId ? `t:${focusTenantId}` : null);
+  const onlyTenant = onlyKey?.startsWith("t:") ? onlyKey.slice(2) : null;
+  const setOnlyTenant = (id: string | null) => setOnlyKey(id ? `t:${id}` : null);
   const [adding, setAdding] = useState<TrustKind | null>(null);
+  const [preset, setPreset] = useState<Partial<Draft> | null>(null);
   const [editing, setEditing] = useState<TrustRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<null | { k: "ok" | "err"; m: string }>(null);
@@ -72,12 +76,19 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
   const totals = useMemo(() => trustTotals(all), [all]);
   const deps = useMemo(() => depositBalances(all), [all]);
   const mets = useMemo(() => meterBalances(all), [all]);
-  const heldOf = (tid?: string | null) => (tid ? deps.find((d) => d.tenant_id === tid)?.held || 0 : 0);
+  const heldOf = (tid?: string | null) => (tid ? deps.find((d) => d.tenant_id === tid && !d.past_tenancy_id)?.held || 0 : 0);
+  const heldOfPast = (pid?: string | null) => (pid ? deps.find((d) => d.past_tenancy_id === pid)?.held || 0 : 0);
+  /* (v122) مستأجرون سابقون ما زال لهم ضمان محتجز — يُردّ لهم باسمهم لا باسم المستأجر الحالي */
+  const pastHeld = deps.filter((d) => d.past_tenancy_id && d.held > 0.005);
+  /* (تدقيق 5 #5) ضمانات في العقود لم يُقيَّد استلامها — شاشة الأمانات كانت تقول «0» والمكتب يحتفظ بها */
+  const unrecorded = tenants.filter((t) => !t.vacant && Number(t.deposit_amount) > 0
+    && !all.some((r) => r.tenant_id === t.id && isDepositKind(r.kind)));
+  const unrecordedSum = unrecorded.reduce((a, t) => a + (Number(t.deposit_amount) || 0), 0);
   const meterBal = (m?: string | null) => mets.find((x) => x.meter === String(m || "").trim())?.balance || 0;
 
   const shown = all.filter((r) =>
     (tab === "all" || (tab === "deposit" ? isDepositKind(r.kind) : !isDepositKind(r.kind)))
-    && (!onlyTenant || r.tenant_id === onlyTenant));
+    && (!onlyKey || depositKey(r) === onlyKey || (onlyTenant && r.tenant_id === onlyTenant)));
 
   /* اقتراحات العداد: عدادات العقار الرئيسية + ما كُتب في قيود سابقة */
   const meterHints = useMemo(() => {
@@ -93,7 +104,7 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
   }
 
   async function save(d: Draft) {
-    const { errors, warnings } = checkTrustDraft(d, { today: today(), heldForTenant: heldOf(d.tenant_id), meterBalance: d.kind === "utility_out" ? meterBal(d.meter) : undefined });
+    const { errors, warnings } = checkTrustDraft(d, { today: today(), heldForTenant: d.past_tenancy_id ? heldOfPast(d.past_tenancy_id) : heldOf(d.tenant_id), meterBalance: d.kind === "utility_out" ? meterBal(d.meter) : undefined });
     if (errors.length) { flash("err", errors.join(" ")); return; }
     if (warnings.length && !(await wqConfirm(`${warnings.join("\n\n")}\n\nحفظ القيد؟`))) return;
     setBusy(true);
@@ -101,9 +112,10 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
       const uid = await officeId(supabase);
       if (!uid) throw new Error("انتهت الجلسة — سجّل الدخول مجددًا");
       const t = d.tenant_id ? tenantById.get(d.tenant_id) : null;
+      const past = d.past_tenancy_id ? deps.find((x) => x.past_tenancy_id === d.past_tenancy_id) : null;
       const row = {
-        user_id: uid, property_id: propertyId, tenant_id: d.tenant_id || null,
-        unit: (t?.unit ? String(t.unit) : "").slice(0, 40) || null,
+        user_id: uid, property_id: propertyId, tenant_id: past ? null : d.tenant_id || null, past_tenancy_id: past ? d.past_tenancy_id : null,
+        unit: (past ? past.unit : t?.unit ? String(t.unit) : "").slice(0, 40) || null,
         kind: d.kind, amount: Math.round(Number(d.amount) * 100) / 100, entry_on: d.entry_on, method: d.method || "transfer",
         party: d.party.trim().slice(0, 160) || null, meter: isDepositKind(d.kind) ? null : (d.meter.trim().slice(0, 60) || null),
         bill_period: isDepositKind(d.kind) ? null : (d.bill_period.trim().slice(0, 40) || null),
@@ -112,7 +124,7 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
       const { data, error } = await supabase.from("trust_ledger").insert(row).select("*").single();
       if (error) throw error;
       setRows([data as TrustRow, ...all]);
-      setAdding(null);
+      setAdding(null); setPreset(null);
       flash("ok", `سُجّل ${trustKindLabel(d.kind)} · سند ${(data as TrustRow).doc_no || ""}`);
       print(data as TrustRow);
     } catch (e) { flash("err", friendly(e)); } finally { setBusy(false); }
@@ -177,6 +189,27 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
           </div>
         </div>
 
+        {/* (v122) ضمانات العقود غير المقيّدة */}
+        {rows !== null && unrecorded.length > 0 && canIn && !adding && (
+          <div className="mt-3 rounded-xl border border-[#E7C877] bg-[#FFFBF0] p-3 text-xs">
+            <div className="font-semibold text-sm text-[#8a5a11]">في العقود مبالغ ضمان لم يُقيَّد استلامها: {countAr(unrecorded.length, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")} · {sar(unrecordedSum)} ريال</div>
+            <p className="text-muted mt-0.5">إن كان المكتب استلمها (قبل وثيق مثلًا) قيّدها هنا لتظهر أمانةً وتُسوّى عند الإخلاء.</p>
+            <div className="flex flex-col gap-1 mt-2">
+              {unrecorded.slice(0, 30).map((t) => (
+                <div key={t.id} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">{uw(t)} {t.unit || "—"}{t.name ? ` · ${t.name}` : ""} — <b className="tabular-nums">{sar(Number(t.deposit_amount))}</b></span>
+                  <button type="button" className="btn btn-ghost text-[11px] px-2 py-1 shrink-0" onClick={() => {
+                    const cs = String(t.contract_start || "").slice(0, 10);
+                    setPreset({ tenant_id: t.id, amount: String(t.deposit_amount), party: String(t.name || ""),
+                      entry_on: /^\d{4}-\d{2}-\d{2}$/.test(cs) && cs <= today() ? cs : today(), note: "استُلم قبل التسجيل في وثيق" });
+                    setAdding("deposit_in");
+                  }}>قيّد الاستلام</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* إضافة */}
         {kindsAllowed.length > 0 && !adding && (
           <div className="flex gap-2 flex-wrap mt-4">
@@ -189,8 +222,10 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
         )}
         {adding && (
           <TrustForm kind={adding} tenants={tenants} propertyType={propertyType} busy={busy} meterHints={meterHints}
-            defaultTenant={onlyTenant} heldOf={heldOf} meterBal={meterBal}
-            onCancel={() => setAdding(null)} onSave={save} />
+            defaultTenant={onlyTenant} heldOf={heldOf} meterBal={meterBal} preset={preset}
+            pastHeld={adding === "deposit_out" ? pastHeld : []} heldOfPast={heldOfPast}
+            defaultPast={onlyKey?.startsWith("p:") ? onlyKey.slice(2) : null}
+            onCancel={() => { setAdding(null); setPreset(null); }} onSave={save} />
         )}
         {meterHints.length > 0 && <datalist id="wq-trust-meters">{meterHints.map((m) => <option key={m} value={m} />)}</datalist>}
 
@@ -203,12 +238,13 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
                 <div className="flex flex-col gap-1 text-xs">
                   {deps.map((d) => {
                     const t = d.tenant_id ? tenantById.get(d.tenant_id) : null;
-                    const agreed = Number(t?.deposit_amount) || 0;
+                    const agreed = d.past_tenancy_id ? 0 : Number(t?.deposit_amount) || 0;
+                    const k = d.past_tenancy_id ? `p:${d.past_tenancy_id}` : d.tenant_id ? `t:${d.tenant_id}` : `u:${d.unit}`;
                     return (
-                      <button type="button" key={(d.tenant_id || "") + d.unit} className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-right hover:bg-paper ${onlyTenant && onlyTenant === d.tenant_id ? "bg-paper2" : ""}`}
-                        onClick={() => { setOnlyTenant(d.tenant_id && onlyTenant !== d.tenant_id ? d.tenant_id : null); setTab("deposit"); }}>
-                        <span className="min-w-0 truncate">{uw(t)} {d.unit || "—"}{(t?.name || d.party) ? ` · ${t?.name || d.party}` : ""}</span>
-                        <span className="shrink-0 tabular-nums"><b>{sar(d.held)}</b>{d.refunded > 0 ? <span className="text-muted"> (رُدّ {sar(d.refunded)})</span> : null}
+                      <button type="button" key={k} className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-right hover:bg-paper ${onlyKey === k ? "bg-paper2" : ""}`}
+                        onClick={() => { setOnlyKey(onlyKey === k || k.startsWith("u:") ? null : k); setTab("deposit"); }}>
+                        <span className="min-w-0 truncate">{d.past_tenancy_id ? <span className="text-muted">سابق · </span> : null}{uw(t)} {d.unit || "—"}{(d.past_tenancy_id ? d.party : t?.name || d.party) ? ` · ${d.past_tenancy_id ? d.party : t?.name || d.party}` : ""}</span>
+                        <span className="shrink-0 tabular-nums"><b>{sar(d.held)}</b>{d.refunded > 0 ? <span className="text-muted"> (رُدّ {sar(d.refunded)})</span> : null}{d.applied > 0 ? <span className="text-muted"> (خُصم {sar(d.applied)})</span> : null}
                           {agreed > 0 && Math.abs(agreed - d.received) > 0.005 ? <span className="text-[#8a5a11]"> · المتفق {sar(agreed)}</span> : null}</span>
                       </button>
                     );
@@ -237,10 +273,11 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
           {([["all", "الكل"], ["deposit", "الضمان"], ["utility", "الفواتير المشتركة"]] as [Tab, string][]).map(([k, l]) => (
             <button key={k} className={`btn text-xs ${tab === k ? "btn-primary" : "btn-ghost"}`} onClick={() => setTab(k)}>{l}</button>
           ))}
-          {focusT && (
+          {(focusT || onlyKey?.startsWith("p:")) && (
             <span className="inline-flex items-center gap-1 text-xs bg-paper2 rounded-full px-2.5 py-1">
-              {uw(focusT)} {focusT.unit || "—"}{focusT.name ? ` · ${focusT.name}` : ""}
-              <button className="text-muted" onClick={() => setOnlyTenant(null)} aria-label="إظهار كل الوحدات">✕</button>
+              {focusT ? <>{uw(focusT)} {focusT.unit || "—"}{focusT.name ? ` · ${focusT.name}` : ""}</>
+                : (() => { const p = deps.find((x) => `p:${x.past_tenancy_id}` === onlyKey); return <>سابق · {p?.unit || "—"}{p?.party ? ` · ${p.party}` : ""}</>; })()}
+              <button className="text-muted" onClick={() => setOnlyKey(null)} aria-label="إظهار كل الوحدات">✕</button>
             </span>
           )}
         </div>
@@ -256,6 +293,7 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
             {shown.map((r) => {
               const t = r.tenant_id ? tenantById.get(r.tenant_id) : null;
               const inn = isTrustIn(r.kind);
+              const appliedRow = r.kind === "deposit_applied";
               return (
                 <div key={r.id} className="rounded-xl border border-line bg-paper p-3">
                   <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
@@ -265,13 +303,14 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
                       <div className="text-xs text-muted">
                         {arDate(r.entry_on)} · {methodL(r.method)}{r.meter ? ` · عداد ${r.meter}` : ""}{r.bill_period ? ` · ${r.bill_period}` : ""}{r.reference ? ` · مرجع ${r.reference}` : ""}{r.note ? ` · ${r.note}` : ""}
                       </div>
-                      {r.doc_no && <div className="text-xs text-deep mt-0.5">🧾 {inn ? "سند قبض" : "سند صرف"} <span dir="ltr" className="font-mono">{r.doc_no}</span></div>}
+                      {r.doc_no && <div className="text-xs text-deep mt-0.5">🧾 {inn ? "سند قبض" : appliedRow ? "قيد تسوية" : "سند صرف"} <span dir="ltr" className="font-mono">{r.doc_no}</span>{r.past_tenancy_id ? <span className="text-muted"> · مستأجر سابق</span> : null}</div>}
                     </div>
                     <div dir="ltr" className={`font-bold text-sm shrink-0 tabular-nums ${inn ? "text-[#137a50]" : "text-late"}`}>{inn ? "+" : "−"}{sar(Math.abs(Number(r.amount)))}</div>
                     <div className="flex gap-1 shrink-0 w-full sm:w-auto justify-end">
                       <button className="btn btn-ghost text-xs px-2" title="طباعة السند" onClick={() => print(r)}>🖨</button>
                       {(canIn || canOut) && <button className="btn btn-ghost text-xs px-2" title="تعديل التاريخ والمرجع والملاحظة" onClick={() => setEditing(editing?.id === r.id ? null : r)}>✎</button>}
-                      {canDelete && <button className="btn btn-ghost text-xs px-2 text-late" disabled={busy} onClick={() => remove(r)}>حذف</button>}
+                      {/* قيد الخصم يقابله دفعة في الدفتر — حذفه وحده يفصلهما؛ يُصحَّح بعكس الدفعة ثم إعادة القيد */}
+                      {canDelete && !appliedRow && <button className="btn btn-ghost text-xs px-2 text-late" disabled={busy} onClick={() => remove(r)}>حذف</button>}
                     </div>
                   </div>
                   {editing?.id === r.id && <TrustEdit r={r} busy={busy} onCancel={() => setEditing(null)} onSave={(p) => saveEdit(r, p)} />}
@@ -286,22 +325,26 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
   );
 }
 
-type Draft = { kind: TrustKind; tenant_id: string | null; amount: string; entry_on: string; method: string; party: string; meter: string; bill_period: string; reference: string; note: string };
+type Draft = { kind: TrustKind; tenant_id: string | null; past_tenancy_id?: string | null; amount: string; entry_on: string; method: string; party: string; meter: string; bill_period: string; reference: string; note: string };
 
-function TrustForm({ kind, tenants, propertyType, busy, meterHints, defaultTenant, heldOf, meterBal, onSave, onCancel }: {
+function TrustForm({ kind, tenants, propertyType, busy, meterHints, defaultTenant, heldOf, meterBal, onSave, onCancel, preset, pastHeld = [], heldOfPast, defaultPast }: {
   kind: TrustKind; tenants: TrustTenant[]; propertyType?: string | null; busy: boolean; meterHints: string[];
   defaultTenant?: string | null; heldOf: (tid?: string | null) => number; meterBal: (m?: string | null) => number;
   onSave: (d: Draft) => void; onCancel: () => void;
+  preset?: Partial<Draft> | null; pastHeld?: DepositBalance[]; heldOfPast?: (pid?: string | null) => number; defaultPast?: string | null;
 }) {
   const dep = isDepositKind(kind);
   const firstT = defaultTenant ? tenants.find((t) => t.id === defaultTenant) : null;
+  const firstP = defaultPast ? pastHeld.find((x) => x.past_tenancy_id === defaultPast) : null;
   const [d, setD] = useState<Draft>({
-    kind, tenant_id: firstT?.id || null, amount: "", entry_on: today(), method: "transfer",
-    party: kind === "utility_out" ? "" : String(firstT?.name || ""), meter: meterHints.length === 1 ? meterHints[0] : "", bill_period: "", reference: "", note: "",
+    kind, tenant_id: firstP ? null : firstT?.id || null, past_tenancy_id: firstP?.past_tenancy_id || null,
+    amount: firstP ? String(firstP.held) : "", entry_on: today(), method: "transfer",
+    party: kind === "utility_out" ? "" : String(firstP?.party || firstT?.name || ""), meter: meterHints.length === 1 ? meterHints[0] : "", bill_period: "", reference: "", note: "",
+    ...(preset || {}),
   });
   const set = (p: Partial<Draft>) => setD((c) => ({ ...c, ...p }));
   const occupied = tenants.filter((t) => !t.vacant || (dep && kind === "deposit_out"));
-  const held = heldOf(d.tenant_id);
+  const held = d.past_tenancy_id ? (heldOfPast ? heldOfPast(d.past_tenancy_id) : 0) : heldOf(d.tenant_id);
   const bal = meterBal(d.meter);
   const t = d.tenant_id ? tenants.find((x) => x.id === d.tenant_id) : null;
   const agreed = Number(t?.deposit_amount) || 0;
@@ -312,15 +355,26 @@ function TrustForm({ kind, tenants, propertyType, busy, meterHints, defaultTenan
       <div className="grid sm:grid-cols-2 gap-2">
         {kind !== "utility_out" && (
           <label className="block"><span className="block text-xs font-semibold mb-1">الوحدة{dep ? "" : <span className="font-normal text-muted"> — اختياري</span>}</span>
-            <select className="fld" value={d.tenant_id || ""} onChange={(e) => {
-              const nt = tenants.find((x) => x.id === e.target.value);
-              set({ tenant_id: e.target.value || null, party: nt?.name ? String(nt.name) : d.party,
+            <select className="fld" value={d.past_tenancy_id ? `p:${d.past_tenancy_id}` : d.tenant_id || ""} onChange={(e) => {
+              const v = e.target.value;
+              if (v.startsWith("p:")) {
+                const p = pastHeld.find((x) => x.past_tenancy_id === v.slice(2));
+                set({ tenant_id: null, past_tenancy_id: v.slice(2), party: p?.party || d.party, amount: !d.amount && p ? String(p.held) : d.amount });
+                return;
+              }
+              const nt = tenants.find((x) => x.id === v);
+              set({ tenant_id: v || null, past_tenancy_id: null, party: nt?.name ? String(nt.name) : d.party,
                 amount: kind === "deposit_in" && !d.amount && Number(nt?.deposit_amount) > 0 ? String(nt?.deposit_amount) : kind === "deposit_out" && !d.amount && heldOf(nt?.id) > 0 ? String(heldOf(nt?.id)) : d.amount });
             }}>
               <option value="">— اختر —</option>
               {occupied.map((x) => <option key={x.id} value={x.id}>{unitWordFor(x.unit_type, propertyType)} {x.unit || "—"}{x.name ? ` · ${x.name}` : ""}</option>)}
+              {pastHeld.length > 0 && (
+                <optgroup label="مستأجرون سابقون لهم ضمان">
+                  {pastHeld.map((x) => <option key={x.past_tenancy_id!} value={`p:${x.past_tenancy_id}`}>{x.unit || "—"}{x.party ? ` · ${x.party}` : ""} — {sar(x.held)}</option>)}
+                </optgroup>
+              )}
             </select>
-            {kind === "deposit_out" && d.tenant_id && <span className="block text-[11px] text-muted mt-0.5">المحتفظ به لهذه الوحدة: {sar(held)} ريال</span>}
+            {kind === "deposit_out" && (d.tenant_id || d.past_tenancy_id) && <span className="block text-[11px] text-muted mt-0.5">المحتفظ به لهذه الوحدة: {sar(held)} ريال</span>}
             {kind === "deposit_in" && agreed > 0 && <span className="block text-[11px] text-muted mt-0.5">مبلغ الضمان المكتوب في بيانات الوحدة: {sar(agreed)} ريال</span>}
           </label>
         )}

@@ -295,6 +295,44 @@ export function sandboxClient(store: SandboxStore) {
           reference: args.p_reference ?? null, note: args.p_note ?? null });
         return { data: { changed: true, payment_id: pay.id, amount: amt, delta }, error: null };
       }
+      /* (v122) تسوية الضمان عند الإخلاء — نسخة مبسّطة من الدالة: دفعة إيجار، والتلفيات دين يُسدَّد منها ما يغطيه الضمان، وقيود الأمانات */
+      if (fn === "watheq_settle_deposit") {
+        const t: any = store.tenants.find((x) => x.id === args.p_tenant);
+        if (!t) return { data: null, error: { message: "الوحدة غير موجودة" } };
+        if (t.deposit_settled_at) return { data: null, error: { message: "سُوّي مبلغ الضمان لهذا العقد من قبل — لا يُسوّى مرتين" } };
+        const n = (k: string) => r2(Number(args[k]) || 0);
+        const applied = r2(n("p_rent_gross") + n("p_carried") + n("p_damages_paid"));
+        if (applied + n("p_refund") > n("p_deposit") + 0.005) return { data: null, error: { message: "المخصوم والمردود أكبر من مبلغ الضمان" } };
+        const out: any = {};
+        if (n("p_rent") > 0) {
+          const r = await api.rpc("watheq_record_payment", { p_tenant: t.id, p_amount: n("p_rent"), p_method: "other", p_note: "من مبلغ الضمان عند الإخلاء", p_paid_on: args.p_on, p_reference: "الضمان" });
+          if (r.error) return r; out.rent_payment_id = (r.data as any)?.payment_id;
+        }
+        if (n("p_deductions") > 0) t.carried_debt = r2((Number(t.carried_debt) || 0) + n("p_deductions"));
+        const car = r2(n("p_carried") + n("p_damages_paid"));
+        if (car > 0) {
+          const r = await api.rpc("watheq_record_carried_payment", { p_tenant: t.id, p_amount: car, p_paid_on: args.p_on, p_method: "other", p_reference: "الضمان" });
+          if (r.error) return r; out.carried_payment_id = (r.data as any)?.payment_id;
+          const pay = store.payments.find((x) => x.id === out.carried_payment_id); if (pay) pay.note = "من مبلغ الضمان";
+        }
+        const tl: any[] = (store.trust_ledger ||= []);
+        const held = Math.max(0, r2(tl.filter((x) => x.tenant_id === t.id).reduce((a, x) => a + (x.kind === "deposit_in" ? 1 : x.kind === "deposit_out" || x.kind === "deposit_applied" ? -1 : 0) * Math.abs(Number(x.amount) || 0), 0)));
+        const tApplied = Math.min(applied, held);
+        const mk = (kind: string, amount: number, note: string, method: string) => {
+          const no = `TV-${String(tl.filter((x) => x.doc_no && String(x.doc_no).startsWith("TV-")).length + 1).padStart(5, "0")}`;
+          tl.unshift({ id: `sb_tr_${Math.random().toString(36).slice(2, 10)}`, property_id: t.property_id, tenant_id: t.id, unit: t.unit, kind, amount,
+            entry_on: args.p_on, method, party: t.name, note, doc_no: no, created_at: new Date().toISOString() });
+          return no;
+        };
+        if (tApplied > 0) out.trust_applied_doc = mk("deposit_applied", tApplied, "خُصم من الضمان عند الإخلاء", "other");
+        out.trust_applied = tApplied;
+        const tRefund = args.p_refund_now ? Math.min(n("p_refund"), Math.max(0, r2(held - tApplied))) : 0;
+        if (tRefund > 0) out.trust_refund_doc = mk("deposit_out", tRefund, "ردّ باقي الضمان عند الإخلاء", args.p_refund_method || "transfer");
+        out.trust_refund = tRefund;
+        Object.assign(t, { deposit_amount: n("p_deposit"), deposit_deductions: n("p_deductions"), deposit_settled_at: new Date().toISOString() });
+        out.debt_left = r2(Number(t.carried_debt) || 0);
+        return { data: out, error: null };
+      }
       if (fn === "watheq_relet_unit") {
         const t = store.tenants.find((x) => x.id === args.p_tenant);
         if (!t) return { data: null, error: { message: "الوحدة غير موجودة" } };
@@ -310,6 +348,11 @@ export function sandboxClient(store: SandboxStore) {
         for (const x of store.payments) if (x.tenant_id === t.id) {
           x.past_tenancy_id = arch.id; x.payer_name = x.payer_name || t.name; x.unit_label = x.unit_label || t.unit; x.tenant_id = null; moved++;
         }
+        /* (v122) قيود أمانات السابق تنتقل معه */
+        for (const x of (store.trust_ledger || []) as any[]) if (x.tenant_id === t.id) {
+          x.past_tenancy_id = arch.id; x.party = x.party || t.name; x.unit = x.unit || t.unit; x.tenant_id = null;
+        }
+        (t as any).deposit_settled_at = null;
         const keep = ["name","phone","national_id","rent_amount","contract_start","payment_frequency","contract_periods","contract_end",
           "billing_anchor_day","contract_no","calendar","vat_mode","first_due","unit_type","rooms","baths","acs","elec_account",
           "water_account","meter_elec_in","meter_water_in","deposit_amount","unit"];

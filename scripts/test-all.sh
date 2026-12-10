@@ -56,6 +56,7 @@ npx esbuild lib/listings.ts --bundle --format=cjs --platform=node --alias:@=. --
 npx esbuild lib/maintenance.ts  --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/maint.js
 npx esbuild lib/office-ledger.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/office-ledger.js
 npx esbuild lib/owner-account.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/owner-account.js
+npx esbuild lib/push.ts --bundle --format=cjs --platform=node --alias:@=. --external:web-push --outfile=/tmp/b/push.js
 npx esbuild lib/portalNotify.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/pnotify.js --external:./telegram
 npx esbuild lib/pricing.ts      --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/pricing.js
 npx esbuild lib/pricing.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/pricing.js

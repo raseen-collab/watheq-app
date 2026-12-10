@@ -147,6 +147,23 @@ export type DigestData = {
   hasProps: boolean;
 };
 
+/**
+ * (v125) سطر الملخّص على الجوال/المتصفح — قصير (شاشة القفل) وبلا أسماء مستأجرين.
+ * مثال: «متأخر 3 (12,500 ريال) · يستحق خلال 3 أيام 2 · ينتهي 1 · مهام 1».
+ */
+export function digestPushText(d: DigestData): { title: string; body: string; url: string; tag: string } {
+  const n = (x: number) => Number(x || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const parts: string[] = [];
+  if (d.late.count) parts.push(`متأخر ${n(d.late.count)} (${n(d.late.total)} ريال)`);
+  if (d.dueSoon.items.length) parts.push(`يستحق قريبًا ${n(d.dueSoon.items.length)}`);
+  if (d.expiring.length) parts.push(`عقود تنتهي ${n(d.expiring.length)}`);
+  if (d.tasks?.length) parts.push(`مهام ${n(d.tasks.length)}`);
+  if (d.hoa.length) parts.push("تنبيهات الجمعية");
+  if (d.compliance.length) parts.push("التزامات المكتب");
+  if (d.yesterday && d.yesterday.count) parts.unshift(`حُصّل أمس ${n(d.yesterday.amount)} ريال`);
+  return { title: "☀️ ملخص اليوم — وثيق", body: parts.join(" · ") || "لا جديد اليوم", url: "/dashboard/property", tag: "digest" };
+}
+
 /** هل في الملخّص ما يستحق إرساله؟ (نفس شرط الإرسال السابق) */
 export function digestHasNews(d: DigestData): boolean {
   /* (محاكاة 10 ديسمبر) المهام وحدها تكفي للإرسال — نموذج المهمة يَعِد بظهورها في تليجرام حتى تُغلق */

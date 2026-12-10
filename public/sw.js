@@ -26,3 +26,43 @@ self.addEventListener("activate", (event) => {
     })()
   );
 });
+
+/* ============================================================
+   (v125 — 10 ديسمبر 2026) إشعارات الجوال والمتصفح (Web Push)
+   الحمولة من lib/push.ts: { title, body, url, tag } — والرابط داخل وثيق فقط.
+   ============================================================ */
+self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { body: event.data ? event.data.text() : "" }; }
+  const title = String(d.title || "وثيق").slice(0, 80);
+  event.waitUntil(self.registration.showNotification(title, {
+    body: String(d.body || "").slice(0, 240),
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    dir: "rtl",
+    lang: "ar",
+    data: { url: typeof d.url === "string" ? d.url : "/dashboard" },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  let target = "/dashboard";
+  try {
+    const u = new URL((event.notification.data && event.notification.data.url) || "/dashboard", self.location.origin);
+    if (u.origin === self.location.origin) target = u.href;   // لا يُفتح رابط خارجي من إشعار أبدًا
+  } catch (e) { /* رابط غير صالح: اللوحة */ }
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const w of wins) {
+      if (w.url.startsWith(self.location.origin)) {
+        await w.focus();
+        if ("navigate" in w) { try { await w.navigate(target); } catch (e) { /* صفحة لا تسمح */ } }
+        return;
+      }
+    }
+    await self.clients.openWindow(target);
+  })());
+});
