@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase-server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import SettingsView, { StaffAccount } from "@/components/SettingsView";
+import PushToggle from "@/components/PushToggle";
 import { getOffice } from "@/lib/office";
 
 export const metadata = { title: "الإعدادات — وثيق" };
@@ -38,6 +39,8 @@ export default async function SettingsPage() {
         </div>
         {/* (28 نوفمبر) حساب الموظف نفسه: بريده وتغيير كلمة مروره */}
         <div className="text-right mt-6"><StaffAccount /></div>
+        {/* (v125) الموظف يفعّل الإشعارات على جهازه — يصله ما تسمح به صلاحيته */}
+        <div className="text-right mt-6"><PushToggle /></div>
       </main>
     );
   }

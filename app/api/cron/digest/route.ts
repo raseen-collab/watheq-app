@@ -4,6 +4,8 @@ import { allExpired } from "@/lib/entitlements";
 import * as Sentry from "@sentry/nextjs";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import { sendTelegram, tgSend } from "@/lib/telegram";
+import { pushConfigured, pushToOffice } from "@/lib/push";
+import { digestPushText } from "@/lib/digest";
 import { formatDigest, digestButtons, digestHasNews, unitText, type DigestData, type DigestItem } from "@/lib/digest";
 import { statusWindows, renewalDue } from "@/lib/contract-state";
 import { contractState, withVat, nextInstallmentDue } from "@/lib/contracts";
@@ -77,13 +79,22 @@ export async function GET(req: Request) {
   const { data: staff } = await db.from("team_members").select("member_id");
   const staffIds = new Set((staff || []).map((x: any) => String(x.member_id)));
 
-  const { data: profiles } = await db
+  /* (v125) مكاتب فعّل صاحبها إشعار الجوال/المتصفح — يصلها ملخّص قصير ولو لم تربط تليجرام */
+  const pushOwners = new Set<string>();
+  if (pushConfigured()) {
+    try {
+      const { data: subs } = await db.from("push_subscriptions").select("office_id, user_id").limit(5000);
+      for (const x of (subs || []) as any[]) if (x.office_id && x.office_id === x.user_id) pushOwners.add(String(x.office_id));
+    } catch { /* قبل v125 */ }
+  }
+  const { data: profilesRaw } = await db
     .from("profiles")
     /* «*» لا قائمة أعمدة: account_type وhoa_plan (v67) يحدّدان انتهاء الحساب المزدوج،
        وقائمة تذكر hoa_plan تُسقط الملخّص كله إن شُغّل الكود قبل الترحيل */
     .select("*")
-    .not("telegram_chat_id", "is", null)
-    .eq("notify_enabled", true);
+    .eq("notify_enabled", true)
+    .limit(5000);
+  const profiles = (profilesRaw || []).filter((p: any) => p.telegram_chat_id || pushOwners.has(String(p.id)));
 
   let sent = 0, failed = 0;
   /**
@@ -253,6 +264,13 @@ export async function GET(req: Request) {
     };
     if (!digestHasNews(data)) return "skip";
 
+    /* (v125) سطر واحد على الجوال/المتصفح لصاحب المكتب — التفاصيل في اللوحة أو تليجرام */
+    let pushed = 0;
+    if (pushOwners.has(String(p.id))) pushed = await pushToOffice(db, { officeId: String(p.id), perm: "view_financials", ownerOnly: true }, digestPushText(data));
+    if (!p.telegram_chat_id) {
+      if (pushed > 0) { await db.from("profiles").update({ last_digest_at: new Date().toISOString() }).eq("id", p.id); return "sent"; }
+      return "skip";
+    }
     /* حد تليجرام 4096: القصّ الآمن نفسه المستعمل في تقارير البوت */
     const r = await tgSend(p.telegram_chat_id as string, tgClip(formatDigest(data)), digestButtons(!!props?.length));
     if (r.ok) {
