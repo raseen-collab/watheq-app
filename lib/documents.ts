@@ -3231,6 +3231,62 @@ export type OwnerStatementSection = {
   pastVat?: PastVat;
 };
 
+/**
+ * (v121) «حركة الفترة» لحساب المالك الجاري = «المستحق تحويله للمالك» لهذه الأقسام في الفترة،
+ * بالمعادلة نفسها حرفيًّا في ownerConsolidatedStatementHTML (الصافي + ما دفعه المالك − ما استلمه مباشرة).
+ * موجب = للمالك · سالب = للمكتب على المالك.
+ */
+export function ownerSectionsDelta(sections: OwnerStatementSection[], period: { from: string; to: string }, issuer: Issuer = {}) {
+  let net = 0, ownerPaid = 0, direct = 0;
+  for (const s0 of sections) {
+    const s = { ...s0, expenses: (s0.expenses || []).filter(isBillable) };
+    const collected = s.payments.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+    const vt = vatOfPayments(s.property, s.payments as any[], s.pastVat);
+    const fin = ownerNet(collected + vt.onTop, s.expenses,
+      (s.property as any).mgmt_fee_mode === "fixed" ? feeSpecOf(s.property as any, feeTimes(s.property as any, period.from, period.to)) : { pct: s.fee_pct ?? (s.property as any).mgmt_fee_pct ?? null, inclusive: !!(s.property as any).fee_vat_inclusive },
+      vt.inside + vt.onTop, feeVatRateOf(issuer, s.property));
+    net += fin.net;
+    ownerPaid += s.expenses.filter((e: any) => e.paid_by === "owner").reduce((b: number, e: any) => b + (Number(e.amount) || 0), 0);
+    direct += directToOwnerOf((s.payments || []) as any[]);
+  }
+  const r2x = (n: number) => Math.round(n * 100) / 100;
+  return { net: r2x(net), ownerPaid: r2x(ownerPaid), direct: r2x(direct), value: ownerTransferOf(r2x(net), r2x(ownerPaid), r2x(direct)).value };
+}
+
+/** (v121) قسم «حسابك معنا» — يُمرَّر للكشف المجمّع ورابط المالك */
+export type OwnerAccountBlock = {
+  /** بداية الحساب الجاري (الرصيد الافتتاحي) — null = لم يُحدَّد: يُعرض حساب الفترة وحدها */
+  asOf: string | null;
+  opening: number;
+  /** المرحَّل إلى بداية الفترة (الافتتاحي + حركات ما قبلها − تحويلات ما قبلها) */
+  carryIn: number;
+  /** حركة الفترة (المستحق تحويله في الفترة) */
+  delta: number;
+  transfers: { transferred_on: string; direction: string; amount: number; voucher_no?: string | null; reference?: string | null; method?: string | null }[];
+  closing: number;
+};
+const OT_METHOD: Record<string, string> = { transfer: "حوالة بنكية", cash: "نقدًا", cheque: "شيك", other: "أخرى" };
+export function ownerAccountHTML(a: OwnerAccountBlock): string {
+  a = scrub(a);
+  const sign = (v: number) => (v >= 0 ? "للمالك" : "على المالك");
+  const rows = a.transfers.map((x) => {
+    const out = x.direction === "to_owner";
+    const amt = Number(x.amount) || 0;
+    /* أثر القيد على رصيد المالك: التحويل له يُنقصه، والعكس (مبلغ سالب) يردّه */
+    const eff = out ? -amt : amt;
+    return `<tr><td>${arDate(x.transferred_on)}</td><td>${amt < 0 ? "عكس: " : ""}${out ? "تحويل للمالك" : "مبلغ استلمه المكتب من المالك"}${x.method ? ` · ${OT_METHOD[x.method] || ""}` : ""}${x.reference ? ` · مرجع ${x.reference}` : ""}</td><td dir="ltr">${x.voucher_no || "—"}</td><td class="num">${eff >= 0 ? "+" : "−"}${sar(Math.abs(eff))}</td></tr>`;
+  }).join("");
+  return `
+<h1 style="font-size:1rem">حسابك معنا (الحساب الجاري)</h1>
+<table>
+  <tr><td>${a.asOf ? `المرحَّل من قبل الفترة${a.asOf ? ` (الحساب منذ ${arDate(a.asOf)})` : ""}` : "المرحَّل من قبل الفترة"}</td><td class="num">${a.asOf ? `${sar(Math.abs(a.carryIn))} ${sign(a.carryIn)}` : "— (لم يُحدَّد رصيد افتتاحي)"}</td></tr>
+  <tr><td>المستحق تحويله عن هذه الفترة</td><td class="num">${sar(Math.abs(a.delta))} ${sign(a.delta)}</td></tr>
+  ${rows ? `<tr><td colspan="2" style="padding:0"><table style="margin:0"><tr><th>التاريخ</th><th>الحركة</th><th>السند</th><th>المبلغ</th></tr>${rows}</table></td></tr>` : `<tr><td>التحويلات في الفترة</td><td class="num">لا تحويلات</td></tr>`}
+  <tr><td><b>الرصيد في نهاية الفترة</b></td><td class="num"><b>${sar(Math.abs(a.closing))} ${a.closing >= 0 ? "للمالك عند المكتب" : "للمكتب على المالك"}</b></td></tr>
+</table>
+<p class="sub" style="font-size:.78rem">الرصيد = المرحَّل + المستحق عن الفترة − ما حُوِّل للمالك + ما استلمه المكتب من المالك.${a.asOf ? "" : " بلا رصيد افتتاحي يُحسب على هذه الفترة وحدها."}</p>`;
+}
+
 export function ownerConsolidatedStatementHTML(
   ownerName: string,
   sections: OwnerStatementSection[],
@@ -3238,6 +3294,8 @@ export function ownerConsolidatedStatementHTML(
   issuer: Issuer = {},
   /** full: كل شيء · brief: بلا سجل الوحدات · arrears: المتأخر والمستحق فقط */
   detail: "full" | "brief" | "arrears" = "full",
+  /** (v121) قسم «حسابك معنا» — اختياري */
+  account?: OwnerAccountBlock | null,
 ) {
   // تعقيم المدخلات (انظر scrub أعلاه)
   ownerName = scrub(ownerName);
@@ -3418,6 +3476,7 @@ ${(() => { const tr = ownerTransferOf(T.net, ownerPaidAll, directAll); if (!tr.s
   return `<div class="note" style="border-inline-start-color:#B8791F;background:#FDF6E3">
   <b>${tr.label}: ${sar(tr.abs)} ريال</b> — الصافي أعلاه (${sar(T.net)}) ${parts}.
 </div>`; })()}
+${account ? ownerAccountHTML(account) : ""}
 
 <div class="box" style="margin:12px 0 6px">
   <!-- حقائق لا تقديرات: المستند يُسلَّم للمالك كبيان حساب -->
@@ -4370,6 +4429,47 @@ ${header("سند صرف", no, issuer, e.entry_on)}
 <div class="note" style="margin-top:6px">تاريخ التسجيل: ${arDate(e.created_at ? riyadhDate(e.created_at) : e.entry_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""} · رقم السند: <span dir="ltr">${no}</span></div>
 ${footer(issuer)}`;
   return SHELL(`سند صرف ${e.voucher_no || ""} — ${e.party || e.categoryLabel}`, body, markOf(issuer));
+}
+
+/**
+ * (v121) سند تحويل للمالك / استلام من المالك — سلسلة «OT-…» من «حساب المالك الجاري».
+ * التحويل للمالك = صرف من أمانة المالك عند المكتب؛ والاستلام منه = سداد عجز (مستحق للمكتب).
+ */
+export type OwnerTransferDoc = { voucher_no?: string | null; direction: string; amount: number; transferred_on: string;
+  method?: string | null; reference?: string | null; note?: string | null; created_at?: string | null; reverses?: string | null };
+export function ownerTransferVoucherHTML(e: OwnerTransferDoc, ownerName: string, issuer: Issuer = {}, balanceAfter?: number | null) {
+  e = scrub(e); ownerName = scrub(ownerName); issuer = scrub(issuer);
+  const who = issuerName(issuer) || "إدارة الأملاك";
+  const out = e.direction === "to_owner";
+  const amount = Math.abs(Number(e.amount) || 0);
+  const reversal = (Number(e.amount) || 0) < 0;
+  const no = e.voucher_no || "—";
+  const title = reversal ? "قيد عكس" : out ? "سند تحويل للمالك" : "سند استلام من المالك";
+  const issueTime = e.created_at ? riyadhTime(e.created_at) : "";
+  const body = `
+${header(title, no, issuer, e.transferred_on)}
+<h1>${title}</h1>
+<div class="sub">حساب المالك الجاري — ${ownerName}</div>
+${reversal ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:center;font-weight:800;padding:8px;margin:10px 0;border-radius:10px">عكسٌ لقيد سابق — يُلغي أثره على رصيد المالك</div>` : ""}
+<div class="box" style="margin-top:10px">
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${no}</span></div>
+  <div class="r"><span>التاريخ</span><span>${arDateH(e.transferred_on)}</span></div>
+  <div class="r"><span>${out ? "حُوِّل إلى" : "استُلم من"}</span><span style="font-weight:700">${ownerName}</span></div>
+  <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
+  <div class="r"><span>المبلغ بالحروف</span><span>${riyalsInWords(amount)}</span></div>
+  ${e.method ? `<div class="r"><span>الطريقة</span><span>${({ transfer: "حوالة بنكية", cash: "نقدًا", cheque: "شيك", other: "أخرى" } as Record<string, string>)[e.method] || "—"}</span></div>` : ""}
+  ${e.reference ? `<div class="r"><span>المرجع</span><span dir="ltr">${e.reference}</span></div>` : ""}
+  ${e.note ? `<div class="r"><span>ملاحظة</span><span style="overflow-wrap:anywhere;white-space:pre-line">${e.note}</span></div>` : ""}
+  ${typeof balanceAfter === "number" ? `<div class="r"><span>رصيد المالك بعد القيد</span><span>${sar(Math.abs(balanceAfter))} ريال ${balanceAfter >= 0 ? "للمالك عند المكتب" : "للمكتب على المالك"}</span></div>` : ""}
+</div>
+<div class="note">${out ? `تحويل من أمانة المالك المحصَّلة لدى ${who} — يُخصم من رصيده في «حسابك معنا».` : `مبلغ استلمه ${who} من المالك سدادًا لما عليه — يُضاف لرصيده.`} ليس فاتورة ضريبية.</div>
+<div class="sign">
+  <div>${out ? "توقيع المستلم (المالك أو وكيله)" : "توقيع المالك"}: ________________</div>
+  <div>عن ${who}<br><br>التوقيع والختم: ________________</div>
+</div>
+<div class="note" style="margin-top:6px">تاريخ التسجيل: ${arDate(e.created_at ? riyadhDate(e.created_at) : e.transferred_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""} · رقم السند: <span dir="ltr">${no}</span></div>
+${footer(issuer)}`;
+  return SHELL(`${title} ${e.voucher_no || ""} — ${ownerName}`, body, markOf(issuer));
 }
 
 /** سند القبض بالإنجليزية — المدخلات معقَّمة سلفًا في receiptHTML */
