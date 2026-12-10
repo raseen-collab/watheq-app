@@ -1,5 +1,6 @@
 "use client";
 import { wqConfirm } from "@/lib/confirm";
+import PushToggle from "./PushToggle";
 import { friendlyError } from "@/lib/friendlyError";
 import { useEffect, useState } from "react";
 import { subState } from "@/lib/subscription";
@@ -392,6 +393,8 @@ export default function SettingsView({ profile }: { profile: any }) {
       </>)}
 
       {tab === "alerts" && (<>
+      {/* (v125) إشعارات الجوال/المتصفح — لا يظهر قبل ضبط مفاتيح VAPID */}
+      <div className="mb-5"><PushToggle /></div>
       <section className="bg-white border border-line rounded-2xl p-6 mb-5">
         <div className="flex items-start justify-between gap-3 flex-wrap mb-1">
           <h2 className="font-semibold text-deep text-lg">📨 بوت تليجرام</h2>
