@@ -8,7 +8,7 @@ import { productState, LIMIT_MSG } from "./entitlements";
 import { groupedLines, unitText, shortName, dueWhen, paymentsAr, contractsAr, type DigestItem } from "@/lib/digest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { statusWindows, contractRemaining, excessOverRemaining } from "./contract-state";
-import { nextInstallmentDue, installmentAt, contractState, renewContract as renewFields, freqShort, applyPayment, defaultTermPeriods, splitVat, unitVatApplies, unitVat, withVat, type Frequency } from "@/lib/contracts";
+import { effectiveVatProperty, nextInstallmentDue, installmentAt, contractState, renewContract as renewFields, freqShort, applyPayment, defaultTermPeriods, splitVat, unitVatApplies, unitVat, withVat, type Frequency } from "@/lib/contracts";
 import { today as riyadhToday, waNumber, daysAr } from "@/lib/utils";
 import { annualRentRoll } from "@/lib/income";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -99,7 +99,8 @@ type Enriched = {
 /** يجلب كل مستأجري المالك مع حالتهم المحسوبة بنفس منطق اللوحة */
 async function enrichedTenants(db: DB, profile: any): Promise<{ properties: any[]; rows: Enriched[] }> {
   const { data: props } = await db.from("properties").select("*, tenants(*)").eq("user_id", profile.id).is("archived_at", null);   // (v117)
-  const properties = props || [];
+  /* (10 ديسمبر) الضريبة برقم ضريبي صحيح للمؤجّر فقط — كاللوحة */
+  const properties = (props || []).map((p: any) => effectiveVatProperty(p, profile?.vat_number || null));
   const rows: Enriched[] = [];
   properties.forEach((p: any) => {
     (p.tenants || []).forEach((t: any) => {
@@ -531,7 +532,7 @@ export async function renewContract(db: DB, profile: any, tenantId: string): Pro
   try {
     const { data: t } = await db.from("tenants").select("*").eq("id", tenantId).maybeSingle();
     if (!t) return { ok: false, msg: "العقد غير موجود." };
-    const { data: prop } = await db.from("properties").select("id,user_id,property_type,name,vat_enabled,vat_rate,vat_inclusive").eq("id", t.property_id).maybeSingle();
+    const { data: prop } = await db.from("properties").select("id,user_id,property_type,name,vat_enabled,vat_rate,vat_inclusive,rent_seller,owner_vat_number").eq("id", t.property_id).maybeSingle();
     if (!prop || String(prop.user_id) !== String(profile.id)) return { ok: false, msg: "غير مصرّح." };
     if (productState(profile, "property") === "expired") return { ok: false, msg: LIMIT_MSG.readOnly };   // v67
     /* (جولة 4) البوت لا يجدّد قبل نهاية العقد بأكثر من 30 يومًا — نفس حارس اللوحة وعتبته.
@@ -540,7 +541,7 @@ export async function renewContract(db: DB, profile: any, tenantId: string): Pro
     if (curEnd && renewalTooEarly(curEnd, todayISO())) return { ok: false, msg: earlyRenewalMsg(curEnd) };
     /* «جدّد سنة» سنةً فعلًا: كانت بمدة العقد السابق (عقد سنتين يُجدَّد سنتين) */
     /* (20 أكتوبر 2026) ضريبة الوحدة كما في اللوحة — بدونها تُرحَّل متأخرات «مضافة فوق الإيجار» بلا ضريبتها */
-    const fields = renewFields(t, { periods: defaultTermPeriods((t.payment_frequency || "monthly") as Frequency), vat: unitVat(t, prop) });
+    const fields = renewFields(t, { periods: defaultTermPeriods((t.payment_frequency || "monthly") as Frequency), vat: unitVat(t, effectiveVatProperty(prop, profile?.vat_number || null)) });
     const moved = Math.round(((Number((fields as any).carried_debt) || 0) - (Number(t.carried_debt) || 0)) * 100) / 100;
     const { error } = await db.from("tenants").update(fields).eq("id", tenantId);
     if (error) return { ok: false, msg: "تعذّر الحفظ: " + error.message };
@@ -558,7 +559,8 @@ export async function renewContract(db: DB, profile: any, tenantId: string): Pro
  * الضريبة حيث تُضاف فوق الإيجار. كانت المطالبة والتذكير يذكران متأخر المدة الحالية
  * وحده: من رُحّلت عليه 8,000 عند التجديد تصله مطالبة «المبلغ المتبقي: 0».
  */
-function owedFor(t: any, prop: any, st: any) {
+function owedFor(t: any, propRaw: any, st: any, officeVat?: string | null) {
+  const prop = effectiveVatProperty(propRaw, officeVat ?? null);
   const v = { enabled: !!prop.vat_enabled && unitVatApplies(t, prop), rate: Number(prop.vat_rate) || 15, inclusive: prop.vat_inclusive !== false };
   const due = v.enabled ? splitVat(st.amountDue || 0, v).total : (st.amountDue || 0);
   const carried = Math.max(0, Number(t.carried_debt) || 0);
@@ -573,7 +575,7 @@ export async function buildNotice(db: DB, profile: any, tenantId: string, kind: 
     const { data: t } = await db.from("tenants").select("*").eq("id", tenantId).maybeSingle();
     if (!t) return { ok: false, text: "العقد غير موجود." };
     const { data: prop } = await db.from("properties")
-      .select("id,user_id,name,manager,grace_days,property_type,vat_enabled,vat_rate,vat_inclusive").eq("id", t.property_id).maybeSingle();
+      .select("id,user_id,name,manager,grace_days,property_type,vat_enabled,vat_rate,vat_inclusive,rent_seller,owner_vat_number").eq("id", t.property_id).maybeSingle();
     if (!prop || String(prop.user_id) !== String(profile.id)) return { ok: false, text: "غير مصرّح." };
     if (!t.phone) return { ok: false, text: `لا يوجد رقم جوال مسجّل لـ ${esc(t.name || "المستأجر")}.` };
     if (!phoneOk(normalizeSaudi(t.phone))) return { ok: false, text: `رقم جوال ${esc(t.name || "المستأجر")} غير صالح (${esc(t.phone)}) — صحّحه من اللوحة ثم أعد المحاولة.` };
@@ -582,7 +584,7 @@ export async function buildNotice(db: DB, profile: any, tenantId: string, kind: 
     const unit = t.unit ? `الوحدة (${t.unit})` : "الوحدة";
     const who = signer(profile, prop);
     const digits = normalizeSaudi(t.phone);
-    const ow = owedFor(t, prop, st);
+    const ow = owedFor(t, prop, st, profile?.vat_number || null);
     let msg: string, title: string;
 
     if (kind === "claim") {
@@ -637,10 +639,10 @@ export async function buildReminder(db: DB, profile: any, contractId: string): P
       const { data: t } = await db.from("tenants").select("*").eq("id", contractId).maybeSingle();
       if (!t) return { ok: false, text: "المستأجر غير موجود." };
       const { data: prop } = await db.from("properties")
-        .select("id,user_id,name,manager,grace_days,property_type,vat_enabled,vat_rate,vat_inclusive").eq("id", t.property_id).maybeSingle();
+        .select("id,user_id,name,manager,grace_days,property_type,vat_enabled,vat_rate,vat_inclusive,rent_seller,owner_vat_number").eq("id", t.property_id).maybeSingle();
       if (!prop || String(prop.user_id) !== String(profile.id)) return { ok: false, text: "غير مصرّح." };
       const st = contractState(t, statusWindows(prop, profile));
-      const ow = owedFor(t, prop, st);
+      const ow = owedFor(t, prop, st, profile?.vat_number || null);
       name = t.name || "المستأجر"; phone = t.phone || "";
       unit = t.unit ? `الوحدة (${t.unit})` : "الوحدة";
       who = signer(profile, prop);

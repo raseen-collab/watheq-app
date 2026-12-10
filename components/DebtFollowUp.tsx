@@ -14,7 +14,7 @@ import { pickMsg } from "@/lib/msg-lang";
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
-import { contractState, withVat } from "@/lib/contracts";
+import { effectiveVatProperty, contractState, withVat } from "@/lib/contracts";
 import { waLink, openExternal, daysAr } from "@/lib/utils";
 import { friendlyError, systemGap } from "@/lib/friendlyError";
 
@@ -58,8 +58,10 @@ function ageOf(since: string | null): { days: number; txt: string; tone: string 
   return { days: d, txt, tone: d > 365 ? "text-late font-bold" : d > 180 ? "text-[#9A4B00] font-semibold" : "text-muted" };
 }
 
-export default function DebtFollowUp({ properties, orgName, onClose, db }: {
+export default function DebtFollowUp({ properties, orgName, onClose, db, officeVat = null }: {
   properties: { id: string; name: string }[];
+  /** (10 ديسمبر) رقم المكتب الضريبي — الضريبة لا تُحتسب بلا رقم صحيح للمؤجّر */
+  officeVat?: string | null;
   orgName?: string;
   onClose: () => void;
   db?: any;
@@ -101,7 +103,7 @@ export default function DebtFollowUp({ properties, orgName, onClose, db }: {
         .select("id,name,unit,phone,carried_debt,debt_since,debt_status,debt_note,status,property_id,rent_amount,payment_frequency,contract_start,contract_end,contract_periods,paid_periods,partial_amount,calendar,move_out_date,first_due,billing_anchor_day,unit_type,vat_mode,msg_lang")
         .or("carried_debt.gt.0,status.eq.vacated").limit(5000),
       ids.length
-        ? supabase.from("properties").select("id,vat_enabled,vat_rate,vat_inclusive,property_type").in("id", ids)
+        ? supabase.from("properties").select("id,vat_enabled,vat_rate,vat_inclusive,property_type,rent_seller,owner_vat_number").in("id", ids)
         : Promise.resolve({ data: [], error: null }),
     ]).then(([{ data, error }, { data: props, error: pErr }]: any) => {
         if (!alive) return;
@@ -111,7 +113,7 @@ export default function DebtFollowUp({ properties, orgName, onClose, db }: {
         }
         /* بلا إعدادات الضريبة لا نعرض رقمًا قد ينقص الضريبة بصمت */
         if (pErr) setErr("تعذّر قراءة إعدادات الضريبة للعقارات — المبالغ المعروضة قبل الضريبة: " + pErr.message);
-        const propOf: Record<string, any> = Object.fromEntries((props || []).map((p: any) => [p.id, p]));
+        const propOf: Record<string, any> = Object.fromEntries((props || []).map((p: any) => [p.id, effectiveVatProperty(p, officeVat)]));
         /* لكل صفّ: الدين المرحَّل + متأخرات المستأجر السابق إن كانت شاغرة */
         setRows((data || []).map((x: any) => {
           const carried = Number(x.carried_debt) || 0;

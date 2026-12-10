@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { effectiveVatProperty } from "@/lib/contracts";
 import { allExpired } from "@/lib/entitlements";
 import * as Sentry from "@sentry/nextjs";
 import { createClient as createAdmin } from "@supabase/supabase-js";
@@ -111,12 +112,14 @@ export async function GET(req: Request) {
        كل من تأخّر بعد آخر ملخّص وصل. بلا ملخّص سابق = اليوم وحده (السلوك القديم).
        وسقف 31 يومًا حتى لا يُغرق من أعاد تفعيل التنبيهات بعد انقطاع طويل. */
     const gap = p.last_digest_at ? Math.max(1, Math.min(31, dayDiff(t0, riyadhDay(p.last_digest_at)))) : 1;
-    const { data: props } = await db
+    const { data: propsRaw } = await db
       .from("properties").select("*, tenants(*)").eq("user_id", p.id)
       .eq("is_demo", false)                                   // التجريبي لا يوقظ أحدًا فجرًا
       .is("archived_at", null)                                // (v117) المؤرشف لا يُبلَّغ عنه
       // مكتب بمئات الوحدات: بلا هذا الحدّ الصريح قد تُقصّ الوحدات بصمت فيخرج ملخّص ناقص
       .limit(2000, { referencedTable: "tenants" });
+    /* (10 ديسمبر) الضريبة برقم ضريبي صحيح للمؤجّر فقط — كاللوحة */
+    const props = propsRaw ? propsRaw.map((x: any) => effectiveVatProperty(x, p.vat_number || null)) : propsRaw;
     /* 30 سبتمبر 2026: كان يخرج هنا لكل حساب بلا عقارات — فمدير الجمعية لا يصله ملخّص
        أبدًا. المسار الآن يكمل، وقسم الجمعيات يُبنى أدناه؛ والحساب المزدوج يصله القسمان. */
     const hoa = await assocDigest(db, p.id, t0);

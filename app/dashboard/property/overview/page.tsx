@@ -1,3 +1,4 @@
+import { effectiveVatProperty } from "@/lib/contracts";
 import { createClient } from "@/lib/supabase-server";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { redirect } from "next/navigation";
@@ -29,7 +30,7 @@ export default async function OverviewPage() {
   const allTenants = await fetchAllRows(supabase, "tenants", "*");
   const byProp: Record<string, any[]> = {};
   allTenants.forEach((t: any) => { (byProp[t.property_id] ||= []).push(t); });
-  const properties = (propsRaw || []).map((p: any) => ({ ...p, tenants: byProp[p.id] || [] }));
+  const properties = (propsRaw || []).map((p: any) => effectiveVatProperty({ ...p, tenants: byProp[p.id] || [] }, (profile as any).vat_number || null));
 
   /* التزامات المكتب (عقود الوساطة/الإعلانات/فال) — للمكتب كله لا لعقار، فمكانها
      هنا لا قائمة «مستندات» في صفحة العقار. قبل schema-v6 لا جدول: نمرّر [] */

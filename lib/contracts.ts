@@ -985,6 +985,25 @@ export const COMMERCIAL_TYPES = ["commercial", "office", "warehouse", "shop", "s
 export const isCommercial = (propertyType?: string | null) =>
   COMMERCIAL_TYPES.includes(String(propertyType || "").toLowerCase());
 
+/**
+ * (قرار عبيد 10 ديسمبر) الضريبة تُحتسب فقط إن كان للمؤجّر رقم ضريبي صحيح:
+ * المكتب (الافتراضي) أو المالك إن كانت «الفاتورة باسم المالك». من لم يسجّل لا يحصّلها —
+ * كانت تُطرح من صافي المالك وتُذكر في رسالة التذكير بلا وجه (3 عقارات حيّة).
+ * effectiveVatProperty تُطبَّق حيث تُحمَّل العقارات مع ملف المكتب، فيمرّ كل حساب ضريبة
+ * (الكشوف، التقارير، التذكير، رابط المالك، تليجرام) من مكان واحد. الإعداد الأصلي
+ * يبقى في vat_enabled_setting لنموذج التعديل. متطابقة الدالة على نفسها (idempotent).
+ */
+const VAT_NO_RE = /^3\d{13}3$/;
+export const validVatNo = (v?: string | null) => VAT_NO_RE.test(String(v || "").replace(/\s+/g, ""));
+export function vatSellerNumber(p: { rent_seller?: string | null; owner_vat_number?: string | null } | null | undefined, officeVat?: string | null) {
+  return p?.rent_seller === "owner" ? (p?.owner_vat_number || null) : (officeVat || null);
+}
+export function effectiveVatProperty<T extends Record<string, any>>(p: T, officeVat?: string | null): T & { vat_enabled_setting: boolean; vat_blocked: boolean } {
+  const raw = typeof (p as any)?.vat_enabled_setting === "boolean" ? !!(p as any).vat_enabled_setting : !!(p as any)?.vat_enabled;
+  const ok = validVatNo(vatSellerNumber(p as any, officeVat));
+  return { ...(p as any), vat_enabled_setting: raw, vat_enabled: raw && ok, vat_blocked: raw && !ok };
+}
+
 /** أنواع الوحدات التي يخضع إيجارها لضريبة القيمة المضافة */
 const COMMERCIAL_UNITS = ["shop", "showroom", "office", "warehouse", "land"];
 
