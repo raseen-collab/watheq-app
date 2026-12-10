@@ -1,8 +1,10 @@
+import { feeAt, loadFeeHistory } from "@/lib/expenses";
 import { effectiveVatProperty } from "@/lib/contracts";
 import { today } from "@/lib/utils";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/fetch-all";
-import { ownerReportHTML, termRentPaidOf, pastVatOf, type PastVat, ownerConsolidatedStatementHTML, toOwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
+import { ownerReportHTML, termRentPaidOf, pastVatOf, type PastVat, ownerConsolidatedStatementHTML, ownerSectionsDelta, toOwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
+import { loadOwnerAccount } from "@/lib/owner-account";
 import { issuerMarks } from "@/lib/subscription";
 import { noStoreFetch } from "@/lib/no-store-fetch";
 
@@ -159,7 +161,10 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
       const { data: pastRows } = await db.from("past_tenancies").select("id, snapshot").in("property_id", props.map((p: any) => p.id)).eq("user_id", link.user_id).limit(5000);
       pastVat = pastVatOf(pastRows as any);
     } catch { pastVat = undefined; }
-    const sections: OwnerStatementSection[] = props.map((p: any) => {
+    /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة */
+    const feeHist = await loadFeeHistory(db, props.map((p: any) => p.id));
+    const sections: OwnerStatementSection[] = props.map((p0: any) => {
+      const p: any = feeAt(p0, feeHist, to);
       const byId: Record<string, any> = {};
       (p.tenants || []).forEach((t: any) => { byId[t.id] = t; });
       return {
@@ -175,8 +180,19 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
     const ownerTitle = (link.owner_name as string | null)
       || [...new Set(props.map((p: any) => (p.owner_name || "").trim()).filter(Boolean))].join(" · ")
       || "عقارات مختارة";
+    /* (v121) «حسابك معنا» في رابط المالك الحي — للمالك كله فقط (لا للقائمة المختارة)، وحين بدأ له حساب.
+       فشل الحساب لا يمنع الكشف: يظهر بدونه كما كان. */
+    let account = null;
+    if (link.owner_name && !idList) {
+      try {
+        const delta = ownerSectionsDelta(sections, { from, to }, profile || {}).value;
+        const a = await loadOwnerAccount(db, { officeId: link.user_id, ownerKey: link.owner_name as string, props: sections.map((x) => x.property),
+          from, to, issuer: profile || {}, pastVat, delta, feeHistory: feeHist });
+        if (a.block && (a.opening || (a.transfers || []).length)) account = a.block;
+      } catch { account = null; }
+    }
     const html = ownerConsolidatedStatementHTML(ownerTitle, sections, { label, from, to },
-      { ...(profile || {}), trial: marks.trial, expired: marks.expired });
+      { ...(profile || {}), trial: marks.trial, expired: marks.expired }, "full", account);
     const withPicker = html.replace("<body>", `<body>${periodPicker(fromYm, toYm)}`);
   return new Response(withPicker, { headers: {
       "referrer-policy": "no-referrer", "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow", "cache-control": "no-store",
@@ -245,12 +261,13 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
   } catch { pastVat = undefined; }
 
   const { trial, expired } = issuerMarks(profile || {});
+  const pf: any = feeAt(property as any, await loadFeeHistory(db, [(property as any).id]), to);   // (v123)
   const html = ownerReportHTML(
-    effectiveVatProperty(property as any, (profile as any)?.vat_number || null) as any,
+    effectiveVatProperty(pf, (profile as any)?.vat_number || null) as any,
     { label, from, to },
     payments,
     { ...(profile || {}), trial, expired },
-    { expenses: (exps || []) as any, fee_pct: (property as any).mgmt_fee_pct, termRentPaid, pastVat },
+    { expenses: (exps || []) as any, fee_pct: pf.mgmt_fee_pct, termRentPaid, pastVat },
     "full",   // المالك يفتح رابطه ليرى كل شيء — لا ملخصًا
   );
 

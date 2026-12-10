@@ -9,6 +9,7 @@
  */
 import { ownerSectionsDelta, toOwnerReportPayment, type OwnerStatementSection, type OwnerAccountBlock } from "./documents";
 import { fetchAllRows } from "./fetch-all";
+import { feeAt, type FeeHistoryRow } from "./expenses";
 
 export type OwnerTransfer = {
   id: string; user_id: string; owner_key: string; direction: "to_owner" | "from_owner"; amount: number;
@@ -47,6 +48,8 @@ export function accountFrom(a: { opening: OwnerOpening | null; deltaBefore: numb
 export async function loadOwnerAccount(db: any, o: {
   officeId?: string | null; ownerKey: string; props: OwnerStatementSection["property"][]; from: string; to: string;
   issuer: any; pastVat?: OwnerStatementSection["pastVat"]; delta: number;
+  /** (v123) تاريخ نسبة الأتعاب — المرحَّل يُحسب بالنسبة السارية قبل الفترة */
+  feeHistory?: FeeHistoryRow[];
 }): Promise<{ block?: OwnerAccountBlock; notice?: string; opening?: OwnerOpening | null; transfers?: OwnerTransfer[]; error?: string }> {
   const key = ownerKeyOf(o.ownerKey);
   if (!key) return { error: "لا اسم مالك" };
@@ -74,7 +77,8 @@ export async function loadOwnerAccount(db: any, o: {
         fetchAllRows(db, "payments", "*", (q: any) => limit(q).gte("paid_on", opening.as_of).lte("paid_on", to0)),
         fetchAllRows(db, "expenses", "*", (q: any) => limit(q).gte("spent_on", opening.as_of).lte("spent_on", to0)),
       ]);
-      const sections: OwnerStatementSection[] = o.props.map((p) => {
+      const sections: OwnerStatementSection[] = o.props.map((p0) => {
+        const p: any = feeAt(p0 as any, o.feeHistory, to0);
         const byId: Record<string, any> = {}; (p.tenants || []).forEach((t: any) => { byId[t.id] = t; });
         return { property: p, payments: (pays as any[]).filter((x) => x.property_id === (p as any).id).map((x) => toOwnerReportPayment(x, byId)),
           expenses: (exps as any[]).filter((x) => x.property_id === (p as any).id), fee_pct: (p as any).mgmt_fee_pct, pastVat: o.pastVat };

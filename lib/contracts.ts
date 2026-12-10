@@ -1072,6 +1072,36 @@ export function settleDeposit(t: {
   return { deposit, deductions, outstanding: owed, refund, dueFromTenant };
 }
 
+/**
+ * (v122) ما يُقيَّد فعلًا من مخالصة الإخلاء — الترتيب نفسه في settleDeposit:
+ * الضمان يغطّي الإيجار المتأخر أولًا، ثم المتأخرات السابقة، ثم التلفيات، والباقي يُردّ.
+ *  - rentGross: ما يغطيه من الإيجار كما يُطالَب به (شاملًا الضريبة المضافة).
+ *  - rent: المبلغ نفسه بوحدة الإيجار التي يسجّل بها وثيق الدفعات (في «مضافة فوق الإيجار» قبل الضريبة).
+ *  - damagesLeft: تلفيات لم يغطّها الضمان — تبقى دينًا على المستأجر.
+ */
+export type DepositPlan = { deposit: number; rentGross: number; rent: number; carried: number; damages: number;
+  damagesPaid: number; damagesLeft: number; applied: number; refund: number; rentLeftGross: number; carriedLeft: number };
+export function depositPlan(a: { deposit: number; deductions: number; rentOwedGross: number; rentOwedCounter: number; carriedOwed: number;
+  vat?: { enabled: boolean; rate: number; inclusive: boolean } | null }): DepositPlan {
+  const c2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+  const deposit = Math.max(0, c2(a.deposit));
+  const damages = Math.max(0, c2(a.deductions));
+  const rentOwedGross = Math.max(0, c2(a.rentOwedGross));
+  const carriedOwed = Math.max(0, c2(a.carriedOwed));
+  let left = deposit;
+  const rentGross = Math.min(left, rentOwedGross); left = c2(left - rentGross);
+  const carried = Math.min(left, carriedOwed); left = c2(left - carried);
+  const damagesPaid = Math.min(left, damages); left = c2(left - damagesPaid);
+  /* المغطّى كاملًا = العدّاد بالضبط (بلا فرق هللة من القسمة)؛ وجزئيًّا في «مضافة فوق الإيجار» يُقسم على 1+النسبة */
+  const exclusive = !!a.vat?.enabled && a.vat.inclusive === false;
+  const rent = rentGross <= 0 ? 0
+    : rentGross >= rentOwedGross - 0.005 ? Math.max(0, c2(a.rentOwedCounter))
+    : exclusive ? c2(rentGross / (1 + (Number(a.vat?.rate) || 15) / 100)) : rentGross;
+  return { deposit, rentGross: c2(rentGross), rent: Math.min(rent, c2(rentGross)), carried: c2(carried), damages, damagesPaid: c2(damagesPaid),
+    damagesLeft: c2(damages - damagesPaid), applied: c2(rentGross + carried + damagesPaid), refund: left,
+    rentLeftGross: c2(rentOwedGross - rentGross), carriedLeft: c2(carriedOwed - carried) };
+}
+
 /** بنود قائمة تحقق الإخلاء — نقطة بداية يعدّلها المستخدم */
 export const TURNOVER_CHECKLIST: { label: string; done: boolean }[] = [
   { label: "استلام المفاتيح وأجهزة التحكّم", done: false },
