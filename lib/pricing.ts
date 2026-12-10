@@ -22,7 +22,8 @@ export const HOA_PLANS: { id: HoaPlan; name: string; monthly: number; note: stri
 ];
 /** شرائح الأملاك السنوية: الحد الأعلى للوحدات (شامل) ← السعر */
 export const UNIT_TIERS: { maxUnits: number; yearly: number; label: string }[] = [
-  { maxUnits: 99, yearly: 990, label: "أقل من 100 وحدة" },
+  { maxUnits: 20, yearly: 490, label: "حتى 20 وحدة" },              // (قرار عبيد 10 ديسمبر) الأفراد والمكاتب الصغيرة
+  { maxUnits: 99, yearly: 990, label: "من 21 إلى 99 وحدة" },
   { maxUnits: 200, yearly: 1200, label: "من 100 إلى 200 وحدة" },
   { maxUnits: Infinity, yearly: 1990, label: "أكثر من 200 وحدة" },
 ];
