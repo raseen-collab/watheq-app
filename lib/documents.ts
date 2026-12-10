@@ -4201,11 +4201,15 @@ export function trustDocHTML(r: TrustRow, p: { name: string; property_type?: str
   const who = issuerName(issuer) || "إدارة الأملاك";
   const amount = Math.abs(Number(r.amount) || 0);
   const incoming = isTrustIn(r.kind);
+  /* (v122) خصم من الضمان: ليس صرفًا لأحد — قيد تسوية يقابله سند قبض في دفتر الإيجار */
+  const applied = r.kind === "deposit_applied";
   const title = trustDocTitle(r.kind);
   const ul = unitWordFor(unit?.unit_type, p.property_type);
   const unitNo = String(unit?.unit || r.unit || "").trim();
   const party = String(r.party || unit?.name || "").trim();
-  const statement = isDepositKind(r.kind)
+  const statement = applied
+    ? `خُصم من مبلغ ضمان ${unitNo ? `${ul} رقم (${unitNo})` : ""} عند الإخلاء — سُجّل دفعة في دفتر الإيجار`
+    : isDepositKind(r.kind)
     ? (incoming ? `مبلغ ضمان ${unitNo ? `${ul} رقم (${unitNo})` : ""} — أمانة تُردّ عند انتهاء العقد بعد خصم ما يثبت استحقاقه`
                 : `استرداد مبلغ الضمان ${unitNo ? `${ul} رقم (${unitNo})` : ""}`)
     : (incoming ? `حصة من فاتورة عداد مشترك${r.meter ? ` رقم ${r.meter}` : ""}${r.bill_period ? ` عن ${r.bill_period}` : ""}`
@@ -4218,10 +4222,10 @@ ${header(title, r.doc_no || "—", issuer, r.entry_on)}
 <div class="box" style="margin-top:10px">
   <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${r.doc_no || "—"}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(r.entry_on)}</span></div>
-  <div class="r"><span>${incoming ? "استلمنا من" : "صُرف إلى"}</span><span style="font-weight:700">${party || "________________"}</span></div>
+  <div class="r"><span>${applied ? "المستأجر" : incoming ? "استلمنا من" : "صُرف إلى"}</span><span style="font-weight:700">${party || "________________"}</span></div>
   <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
   <div class="r"><span>المبلغ بالحروف</span><span>${riyalsInWords(amount)}</span></div>
-  <div class="r"><span>طريقة ${incoming ? "الدفع" : "الصرف"}</span><span>${methodAr(r.method)}</span></div>
+  ${applied ? "" : `<div class="r"><span>طريقة ${incoming ? "الدفع" : "الصرف"}</span><span>${methodAr(r.method)}</span></div>`}
   ${r.reference ? `<div class="r"><span>المرجع</span><span dir="ltr">${r.reference}</span></div>` : ""}
   <div class="r"><span>البيان</span><span style="overflow-wrap:anywhere">${statement}</span></div>
   ${r.note ? `<div class="r"><span>ملاحظة</span><span style="overflow-wrap:anywhere">${r.note}</span></div>` : ""}
@@ -4230,7 +4234,7 @@ ${header(title, r.doc_no || "—", issuer, r.entry_on)}
 <div class="note">مبلغ أمانة — ليس إيجارًا ولا يُحتسب من الأجرة${isDepositKind(r.kind) ? "" : "، ويُسدَّد به المستحق لجهة الخدمة"}.</div>
 
 <div class="sign">
-  ${incoming
+  ${incoming || applied
     ? `<div>عن ${who}<br><br>التوقيع والختم: ________________</div><div>رقم السند: <span dir="ltr">${r.doc_no || "—"}</span></div>`
     : `<div>المستلم: ${party || "________________"}<br><br>التوقيع: ________________<br><br>التاريخ: ____ / ____ / ________</div><div>عن ${who}<br><br>التوقيع والختم: ________________</div>`}
 </div>
