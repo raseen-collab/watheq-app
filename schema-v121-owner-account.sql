@@ -138,3 +138,7 @@ create trigger zz_scope_guard before insert or update or delete on public.owner_
 drop trigger if exists zzz_audit_iu on public.owner_opening_balances;
 create trigger zzz_audit_iu after insert or update on public.owner_opening_balances
   for each row execute function watheq_audit('user');
+
+-- (v121b) لا شيء للزائر غير المسجّل — RLS يمنعه أصلًا، وهذا دفاع ثانٍ
+revoke all on public.owner_transfers from anon;
+revoke all on public.owner_opening_balances from anon;
