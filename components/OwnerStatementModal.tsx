@@ -1,5 +1,5 @@
 "use client";
-import { today, riyadhToday } from "@/lib/utils";
+import { today, riyadhToday, riyadhDate } from "@/lib/utils";
 // ============================================================
 // وثيق — كشف المالك المجمّع: اختر المالك والفترة (من شهر إلى شهر)
 //
@@ -22,12 +22,15 @@ const AR_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو
 const ymLabel = (ym: string) => `${AR_MONTHS[Number(ym.slice(5, 7)) - 1] || ym} ${ym.slice(0, 4)}`;
 const thisMonth = () => today().slice(0, 7);      // شهر الرياض — ليلة 1 أكتوبر كان يفتح على سبتمبر
 
-export default function OwnerStatementModal({ properties, issuer, onClose, db }: {
+export default function OwnerStatementModal({ properties: allProperties, issuer, onClose, db }: {
   properties: any[]; issuer?: any; onClose: () => void;
   /** قاعدة التجربة في الذاكرة — صفحة /demo تمرّرها فلا يُستعلم الخادم بمعرّفات وهمية */
   db?: any;
 }) {
   const supabase: any = db || createClient();
+  const [from, setFrom] = useState(thisMonth());
+  /* (تدقيق 5 #8) المؤرشف يدخل فقط فترة تبدأ قبل يوم أرشفته — ما حُصّل فيه قبلها يبقى في كشف المالك */
+  const properties = useMemo(() => allProperties.filter((p) => !p.archived_at || riyadhDate(p.archived_at) >= `${from}-01`), [allProperties, from]);
   const owners = useMemo(() => {
     const m = new Map<string, number>();
     properties.forEach((p) => { const n = (p.owner_name || "").trim(); if (n) m.set(n, (m.get(n) || 0) + 1); });
@@ -35,7 +38,6 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
   }, [properties]);
 
   const [owner, setOwner] = useState(owners[0]?.[0] || "");
-  const [from, setFrom] = useState(thisMonth());
   const [to, setTo] = useState(thisMonth());
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -48,6 +50,8 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
   const [detail, setDetail] = useState<"full" | "brief" | "arrears">("full");
   const ownerProps = useMemo(() => properties.filter((p) => (p.owner_name || "").trim() === owner), [properties, owner]);
   useEffect(() => { setPicked([]); }, [owner]);
+  /* مالك عقاراته كلها مؤرشفة قبل الفترة المختارة يخرج من القائمة — لا يبقى مختارًا بلا عقارات */
+  useEffect(() => { if (owners.length && !owners.some(([n]) => n === owner)) setOwner(owners[0][0]); }, [owners, owner]);
   /* (v121) الحساب الجاري: على مستوى المالك كله، فلا يظهر عند اختيار بعض العقارات */
   const [acctOpen, setAcctOpen] = useState(false);
   const [acct, setAcct] = useState<AccountState | null>(null);
@@ -205,7 +209,7 @@ export default function OwnerStatementModal({ properties, issuer, onClose, db }:
                   {ownerProps.map((p) => (
                     <label key={p.id} className="flex items-center gap-2 text-sm py-1 ps-4">
                       <input type="checkbox" className="w-4 h-4" checked={picked.includes(p.id)} onChange={() => toggleProp(p.id)} />
-                      <span>{p.name}<span className="text-muted text-xs"> · {(p.tenants || []).length} وحدة</span></span>
+                      <span>{p.name}<span className="text-muted text-xs"> · {(p.tenants || []).length} وحدة{p.archived_at ? ` · مؤرشف ${riyadhDate(p.archived_at)}` : ""}</span></span>
                     </label>
                   ))}
                 </div>

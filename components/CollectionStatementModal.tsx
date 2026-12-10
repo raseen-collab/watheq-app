@@ -1,4 +1,5 @@
 "use client";
+import { riyadhDate } from "@/lib/utils";
 import { wqConfirm } from "@/lib/confirm";
 import { friendlyError } from "@/lib/friendlyError";
 // ============================================================
@@ -33,7 +34,7 @@ const RANGES = [
   { k: "c", label: "فترة مخصّصة", from: () => shift(-30), to: today },
 ];
 
-export default function CollectionStatementModal({ properties, issuer, onClose, db }: {
+export default function CollectionStatementModal({ properties: allProperties, issuer, onClose, db }: {
   /** اسم المالك يأتي مع العقار — فالتصفية بالمالك بلا استعلام إضافي */
   /** العقار كاملًا: mgmt_fee_pct وإعدادات الضريبة تدخل حساب صافي المالك */
   properties: ({ id: string; name: string; owner_name?: string | null } & Record<string, any>)[];
@@ -51,6 +52,8 @@ export default function CollectionStatementModal({ properties, issuer, onClose, 
   const [rangeKey, setRangeKey] = useState("m");
   const [from, setFrom] = useState(RANGES[0].from());
   const [to, setTo] = useState(today());
+  /* (تدقيق 5 #8) المؤرشف يدخل فقط فترة تبدأ قبل يوم أرشفته */
+  const properties = useMemo(() => allProperties.filter((p) => !p.archived_at || riyadhDate(p.archived_at) >= from), [allProperties, from]);
   /**
    * ثلاثة نطاقات: كل العمائر · عمارة بعينها · مالك بعينه.
    *

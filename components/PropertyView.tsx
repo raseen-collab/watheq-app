@@ -202,8 +202,10 @@ function plural(n: number, one: string, two: string, few: string, many = one): s
 
 const URGENCY: Record<RowKey, number> = { incomplete: 0, late: 1, partial: 2, due: 3, soon: 4, expiring: 5, litigation: 6, vacant: 7, ok: 8 };
 
-export default function PropertyView({ initial, orgName, issuer, compliance, dueSoonDays, dueImminentDays, expiringDays, db, demo = false, limits }: {
+export default function PropertyView({ initial, orgName, issuer, compliance, dueSoonDays, dueImminentDays, expiringDays, db, demo = false, limits, archivedFull }: {
   initial: Property[]; orgName: string; issuer?: any; compliance?: ComplianceItem[];
+  /** العقارات المؤرشفة كاملة — للكشوف عن فترات قبل أرشفتها فقط */
+  archivedFull?: Property[];
   /** حدود الباقة (v67) — القاعدة تمنع، وهذا ينبّه قبل ملء نموذج سيُرفض */
   limits?: LimitsWire;
   dueSoonDays?: number | null; dueImminentDays?: number | null; expiringDays?: number | null;
@@ -1209,7 +1211,19 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /** (v117) أرشفة بدل الحذف: يختفي من اللوحة والتذكيرات، وتبقى دفعاته وتقاريره ودفتر المكتب كما هي */
   async function archiveProperty() {
     if (!active) return;
-    if (!(await wqConfirm(`أرشفة «${active.name}»؟\n\nيختفي من اللوحة والتذكيرات والتقرير اليومي، ولا يُعدّ في وحدات اشتراكك.\nتبقى دفعاته ومصروفاته وسنداته وتقارير أشهره السابقة كما هي، وتسترجعه متى شئت من «العقارات المؤرشفة» أسفل اللوحة.`))) return;
+    /* (تدقيق 5 #8) أمانات العقار (ضمانات وحصص فواتير) لا تظهر في شاشة بعد أرشفته — نقولها قبل الأرشفة */
+    let dep = 0, util = 0;
+    {
+      const { data: tr } = await supabase.from("trust_ledger").select("kind,amount").eq("property_id", active.id).limit(3000);
+      for (const r of (tr || []) as any[]) {
+        const a = Math.abs(Number(r.amount) || 0);
+        if (r.kind === "deposit_in") dep += a; else if (r.kind === "deposit_out" || r.kind === "deposit_applied") dep -= a;
+        else if (r.kind === "utility_in") util += a; else if (r.kind === "utility_out") util -= a;
+      }
+    }
+    const trustWarn = Math.abs(dep) > 0.005 || Math.abs(util) > 0.005
+      ? `\n\n⚠️ فيه أمانات برصيد: ضمانات ${sar(Math.round(dep * 100) / 100)} ريال · حصص فواتير ${sar(Math.round(util * 100) / 100)} ريال. سجّل ردّها أو سدادها من «الضمان والعدادات» قبل الأرشفة — لا تظهر بعدها إلا بالاسترجاع.` : "";
+    if (!(await wqConfirm(`أرشفة «${active.name}»؟\n\nيختفي من اللوحة والتذكيرات والتقرير اليومي، ولا يُعدّ في وحدات اشتراكك.\nتبقى دفعاته ومصروفاته وسنداته وتقارير أشهره السابقة كما هي (تدخل كشوف الفترات قبل أرشفته)، وتسترجعه متى شئت من «العقارات المؤرشفة» أسفل اللوحة.${trustWarn}`))) return;
     const { data, error } = await supabase.from("properties").update({ archived_at: new Date().toISOString() }).eq("id", active.id).select("id");
     if (error) { console.error("Watheq archive error:", error); return notify("err", friendlyError(error.message)); }
     if (!data?.length) return notify("err", "الأرشفة تحتاج صلاحية تعديل العقار — اطلبها من صاحب المكتب.");
@@ -3386,12 +3400,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         <QuoteModal property={active} unitWord={ul} issuer={issuer || {}} onClose={() => setQuoteOpen(false)} />
       )}
 
-      {ownerStmtOpen && <OwnerStatementModal properties={items} issuer={issuer} db={db} onClose={() => setOwnerStmtOpen(false)} />}
+      {ownerStmtOpen && <OwnerStatementModal properties={[...items, ...(archivedFull || [])]} issuer={issuer} db={db} onClose={() => setOwnerStmtOpen(false)} />}
       {logOpen && <ActivityLog properties={items} db={db} onClose={() => setLogOpen(false)} />}
       {choiceEl}
       {/* الصفحة العامة ترسم دليلها بنفسها — لا نكرّره هنا */}
       {dueOpen && <DueListModal properties={items as any} issuer={issuer} db={db} onClose={() => setDueOpen(false)} />}
-      {collOpen && <CollectionStatementModal properties={items as any /* كاملة: نسبة الأتعاب وإعدادات الضريبة تحدّد صافي المالك */} issuer={issuer} db={db} onClose={() => setCollOpen(false)} />}
+      {collOpen && <CollectionStatementModal properties={[...items, ...(archivedFull || [])] as any /* كاملة: نسبة الأتعاب وإعدادات الضريبة تحدّد صافي المالك */} issuer={issuer} db={db} onClose={() => setCollOpen(false)} />}
       {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} officeVat={officeVatNo} onClose={() => setDebtOpen(false)} />}
       {invoicesFor && active && <UnitInvoicesModal tenant={invoicesFor} property={active} issuer={issuer} db={db}
         canIssue={may("issue_invoices")} onClose={() => setInvoicesFor(null)} />}
