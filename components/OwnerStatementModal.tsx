@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase-client";
 import { officeId } from "@/lib/office";
 import { pastVatOf, openDoc, ownerConsolidatedStatementHTML, ownerSectionsDelta, toOwnerReportPayment, type OwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
 import { loadOwnerAccount } from "@/lib/owner-account";
+import { feeAt, loadFeeHistory } from "@/lib/expenses";
 import OwnerAccountPanel, { type AccountState } from "./OwnerAccountPanel";
 import type { ExpenseRow } from "@/lib/expenses";
 import { friendlyError, systemGap } from "@/lib/friendlyError";
@@ -97,10 +98,13 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
   };
 
   /** أقسام الكشف (الدفعات والمصروفات لكل عقار) — يشترك فيها الإصدار وحساب الرصيد */
-  async function buildSections(kind: "full" | "brief" | "arrears"): Promise<{ sections?: OwnerStatementSection[]; props: any[]; pastVat?: any; error?: string }> {
+  async function buildSections(kind: "full" | "brief" | "arrears"): Promise<{ sections?: OwnerStatementSection[]; props: any[]; pastVat?: any; error?: string; feeHist?: any[] }> {
     const { fromD, toD } = range();
-    const props = picked.length ? ownerProps.filter((p) => picked.includes(p.id)) : ownerProps;
-    const ids = props.map((p) => p.id);
+    const picks = picked.length ? ownerProps.filter((p) => picked.includes(p.id)) : ownerProps;
+    const ids = picks.map((p) => p.id);
+    /* (v123) كل فترة على نسبة الأتعاب السارية في آخر يوم منها — تغيير اليوم لا يمسّ كشف شهر مضى */
+    const feeHist = await loadFeeHistory(supabase, ids);
+    const props = picks.map((p) => feeAt(p, feeHist, toD));
 
     /**
      * Supabase يقصّ أي استجابة عند 1000 صف بصمت مهما كان limit —
@@ -143,17 +147,17 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
       const expenses = ex.rows.filter((x: any) => x.property_id === p.id) as ExpenseRow[];
       return { property: p, payments, expenses, fee_pct: p.mgmt_fee_pct, pastVat };
     });
-    return { sections, props, pastVat };
+    return { sections, props, pastVat, feeHist };
   }
 
   /** الحساب الجاري للفترة المختارة — يرجع null إن لم يُفعَّل أو لم يُستعمل لهذا المالك */
-  async function computeAccount(built?: { sections?: OwnerStatementSection[]; props: any[]; pastVat?: any; error?: string }): Promise<AccountState> {
+  async function computeAccount(built?: { sections?: OwnerStatementSection[]; props: any[]; pastVat?: any; error?: string; feeHist?: any[] }): Promise<AccountState> {
     const b = built || await buildSections("brief");
     if (b.error || !b.sections) return { error: b.error || "تعذّر حساب الرصيد" };
     const { fromD, toD } = range();
     const delta = ownerSectionsDelta(b.sections, { from: fromD, to: toD }, issuer || {}).value;
     /* المكتب صراحةً: مستخدم في أكثر من مكتب لا تختلط عليه تحويلات مكتب آخر يملك فيه القراءة */
-    return loadOwnerAccount(supabase, { officeId: await officeId(supabase), ownerKey: owner, props: b.props, from: fromD, to: toD, issuer: issuer || {}, pastVat: b.pastVat, delta });
+    return loadOwnerAccount(supabase, { officeId: await officeId(supabase), ownerKey: owner, props: b.props, from: fromD, to: toD, issuer: issuer || {}, pastVat: b.pastVat, delta, feeHistory: b.feeHist });
   }
 
   async function refreshAccount() {

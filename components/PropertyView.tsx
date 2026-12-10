@@ -42,7 +42,7 @@ import ExpensesModal from "@/components/ExpensesModal";
 import TrustLedgerModal from "@/components/TrustLedgerModal";
 import OwnerLinkModal from "@/components/OwnerLinkModal";
 import { TenantLinkModal, TenantPortalInbox, type TenantClaim } from "@/components/TenantPortal";
-import { FEE_PERIODS, type ExpenseRow } from "@/lib/expenses";
+import { FEE_PERIODS, feeAt, loadFeeHistory, type ExpenseRow } from "@/lib/expenses";
 import DateField from "@/components/DateField";
 
 /** تحويل كل دورة إلى مكافئ شهري لحساب الدخل التقريبي */
@@ -4800,6 +4800,10 @@ function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = 
                 الضريبة على أتعاب الإدارة واجبة حتى للعقار السكني — وتُفرض فقط إن كان لمكتبك رقم ضريبي صحيح في الإعدادات.</span>
             </label>
           )}
+          {/* (v123) «كل فترة على نسبتها» */}
+          {initial?.id && (String(initial.mgmt_fee_pct ?? "") !== String(d.mgmt_fee_pct ?? "") || (initial.mgmt_fee_mode || "pct") !== (d.mgmt_fee_mode || "pct") || String(initial.mgmt_fee_amount ?? "") !== String(d.mgmt_fee_amount ?? "")) && (
+            <p className="text-[11px] text-[#8a5a11] mt-1.5">يسري التغيير على كشوف الشهر الجاري وما بعده — الأشهر المنتهية تبقى على الإعداد السابق.</p>
+          )}
         </Field>
 
         <div className="border border-line rounded-xl p-3 bg-paper">
@@ -5633,9 +5637,11 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
     setFeeBusy(true); setErr(null);
     try {
       const { data, expenses, pastVat } = await fetchPeriod();
-      const RF = ownerReportFinance(property as any, { from, to }, data as any, issuer || {}, { expenses, fee_pct: (property as any).mgmt_fee_pct, pastVat });
+      /* (v123) فاتورة الأتعاب بنسبة الفترة لا بالنسبة الحالية */
+      const pf: any = feeAt(property as any, await loadFeeHistory(supabase, [property.id]), to);
+      const RF = ownerReportFinance(pf, { from, to }, data as any, issuer || {}, { expenses, fee_pct: pf.mgmt_fee_pct, pastVat });
       const calc = feeInvoiceCalc({ basis: RF.basis, pct: RF.feeSpec.pct, fixed: RF.feeSpec.fixed, times: RF.feeSpec.times,
-                                    officeVatValid: RF.feeVatRate > 0, vatRate: RF.feeVatRate || (Number(property.vat_rate) || 15), inclusive: !!(property as any).fee_vat_inclusive });
+                                    officeVatValid: RF.feeVatRate > 0, vatRate: RF.feeVatRate || (Number(property.vat_rate) || 15), inclusive: !!pf.fee_vat_inclusive });
       const gaps = feeInvoiceGaps(calc, property as any, issuer || {});
       /* (تدقيق الجزء 2 #3) التداخل لا التطابق الحرفي: فاتورة 1–9 ديسمبر ثم 1–31 ديسمبر كانت تُقبلان فتتكرر الأتعاب */
       const dup = (feeList || []).find((x) => x.doc_type === "invoice" && x.status !== "void" && x.period_from && x.period_to && x.period_from <= to && x.period_to >= from);
@@ -5723,8 +5729,10 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
     const pastQ = await supabase.from("past_tenancies").select("id, snapshot").eq("property_id", property.id).limit(1000);
     const termRentPaid = termRentPaidOf(property.tenants as any, allPaysRows as any);
     const pastVat = pastQ.error ? undefined : pastVatOf(pastQ.data as any);
-    openDoc(ownerReportHTML(property as any, { label, from, to }, payments, issuer || {},
-      { expenses, fee_pct: (property as any).mgmt_fee_pct, termRentPaid, pastVat }, mode));
+    /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة */
+    const pf: any = feeAt(property as any, await loadFeeHistory(supabase, [property.id]), to);
+    openDoc(ownerReportHTML(pf, { label, from, to }, payments, issuer || {},
+      { expenses, fee_pct: pf.mgmt_fee_pct, termRentPaid, pastVat }, mode));
     onClose();
   }
 

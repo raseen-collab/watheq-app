@@ -121,6 +121,35 @@ export function feeVatRateOf(issuer: { vat_number?: string | null } | null | und
   return isValidVatNo(issuer?.vat_number) ? (Number(p?.vat_rate) || 15) : 0;
 }
 
+/**
+ * (v123، قرار عبيد 10 ديسمبر 2026) إعداد الأتعاب الساري في يوم معيّن — «كل فترة على نسبتها».
+ * history: صفوف property_fee_history لهذا العقار أو لغيره (تُصفّى بالمعرّف). بلا صفوف = إعداد العقار الحالي.
+ * الكشف يمرّر آخر يوم في فترته: الشهر الجاري يأخذ الجديد، والأشهر المنتهية قبل التغيير تبقى على القديم.
+ */
+export type FeeHistoryRow = { property_id: string; effective_from: string; mgmt_fee_mode?: string | null; mgmt_fee_pct?: number | string | null;
+  mgmt_fee_amount?: number | string | null; mgmt_fee_period?: string | null; mgmt_fee_on?: string | null; fee_vat_inclusive?: boolean | null };
+export function feeAt<T extends { id: string }>(p: T, history: FeeHistoryRow[] | null | undefined, date: string): T {
+  if (!history?.length || !p) return p;
+  const day = String(date || "").slice(0, 10);
+  let best: FeeHistoryRow | null = null;
+  for (const h of history) {
+    if (h.property_id !== p.id || String(h.effective_from).slice(0, 10) > day) continue;
+    if (!best || String(h.effective_from) > String(best.effective_from)) best = h;
+  }
+  if (!best) return p;
+  const n = (v: any) => (v === null || v === undefined || v === "" ? null : Number(v));
+  return { ...p, mgmt_fee_mode: best.mgmt_fee_mode ?? "pct", mgmt_fee_pct: n(best.mgmt_fee_pct), mgmt_fee_amount: n(best.mgmt_fee_amount),
+    mgmt_fee_period: best.mgmt_fee_period ?? "month", mgmt_fee_on: best.mgmt_fee_on ?? null, fee_vat_inclusive: !!best.fee_vat_inclusive };
+}
+/** يجلب تاريخ الأتعاب لعقارات — قبل تطبيق v123 أو عند الخطأ يرجع [] (فيُستعمل الإعداد الحالي كما كان) */
+export async function loadFeeHistory(db: any, propertyIds: string[]): Promise<FeeHistoryRow[]> {
+  if (!propertyIds.length) return [];
+  try {
+    const { data, error } = await db.from("property_fee_history").select("*").in("property_id", propertyIds).limit(5000);
+    return error ? [] : ((data || []) as FeeHistoryRow[]);
+  } catch { return []; }
+}
+
 export function feePeriodOf(p: FeeProp): FeePeriod {
   const v = p?.mgmt_fee_period;
   return v === "half" || v === "year" || v === "once" ? v : "month";

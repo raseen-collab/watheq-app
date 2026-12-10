@@ -1,3 +1,4 @@
+import { feeAt, loadFeeHistory } from "@/lib/expenses";
 import { effectiveVatProperty } from "@/lib/contracts";
 import { today } from "@/lib/utils";
 import { createClient as createAdmin } from "@supabase/supabase-js";
@@ -159,7 +160,10 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
       const { data: pastRows } = await db.from("past_tenancies").select("id, snapshot").in("property_id", props.map((p: any) => p.id)).eq("user_id", link.user_id).limit(5000);
       pastVat = pastVatOf(pastRows as any);
     } catch { pastVat = undefined; }
-    const sections: OwnerStatementSection[] = props.map((p: any) => {
+    /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة */
+    const feeHist = await loadFeeHistory(db, props.map((p: any) => p.id));
+    const sections: OwnerStatementSection[] = props.map((p0: any) => {
+      const p: any = feeAt(p0, feeHist, to);
       const byId: Record<string, any> = {};
       (p.tenants || []).forEach((t: any) => { byId[t.id] = t; });
       return {
@@ -245,12 +249,13 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
   } catch { pastVat = undefined; }
 
   const { trial, expired } = issuerMarks(profile || {});
+  const pf: any = feeAt(property as any, await loadFeeHistory(db, [(property as any).id]), to);   // (v123)
   const html = ownerReportHTML(
-    effectiveVatProperty(property as any, (profile as any)?.vat_number || null) as any,
+    effectiveVatProperty(pf, (profile as any)?.vat_number || null) as any,
     { label, from, to },
     payments,
     { ...(profile || {}), trial, expired },
-    { expenses: (exps || []) as any, fee_pct: (property as any).mgmt_fee_pct, termRentPaid, pastVat },
+    { expenses: (exps || []) as any, fee_pct: pf.mgmt_fee_pct, termRentPaid, pastVat },
     "full",   // المالك يفتح رابطه ليرى كل شيء — لا ملخصًا
   );
 

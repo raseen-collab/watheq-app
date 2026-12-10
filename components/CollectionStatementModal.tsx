@@ -1,5 +1,6 @@
 "use client";
 import { riyadhDate } from "@/lib/utils";
+import { feeAt, loadFeeHistory } from "@/lib/expenses";
 import { wqConfirm } from "@/lib/confirm";
 import { friendlyError } from "@/lib/friendlyError";
 // ============================================================
@@ -86,9 +87,12 @@ export default function CollectionStatementModal({ properties: allProperties, is
   async function build() {
     setBusy(true); setErr(null);
     try {
-      const inScope = scopeKind === "property" ? properties.filter((p) => p.id === scope)
+      const scoped = scopeKind === "property" ? properties.filter((p) => p.id === scope)
         : scopeKind === "owner" ? properties.filter((p) => (p.owner_name || "").trim() === scope)
         : properties;
+      /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة */
+      const feeHist = await loadFeeHistory(supabase, scoped.map((p) => p.id));
+      const inScope = scoped.map((p) => feeAt(p, feeHist, to));
       const ids = inScope.map((p) => p.id);
       if (!ids.length) {
         setErr(scopeKind === "owner" ? "لا عقارات مسجّلة لهذا المالك." : "لا عقارات بعد.");
