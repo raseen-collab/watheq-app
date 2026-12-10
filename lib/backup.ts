@@ -89,6 +89,8 @@ export async function dumpUsers(db: SupabaseClient): Promise<any[]> {
 
 export type BackupResult = {
   json: string;
+  /** (v124) سبب غياب لقطة المخطط إن غابت — لا يجعل النسخة ناقصة */
+  schemaError?: string | null;
   counts: Record<string, number>;
   unordered: string[]; // جداول بلا مفتاح أساسي وفيها أكثر من صفحة — ترتيبها بين الصفحات غير مضمون
   failed: string[];
@@ -116,11 +118,27 @@ export async function buildBackup(db: SupabaseClient, url: string, serviceKey: s
   try { data["auth.users"] = await dumpUsers(db); counts["auth.users"] = data["auth.users"].length; }
   catch (e: any) { failed.push(String(e?.message || e)); }
 
+  /* (v124، تدقيق 5 #9) لقطة المخطط: الجداول والدوال والمشغّلات وسياسات الصلاحيات نصّ SQL —
+     كانت النسخة بيانات فقط فلا تُسترجع إلا إلى قاعدة فيها المخطط. فشلها لا يُنقص البيانات: يُسجَّل وحده */
+  const schema = await dumpSchema(db);
+
   const json = JSON.stringify({
     format: "watheq-backup", version: 1, created_at: now.toISOString(), day: riyadhToday(now),
     complete: failed.length === 0, failed, unordered, counts, tables: data,
+    schema_sql: schema.sql, schema_error: schema.error,
   });
-  return { json, counts, unordered, failed };
+  return { json, counts, unordered, failed, schemaError: schema.error };
+}
+
+/** (v124) نص المخطط من watheq_schema_snapshot — لمفتاح الخدمة وحده */
+export async function dumpSchema(db: SupabaseClient): Promise<{ sql: string | null; error: string | null }> {
+  try {
+    const { data, error } = await (db as any).rpc("watheq_schema_snapshot");
+    if (error) return { sql: null, error: String(error.message || error) };
+    const sql = typeof data === "string" ? data : null;
+    if (!sql || sql.length < 1000) return { sql: null, error: "لقطة المخطط فارغة" };
+    return { sql, error: null };
+  } catch (e: any) { return { sql: null, error: String(e?.message || e) }; }
 }
 
 /** (23 نوفمبر) الجمعة بتوقيت الرياض — يوم إرسال نسخة إلى تليجرام خارج Supabase */
