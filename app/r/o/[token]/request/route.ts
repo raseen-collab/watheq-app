@@ -45,6 +45,7 @@ export async function POST(req: Request, { params }: { params: { token: string }
       case "bad_category": case "bad_location": return back(`${base}?m=req_bad#req`);
       case "bad_text": return back(`${base}?m=req_text#req`);
       case "too_many": return back(`${base}?m=req_many#req`);
+      case "former_owner": return back(`${base}?m=former`);
       case "invalid_link": return deny();
       default: return back(`${base}?m=req_err#req`);
     }

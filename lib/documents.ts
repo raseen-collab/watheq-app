@@ -2034,6 +2034,8 @@ type OwnerRow = {
   months_late: number; last_paid: string | null; partial_amount?: number | null; prepaid_months?: number | null;
   /** v63: رسم خاص بالمالك (من حصته) وحصته ومساحته */
   fee_override?: number | null; share_pct?: number | null; area_m2?: number | null;
+  /** v127: نقل الملكية */
+  left_on?: string | null; acquired_on?: string | null; transfer_balance?: number | string | null;
 };
 type AssociationDoc = {
   name: string; units?: number; fee: number;
@@ -2170,7 +2172,9 @@ const feeClause = (fee: number, a: AssociationDoc, basis?: string | null, dueDay
 
 /** كشف حساب مالك واحد في جمعية */
 export function ownerStatementHTML(
-  o: OwnerRow, a: AssociationDoc, issuer: Issuer = {}, payments: PaymentRow[] = []
+  o: OwnerRow, a: AssociationDoc, issuer: Issuer = {}, payments: PaymentRow[] = [],
+  /** v127: اسم المالك السابق (لمن اشترى) واسم المشتري (لمن باع) */
+  rel: { predecessor?: string | null; successor?: string | null } = {}
 ) {
   // تعقيم المدخلات (انظر scrub أعلاه)
   o = scrub(o);
@@ -2185,10 +2189,15 @@ export function ownerStatementHTML(
   const received = Math.round(payments.reduce((x, r) => x + (Number(r.amount) || 0), 0) * 100) / 100;
   /* الرصيد لكم (مقدَّم + جزئي حين لا متأخرات) — لموازنة «الاستحقاقات = المستلم + المتبقي − الرصيد لكم» */
   const credit = (Number(o.months_late) || 0) > 0 ? 0 : Math.round(((Number(o.prepaid_months) || 0) * fee + partial) * 100) / 100;
+  /* v127: رصيد انتقل مع الوحدة عند الشراء (سالب = دين على البائع تحمّله المشتري، موجب = رصيد مقدَّم) —
+     يُفصل عن استحقاقات المالك نفسه: استحقاقاته = المستلم + المتبقي − الرصيد لكم + المنقول */
+  const tb = Math.round((Number(o.transfer_balance) || 0) * 100) / 100;
+  const former = !!o.left_on;
+  rel = scrub(rel);
 
   const body = `
 ${header("كشف حساب مالك", o.name, issuer)}
-<h1>كشف حساب الوحدة رقم (${o.unit || "—"})</h1>
+<h1>${former ? "كشف حساب المالك السابق للوحدة رقم" : "كشف حساب الوحدة رقم"} (${o.unit || "—"})</h1>
 <div class="sub">${a.name} · جمعية ملاك${a.units ? ` · ${countAr(a.units, "وحدة")}` : ""}</div>
 ${regLine(a)}
 
@@ -2206,8 +2215,11 @@ ${regLine(a)}
     <div class="r"><span>الاسم</span><span>${o.name}</span></div>
     <div class="r"><span>الوحدة</span><span>${o.unit || "—"}</span></div>
     <div class="r"><span>آخر سداد</span><span>${arDate(o.last_paid)}</span></div>
+    ${o.acquired_on ? `<div class="r"><span>تاريخ التملّك</span><span>${arDate(o.acquired_on)}</span></div>` : ""}
+    ${former ? `<div class="r"><span>باع الوحدة في</span><span>${arDate(o.left_on)}${rel.successor ? ` · إلى ${rel.successor}` : ""}</span></div>` : ""}
   </div>
 </div>
+${former ? `<div class="note">انتقلت ملكية الوحدة${rel.successor ? ` إلى ${rel.successor}` : ""} بتاريخ ${arDate(o.left_on)}. يبيّن هذا الكشف حسابكم حتى تاريخ البيع وما سُدِّد بعده، ولا تُستحق عليكم اشتراكات بعده.</div>` : ""}
 
 <div class="tot">
   <div><div class="v r">${o.months_late || 0}</div><div class="l">${isAnnual(a) ? "سنوات متأخرة" : "أشهر متأخرة"}</div></div>
@@ -2219,7 +2231,8 @@ ${regLine(a)}
 </div>
 
 <table><tbody>
-  <tr><td>إجمالي الاستحقاقات حتى تاريخه <span style="color:#5C6B67;font-size:.75rem">(المستلم + المتبقي − الرصيد لكم)</span></td><td style="text-align:left;font-weight:600">${sar(Math.round((received + due - credit) * 100) / 100)} ريال</td></tr>
+  ${tb !== 0 ? `<tr><td>${tb < 0 ? "رصيد على الوحدة انتقل إليكم" : "رصيد مقدَّم انتقل إليكم"} من المالك السابق${rel.predecessor ? ` (${rel.predecessor})` : ""} عند الشراء</td><td style="text-align:left;font-weight:600">${sar(Math.abs(tb))} ريال ${tb < 0 ? "عليكم" : "لكم"}</td></tr>` : ""}
+  <tr><td>إجمالي الاستحقاقات ${o.acquired_on ? "منذ التملّك" : "حتى تاريخه"} <span style="color:#5C6B67;font-size:.75rem">(المستلم + المتبقي − الرصيد لكم${tb !== 0 ? (tb < 0 ? " − المنقول عليكم" : " + المنقول لكم") : ""})</span></td><td style="text-align:left;font-weight:600">${sar(Math.round((received + due - credit + tb) * 100) / 100)} ريال</td></tr>
   <tr><td>إجمالي المستلم</td><td style="text-align:left;font-weight:600">${sar(received)} ريال</td></tr>
   <tr style="background:#F3EEE2;font-weight:700"><td>${due > 0 ? "المتبقي عليكم" : "الرصيد لكم"}</td><td style="text-align:left">${sar(due > 0 ? due : credit)} ريال</td></tr>
 </tbody></table>
