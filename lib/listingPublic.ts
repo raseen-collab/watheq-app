@@ -34,6 +34,8 @@ export type PublicListing = {
   plan_no?: string | null;
   /** (v111) رابط خرائط قوقل — يُتحقق منه ثانيةً قبل العرض */
   map_url?: string | null;
+  /** (v129) رقم ترخيص الإعلان الساري (القاعدة لا ترجع المنتهي) */
+  ad_license_no?: string | null;
   owner_id: string;
   listing_id: string;
   office: { name?: string | null; phone?: string | null };
@@ -159,6 +161,7 @@ export function renderListingPage(l: PublicListing, photos: string[], opts: { no
   ${rows.length ? `<section class="card"><h2>المواصفات</h2>${rows.map((r) => `<div class="row"><span>${esc(r.k)}</span><b>${esc(r.v)}</b></div>`).join("")}</section>` : ""}
   <section class="card"><h2>للمعاينة والاستفسار</h2>
     <div class="muted">${office}${l.office?.phone ? ` · <bdi dir="ltr">${esc(l.office.phone)}</bdi>` : ""}</div>
+    ${l.ad_license_no ? `<div class="muted">ترخيص الإعلان: <bdi dir="ltr">${esc(l.ad_license_no)}</bdi></div>` : ""}
     <div class="muted" style="margin-top:4px">تواصل مع المسوّق مباشرة — الصفحة تُحدَّث بحالة العقار تلقائيًّا.</div>
   </section>
   <div class="foot">صفحة أُنشئت عبر <a href="https://watheqapp.com/marketer" rel="noreferrer">وثيق</a> · لا تُجمع أي بيانات من زائر الصفحة</div>

@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { adReady, harajAd, waShareUrl, whatsappAd, xAd, xIntentUrl, type AdOffice } from "@/lib/ads";
-import type { Listing } from "@/lib/listings";
+import { adLicenseState, type Listing } from "@/lib/listings";
 
 type Platform = "haraj" | "x" | "whatsapp";
 
@@ -35,7 +35,11 @@ export default function AdComposer({ listing, orgName, phone, onClose }: {
 }) {
   const [tab, setTab] = useState<Platform>("haraj");
   const [fal, setFal] = useState("");
-  const [adLic, setAdLic] = useState("");
+  /* (v129) ترخيص الإعلان المحفوظ على المعروض يُملأ تلقائيًّا ما دام ساريًا — والحقل يقبل التعديل */
+  const [adLic, setAdLic] = useState(() => {
+    const st = adLicenseState(listing, new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10)).state;
+    return st === "ok" || st === "soon" ? String(listing.ad_license_no || "") : "";
+  });
   const [adOptions, setAdOptions] = useState<{ value: string; label: string }[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
   /** تجاوز بوابة الترخيص بإقرار صريح — لهذه النافذة فقط */
