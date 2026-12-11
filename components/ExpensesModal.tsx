@@ -208,7 +208,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
           <button className="btn btn-gold text-sm" onClick={() => setAdding(true)}>+ مصروف</button>
         </div>
 
-        {adding && <ExpenseForm unitWord={unitWord} busy={busy} payeeHints={payeeHints || []} onCancel={() => setAdding(false)} onSave={save} />}
+        {adding && <ExpenseForm selfMode={!!issuer?.self_managed} unitWord={unitWord} busy={busy} payeeHints={payeeHints || []} onCancel={() => setAdding(false)} onSave={save} />}
 
         {/* (v81) المتكرر شهريًّا: راتب الحارس، عقد المصاعد، النظافة بعقد… يُرحَّل في يومه كل شهر */}
         {tpls !== null && (
@@ -240,7 +240,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                   <button className="btn btn-gold text-xs" onClick={() => setTplAdding(true)}>+ مصروف متكرر</button>
                   {tpls.some((t) => t.active) && <button className="btn btn-ghost text-xs" onClick={() => postRecurring(false)}>ترحيل ما حلّ موعده الآن</button>}
                 </div>
-                {tplAdding && <RecurringForm unitWord={unitWord} busy={busy} onCancel={() => setTplAdding(false)} onSave={saveTemplate} />}
+                {tplAdding && <RecurringForm selfMode={!!issuer?.self_managed} unitWord={unitWord} busy={busy} onCancel={() => setTplAdding(false)} onSave={saveTemplate} />}
               </div>
             )}
           </div>
@@ -296,8 +296,10 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
   );
 }
 
-function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints }: {
+function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = false }: {
   unitWord: string; busy: boolean; onSave: (d: Partial<ExpenseVoucher>) => void; onCancel: () => void; payeeHints: string[];
+  /** (v128) «أدير أملاكي بنفسي»: لا مكتب يتحمّل أو يسترد — الحقلان بقيمتهما الافتراضية */
+  selfMode?: boolean;
 }) {
   const [d, setD] = useState<any>({ category: "maintenance", amount: "", spent_on: today(), unit: "", note: "",
     billable: true, paid_by: "collections", status: "paid", vendor: "", invoice_no: "",
@@ -332,8 +334,8 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints }: {
           <input className="fld" dir="ltr" value={d.invoice_no || ""} onChange={(e) => setD({ ...d, invoice_no: e.target.value })} placeholder="INV-2291" /></label>
       </div>
 
-      {/* من يتحمّلها ومن دفعها: بدونهما يُخصم من المالك ما ليس عليه */}
-      <div className="grid grid-cols-2 gap-3">
+      {/* من يتحمّلها ومن دفعها: بدونهما يُخصم من المالك ما ليس عليه — وفي وضع الفرد لا مكتب بينه وبين نفسه */}
+      {!selfMode && <div className="grid grid-cols-2 gap-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">على من تُحسب</span>
           <select className="fld" value={d.billable === false ? "office" : "owner"}
             onChange={(e) => setD({ ...d, billable: e.target.value === "owner" })}>
@@ -351,7 +353,7 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints }: {
             <option value="owner">دفعها المالك مباشرة</option>
           </select>
         </label>
-      </div>
+      </div>}
 
       {!d.voucher && <label className="flex items-center gap-2 text-sm cursor-pointer">
         <input type="checkbox" className="w-4 h-4" checked={d.status === "due"}
@@ -400,8 +402,8 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints }: {
 }
 
 /** (v81) نموذج المصروف المتكرر — نفس خيارات المصروف العادي، بيوم الشهر بدل التاريخ */
-function RecurringForm({ unitWord, busy, onSave, onCancel }: {
-  unitWord: string; busy: boolean; onSave: (d: Partial<ExpenseTemplate>) => void; onCancel: () => void;
+function RecurringForm({ unitWord, busy, onSave, onCancel, selfMode = false }: {
+  unitWord: string; busy: boolean; onSave: (d: Partial<ExpenseTemplate>) => void; onCancel: () => void; selfMode?: boolean;
 }) {
   const [d, setD] = useState<any>({ category: "salaries", amount: "", day_of_month: 1, unit: "", note: "", vendor: "",
     billable: true, paid_by: "collections", post_status: "paid", start_month: today().slice(0, 7) });
@@ -435,7 +437,8 @@ function RecurringForm({ unitWord, busy, onSave, onCancel }: {
         <label className="block"><span className="block text-sm font-semibold mb-1">المورّد / المستفيد <span className="text-muted text-xs font-normal">— اختياري</span></span>
           <input className="fld" value={d.vendor} maxLength={120} onChange={(e) => setD({ ...d, vendor: e.target.value })} placeholder="شركة المصاعد" /></label>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className={`grid ${selfMode ? "grid-cols-1" : "grid-cols-3"} gap-3`}>
+        {!selfMode && <>
         <label className="block"><span className="block text-sm font-semibold mb-1">على من تُحسب</span>
           <select className="fld" value={d.billable === false ? "office" : "owner"} onChange={(e) => setD({ ...d, billable: e.target.value === "owner" })}>
             <option value="owner">تُخصم من المالك</option>
@@ -447,6 +450,7 @@ function RecurringForm({ unitWord, busy, onSave, onCancel }: {
             <option value="office">من المكتب (يُستردّ)</option>
             <option value="owner">يدفعها المالك مباشرة</option>
           </select></label>
+        </>}
         <label className="block"><span className="block text-sm font-semibold mb-1">تُسجَّل كـ</span>
           <select className="fld" value={d.post_status} onChange={(e) => setD({ ...d, post_status: e.target.value })}>
             <option value="paid">مدفوعة في يومها</option>

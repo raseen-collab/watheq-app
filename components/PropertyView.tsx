@@ -236,6 +236,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const [rawItems, setItems] = useState<Property[]>(() => normalize(initial));
   /* (10 ديسمبر) بوابة الضريبة: كل حفظ يعيد صف القاعدة الخام — نعيد تطبيقها هنا فلا يرجع الاحتساب بعد التعديل */
   const officeVatNo: string | null = issuer?.vat_number || null;
+  /** (v128) «أدير أملاكي بنفسي» — يُخفي لغة المكتب وحقوله (من ملف المكتب، فيراه الموظف والقريب المدعو كذلك) */
+  const selfMode = !!issuer?.self_managed;
   const items = useMemo(() => rawItems.map((p) => effectiveVatProperty(p as any, officeVatNo) as unknown as Property), [rawItems, officeVatNo]);
   const [activeId, setActiveId] = useState<string | null>(initial[0]?.id || null);
   // وصول مباشر من صفحة النظرة العامة: ?p=<معرّف العقار>&q=<نص بحث>
@@ -455,7 +457,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /* (28 نوفمبر — التقييم) ترتيب الوحدات يُتذكَّر للمتصفح: من يعمل بـ«الأكبر متأخرًا» لا يعيد اختياره كل مرة */
   const setSort = (v: "urgent" | "due" | "amount" | "name") => { setSortRaw(v); try { localStorage.setItem("watheq.units.sort", v); } catch { /* */ } };
   useEffect(() => { try { const v = localStorage.getItem("watheq.units.sort"); if (v === "due" || v === "amount" || v === "name") setSortRaw(v); } catch { /* */ } }, []);
-  const [toast, setToast] = useState<null | { k: "ok" | "err"; m: string; undo?: () => void; extra?: { label: string; run: () => void } }>(null);
+  const [toast, setToast] = useState<null | { k: "ok" | "err"; m: string; undo?: () => void; extra?: { label: string; run: () => void }; extra2?: { label: string; run: () => void } }>(null);
   /* ديون المستأجرين السابقين المفتوحة (schema-v45). قبل الترحيل لا يوجد
      الجدول — فالخطأ يُتجاهَل ويبقى المؤشر كما كان. */
   const [past, setPast] = useState<{ id: string; property_id: string; name: string; unit: string | null;
@@ -500,8 +502,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     return () => document.removeEventListener("visibilitychange", onVis);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demo]);
-  function notify(k: "ok" | "err", m: string, undo?: () => void, extra?: { label: string; run: () => void }) {
-    setToast({ k, m, undo, extra });
+  function notify(k: "ok" | "err", m: string, undo?: () => void, extra?: { label: string; run: () => void }, extra2?: { label: string; run: () => void }) {
+    setToast({ k, m, undo, extra, extra2 });
     /* الإشعار القابل للتراجع يبقى أطول: زرّ ✔ ينفّذ بنقرة واحدة وهو ملاصق
        لزر السداد الجزئي — فالخطأ وارد، والتراجع كان مدفونًا في قائمة ⋯. */
     setTimeout(() => setToast(null), undo || extra ? 9000 : 3600);
@@ -679,7 +681,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       /* تراجع بنقرة واحدة لسبع ثوانٍ: أقرب من قائمة ⋯ حين يكون الخطأ طازجًا */
       may("undo_actions") ? () => undoPayment(t) : undefined,
       /* (v80) سند القبض بنقرة من الإشعار نفسه — أكثر ما يُطلب بعد التسجيل */
-      payId ? { label: "🧾 سند قبض", run: () => { void openReceipt(t, payId); } } : undefined);
+      payId ? { label: "🧾 سند قبض", run: () => { void openReceipt(t, payId); } } : undefined,
+      /* (محاكاة الأفراد) إرسال السند للمستأجر من الإشعار نفسه — كان مدفونًا في ⋯ ← سجل المدفوعات */
+      payId && t.phone && !demo && may("send_reminders")
+        ? { label: "💬 أرسله واتساب", run: () => { void sendReceiptWa(t, { id: payId, amount: amt, paid_on: paidOn || today(), receipt_no: (r as any).receipt_no ?? null }); } }
+        : undefined);
     return true;
     });
   }
@@ -2282,7 +2288,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           <a href={waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")} target="_blank" rel="noreferrer"
              className="btn btn-wa text-xs mt-2" onClick={(e) => { e.preventDefault(); openExternal(waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")); }}>💬 أرسل بياناتك على واتساب</a>
         </div>
-        <PropertyModal open={modal?.kind === "newProp"} orgName={orgName} officeVat={issuer?.vat_number || null} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
+        <PropertyModal selfMode={selfMode} open={modal?.kind === "newProp"} orgName={orgName} officeVat={issuer?.vat_number || null} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       </div>
     );
   }
@@ -2394,6 +2400,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           {toast.extra && (
             <button type="button" onClick={() => { const r = toast.extra!.run; setToast(null); r(); }}
               className="ms-3 underline underline-offset-4 font-bold max-sm:min-h-[44px] px-1">{toast.extra.label}</button>
+          )}
+          {toast.extra2 && (
+            <button type="button" onClick={() => { const r = toast.extra2!.run; setToast(null); r(); }}
+              className="ms-3 underline underline-offset-4 font-bold max-sm:min-h-[44px] px-1">{toast.extra2.label}</button>
           )}
           {toast.undo && (
             <button type="button" onClick={() => { const u = toast.undo!; setToast(null); u(); }}
@@ -2756,11 +2766,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 { label: "عرض سعر لمستأجر محتمل", run: () => setQuoteOpen(true) },
                 /* «التزامات المكتب» انتقلت إلى «نظرة عامة» — للمكتب كله لا لعقار */
                   ...(may("view_financials") ? [
-                { sep: "تُرسل للمالك" },
-                { label: "تقرير المالك", run: () => setReporting(true) },
-                { label: "كشف مالك مجمّع", run: () => setOwnerStmtOpen(true) },
+                { sep: selfMode ? "دخلي وكشوفي" : "تُرسل للمالك" },
+                { label: selfMode ? "تقرير الدخل (العقار)" : "تقرير المالك", run: () => setReporting(true) },
+                { label: selfMode ? "ملخص السنة لكل عقاراتي" : "كشف مالك مجمّع", run: () => setOwnerStmtOpen(true) },
                 /* (v89) رابط المالك قد يشمل عقارات أخرى للمالك — لصاحب «كل العقارات» */
-                ...(may("all_properties") ? [{ label: "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
+                ...(may("all_properties") ? [{ label: selfMode ? "رابط للعائلة (للاطلاع فقط)" : "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
                 { sep: "متابعة المال" },
                 { label: "كشف التحصيل", run: () => setCollOpen(true) },
                 ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
@@ -2783,12 +2793,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 /* «التزامات المكتب» انتقلت إلى «نظرة عامة» — للمكتب كله لا لعقار */
               ]} />
 
-              {may("view_financials") && <MenuBtn label={<><span aria-hidden className="me-1">👤</span>المالك</>} items={[
-                { sep: "تُرسل للمالك" },
-                { label: "تقرير المالك", run: () => setReporting(true) },
-                { label: "كشف مالك مجمّع", run: () => setOwnerStmtOpen(true) },
+              {may("view_financials") && <MenuBtn label={<><span aria-hidden className="me-1">👤</span>{selfMode ? "دخلي" : "المالك"}</>} items={[
+                { sep: selfMode ? "دخلي وكشوفي" : "تُرسل للمالك" },
+                { label: selfMode ? "تقرير الدخل (العقار)" : "تقرير المالك", run: () => setReporting(true) },
+                { label: selfMode ? "ملخص السنة لكل عقاراتي" : "كشف مالك مجمّع", run: () => setOwnerStmtOpen(true) },
                 /* (v89) رابط المالك قد يشمل عقارات أخرى للمالك — لصاحب «كل العقارات» */
-                ...(may("all_properties") ? [{ label: "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
+                ...(may("all_properties") ? [{ label: selfMode ? "رابط للعائلة (للاطلاع فقط)" : "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
                 { sep: "متابعة المال" },
                 { label: "كشف التحصيل", run: () => setCollOpen(true) },
                 ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
@@ -3379,10 +3389,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           كان يبقى مركَّبًا ويكتفي بإخفاء نفسه، فتبقى بيانات آخر إدخال ظاهرة
           في المرة التالية — لأن useState لا يُعاد تشغيله إلا عند التركيب. */}
       {modal?.kind === "newProp" && (
-        <PropertyModal open orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
+        <PropertyModal selfMode={selfMode} open orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       )}
       {modal?.kind === "editProp" && active && (
-        <PropertyModal open initial={{ ...active, vat_enabled: (active as any).vat_enabled_setting ?? active.vat_enabled } as Property} orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
+        <PropertyModal selfMode={selfMode} open initial={{ ...active, vat_enabled: (active as any).vat_enabled_setting ?? active.vat_enabled } as Property} orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
           onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} onArchive={demo ? undefined : archiveProperty} />
       )}
       {modal?.kind === "afterProp" && active && active.id === modal.id && (
@@ -4680,11 +4690,16 @@ function MetersEditor({ value, onChange }: { value: PropertyMeter[] | null | und
   );
 }
 
-function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = [], officeSoon = 10, officeImminent = 5, officeExpiring = 60, onClose, onSubmit, onDelete, onArchive }: {
+function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = [], officeSoon = 10, officeImminent = 5, officeExpiring = 60, onClose, onSubmit, onDelete, onArchive, selfMode = false }: {
   open: boolean; initial?: Property; orgName: string; officeVat?: string | null; ownerNames?: string[]; officeSoon?: number; officeImminent?: number; officeExpiring?: number; onClose: () => void;
   onSubmit: (d: any) => void | Promise<void>; onDelete?: () => void; onArchive?: () => void;
+  /** (v128) «أدير أملاكي بنفسي»: المالك هو صاحب الحساب افتراضيًّا، ولا أتعاب إدارة ما لم تكن مسجّلة */
+  selfMode?: boolean;
 }) {
-  const [d, setD] = useState<any>(initial || { property_type: "residential", manager: orgName });
+  const [d, setD] = useState<any>(initial || { property_type: "residential", manager: orgName,
+    ...(selfMode && orgName ? { owner_name: (ownerNames.length === 1 ? ownerNames[0] : orgName) } : {}) });
+  /* الأتعاب تبقى ظاهرة لمن سجّلها سابقًا — الإخفاء لا يمحو إعدادًا قائمًا */
+  const showFee = !selfMode || Number(initial?.mgmt_fee_pct) > 0 || Number((initial as any)?.mgmt_fee_amount) > 0;
   /* v78: ضغطتان سريعتان على «حفظ» كانتا تُنشئان عقارين — الزر يتعطّل حتى ينتهي الحفظ */
   const [busy, setBusy] = useState(false);
   /* الحالة تتأخر رسمةً واحدة — ضغطتان في اللحظة نفسها تريان busy=false كلتاهما. المرجع فوري. */
@@ -4710,7 +4725,7 @@ function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = 
           <Field label="المدينة"><input className="fld" value={d.city || ""} onChange={(e) => setD({ ...d, city: e.target.value })} placeholder="الرياض" /></Field>
           <Field label="الحي / العنوان"><input className="fld" value={d.address || ""} onChange={(e) => setD({ ...d, address: e.target.value })} placeholder="حي الياسمين" /></Field>
         </div>
-        <Field label="المالك" hint="يجمع عقاراته في كشف حساب واحد — اختر اسمًا موجودًا أو اكتب جديدًا">
+        <Field label="المالك" hint={selfMode ? "اسمك أو اسم العائلة — يجمع عقاراتك في كشف سنوي واحد ورابط واحد تشاركه مع أهلك" : "يجمع عقاراته في كشف حساب واحد — اختر اسمًا موجودًا أو اكتب جديدًا"}>
           <input className="fld" list="watheq-owner-names" value={d.owner_name || ""} onChange={(e) => setD({ ...d, owner_name: e.target.value })} placeholder="مثال: عبدالله بن سعد" />
           <datalist id="watheq-owner-names">{ownerNames.map((n) => <option key={n} value={n} />)}</datalist>
         </Field>
@@ -4763,6 +4778,7 @@ function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = 
           </div>
         </div>
 
+        {showFee && (<>
         <Field label="أتعاب الإدارة" hint={d.mgmt_fee_mode === "fixed"
           ? ((d.mgmt_fee_period || "month") === "month" ? "مبلغ ثابت يُخصم كل شهر في تقرير المالك (كشف شهرَين = مرتان)"
             : d.mgmt_fee_period === "once" ? "يُخصم مرة واحدة فقط في التقرير الذي تقع فيه فترتُه على تاريخ الاستحقاق"
@@ -4805,6 +4821,7 @@ function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = 
             <p className="text-[11px] text-[#8a5a11] mt-1.5">يسري التغيير على كشوف الشهر الجاري وما بعده — الأشهر المنتهية تبقى على الإعداد السابق.</p>
           )}
         </Field>
+        </>)}
 
         <div className="border border-line rounded-xl p-3 bg-paper">
           <label className="flex items-center gap-2.5 cursor-pointer">
