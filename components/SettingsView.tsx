@@ -99,6 +99,8 @@ export default function SettingsView({ profile }: { profile: any }) {
       notice_daily_article: String(p.notice_daily_article || "").trim().slice(0, 40) || null,
       notice_no_renew_arrears: !!p.notice_no_renew_arrears,
       notice_show_rent: !!p.notice_show_rent,
+      /* (v126) أتعاب الإدارة على تعويض التلفيات المخصوم من الضمان — قرار المكتب */
+      fee_on_damages: !!p.fee_on_damages,
       /* (v100) هوية المكتب في ترويسة اللوحة */
       brand_logo: p.brand_logo || null,
       brand_header: !!p.brand_header,
@@ -314,6 +316,22 @@ export default function SettingsView({ profile }: { profile: any }) {
       </>)}
 
       {tab === "contracts" && (<>
+      {/* (v126) قرار عبيد 10 ديسمبر: «حسب ما يقرر المكتب» */}
+      <section className="bg-white border border-line rounded-2xl p-5 mb-5" data-testid="fee-on-damages">
+        <h2 className="font-semibold text-deep text-lg mb-1">🛡️ التلفيات المخصومة من الضمان</h2>
+        <p className="text-xs text-muted mb-3 leading-relaxed">
+          عند الإخلاء يُخصم من الضمان ما يغطي التلفيات ويُسجَّل تعويضًا للمالك في تقريره. هل تُحسب عليه نسبة أتعاب الإدارة كالإيجار؟
+          يسري على التسويات من الآن — المسجَّلة قبلًا تبقى على ما قُيّدت به.
+        </p>
+        <div className="inline-flex border border-line rounded-lg p-0.5 text-sm">
+          {([[false, "بلا أتعاب على التلفيات"], [true, "تُحسب عليها الأتعاب"]] as const).map(([v, l]) => (
+            <button key={String(v)} type="button" onClick={() => setP({ ...p, fee_on_damages: v })}
+              className={`px-4 py-1.5 rounded-md ${!!p.fee_on_damages === v ? "bg-deep text-goldSoft" : "text-muted hover:text-deep"}`}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </section>
       <section className="bg-white border border-line rounded-2xl p-5 mb-5">
         <h2 className="font-semibold text-deep text-lg mb-1">🗓️ تقويم العقود</h2>
         <p className="text-xs text-muted mb-3 leading-relaxed">

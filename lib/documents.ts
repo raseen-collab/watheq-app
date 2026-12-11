@@ -1,7 +1,7 @@
 import { contractState, buildSchedule, freqLabel, splitVat, settleDeposit, vacancyDays, isVacant, unitVatApplies, expectedNext12, lastInstallmentOf, paidValue } from "./contracts";
 import { complianceState, brokerageEnd, expectedCommission, UI_LEGAL, LEGAL_DISCLAIMER, DEFAULT_COMMISSION_PCT, type ComplianceItem } from "./compliance";
 import { KIND_META as L_KIND, OFFER_LABEL, STATUS_META, freshness, pricePerMeter, shortDesc, sortListings, summarize, STALE_DAYS, type Listing } from "./listings";
-import { ownerNet, feeSpecOf, feeTimes, feeLabel, feeVatRateOf, type FeeSpec, sumByCategory, catLabel, sumAllExpenses, sumDue, isBillable, PAID_BY, type ExpenseRow } from "./expenses";
+import { ownerNet, feeExemptOf, feeSpecOf, feeTimes, feeLabel, feeVatRateOf, type FeeSpec, sumByCategory, catLabel, sumAllExpenses, sumDue, isBillable, PAID_BY, type ExpenseRow } from "./expenses";
 import { unitLabel, typeLabel, unitWordFor } from "./domain";
 import { hijriText, hijriShort } from "@/lib/hijri";
 import { annualRentRoll } from "./income";
@@ -1785,7 +1785,7 @@ export function propertyStatementHTML(
   const periodExpRows = period ? expenses.filter((x) => inRange((x as any).spent_on)) : [];
   /* (v86) نسبة أو مبلغ ثابت × مرات الاستحقاق في الفترة (شهري/٦ أشهر/سنوي/مرة واحدة) */
   const pFin = ownerNet(periodCollected + pvt.onTop, periodExpRows, feeSpecOf(p as any, feeTimes(p as any, period?.from, period?.to)),
-    pvt.inside + pvt.onTop, feeVatRateOf(issuer, p));
+    pvt.inside + pvt.onTop, feeVatRateOf(issuer, p), feeExemptOf(periodPayments as any));
   const periodVat = pvt.inside + pvt.onTop;
   /* (تدقيق الجزء 2 #7) «المستحق تحويله» كتقرير المالك: الصافي + ما دفعه المالك − ما استلمه مباشرة */
   const pOwnerPaid = Math.round(periodExpRows.filter((e: any) => isBillable(e) && e.paid_by === "owner").reduce((a, e: any) => a + (Number(e.amount) || 0), 0) * 100) / 100;
@@ -2978,8 +2978,9 @@ export function ownerReportFinance(
   const feeSpec: FeeSpec = (p as any).mgmt_fee_mode === "fixed"
     ? feeSpecOf(p as any, feeTimes(p as any, period.from, period.to))
     : { pct: extra.fee_pct ?? (p as any).mgmt_fee_pct ?? null, fixed: null, times: 1, inclusive: !!(p as any).fee_vat_inclusive };
-  const fin = ownerNet(collected + vt.onTop, exp, feeSpec, vatCollected, feeVatRate);
-  return { collected, exp, vt, vatCollected, feeVatRate, feeSpec, fin, basis: fin.collected };
+  const fin = ownerNet(collected + vt.onTop, exp, feeSpec, vatCollected, feeVatRate, feeExemptOf(payments as any));
+  /* (v126) أساس فاتورة الأتعاب = أساس النسبة نفسه (بعد استبعاد تعويض التلفيات إن قرّر المكتب) */
+  return { collected, exp, vt, vatCollected, feeVatRate, feeSpec, fin, basis: fin.feeBasis ?? fin.collected };
 }
 
 export function ownerReportHTML(
@@ -3182,7 +3183,7 @@ ${exp.length ? `<div class="scrollx"><table>
     <tr><td>(−) ضريبة القيمة المضافة المحصَّلة <span style="font-size:.72rem;color:#5C6B67">(تُورَّد للهيئة — ليست إيرادًا للمالك)</span></td><td style="text-align:left">${sar(fin.vatCollected || 0)}</td></tr>` : ""}
     <tr><td>${(fin.vatCollected || 0) > 0 ? "صافي إيراد المالك من الإيجار" : "المحصَّل خلال الفترة"}</td><td style="text-align:left"><b>${sar(fin.collected)}</b></td></tr>
     <tr><td>(−) مصروفات الفترة</td><td style="text-align:left">${sar(fin.expenses)}</td></tr>
-    ${fin.feePct !== null || (fin.fee || 0) > 0 ? `<tr><td>(−) أتعاب الإدارة (${fin.feePct !== null ? `${fin.feePct}% من صافي الإيجار` : escH(feeLabel(p as any) || "مبلغ ثابت")}${(p as any).fee_vat_inclusive && (fin.feeVat || 0) > 0 ? " — شاملة الضريبة" : ""})</td><td style="text-align:left">${sar(fin.feeBase ?? fin.fee)}</td></tr>${(fin.feeVat || 0) > 0 ? `<tr><td>(−) ضريبة على أتعاب الإدارة (${feeVatRate}%)</td><td style="text-align:left">${sar(fin.feeVat || 0)}</td></tr>` : ""}` : ""}
+    ${fin.feePct !== null || (fin.fee || 0) > 0 ? `<tr><td>(−) أتعاب الإدارة (${fin.feePct !== null ? `${fin.feePct}% من صافي الإيجار${(fin.feeExempt || 0) > 0 ? ` عدا تعويض التلفيات ${sar(fin.feeExempt || 0)}` : ""}` : escH(feeLabel(p as any) || "مبلغ ثابت")}${(p as any).fee_vat_inclusive && (fin.feeVat || 0) > 0 ? " — شاملة الضريبة" : ""})</td><td style="text-align:left">${sar(fin.feeBase ?? fin.fee)}</td></tr>${(fin.feeVat || 0) > 0 ? `<tr><td>(−) ضريبة على أتعاب الإدارة (${feeVatRate}%)</td><td style="text-align:left">${sar(fin.feeVat || 0)}</td></tr>` : ""}` : ""}
     <tr><td><b>صافي المالك عن ${period.label}</b></td><td style="text-align:left"><b style="font-size:1.1rem">${sar(fin.net)} ريال</b></td></tr>
     ${ownerPaid > 0.005 ? `<tr><td>(+) مصروفات دفعها المالك بنفسه <span style="font-size:.72rem;color:#5C6B67">(خُصمت أعلاه لأنها من مصروفات العقار، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(ownerPaid)}</td></tr>` : ""}
     ${direct > 0.005 ? `<tr><td>(−) دفعات استلمها المالك مباشرة من المستأجرين <span style="font-size:.72rem;color:#5C6B67">(محصَّلة أعلاه لأن أقساطها سُدّدت، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(direct)}</td></tr>` : ""}
@@ -3244,7 +3245,7 @@ export function ownerSectionsDelta(sections: OwnerStatementSection[], period: { 
     const vt = vatOfPayments(s.property, s.payments as any[], s.pastVat);
     const fin = ownerNet(collected + vt.onTop, s.expenses,
       (s.property as any).mgmt_fee_mode === "fixed" ? feeSpecOf(s.property as any, feeTimes(s.property as any, period.from, period.to)) : { pct: s.fee_pct ?? (s.property as any).mgmt_fee_pct ?? null, inclusive: !!(s.property as any).fee_vat_inclusive },
-      vt.inside + vt.onTop, feeVatRateOf(issuer, s.property));
+      vt.inside + vt.onTop, feeVatRateOf(issuer, s.property), feeExemptOf(s.payments as any));
     net += fin.net;
     ownerPaid += s.expenses.filter((e: any) => e.paid_by === "owner").reduce((b: number, e: any) => b + (Number(e.amount) || 0), 0);
     direct += directToOwnerOf((s.payments || []) as any[]);
@@ -3322,7 +3323,7 @@ export function ownerConsolidatedStatementHTML(
     const feeVatRate = feeVatRateOf(issuer, s.property);
     const fin = ownerNet(collected + vt.onTop, s.expenses,
       (s.property as any).mgmt_fee_mode === "fixed" ? feeSpecOf(s.property as any, feeTimes(s.property as any, period.from, period.to)) : { pct: s.fee_pct ?? (s.property as any).mgmt_fee_pct ?? null, inclusive: !!(s.property as any).fee_vat_inclusive },
-      vatCollected, feeVatRate);
+      vatCollected, feeVatRate, feeExemptOf(s.payments as any));
     /* الدين المرحَّل (كل الوحدات) ودين المستأجرين السابقين — لسطر المتأخرات */
     const carried = ten.reduce((a, r) => a + (Number(r.st.carriedDebt) || 0), 0);
     const legacy = ten.reduce((a, r) => a + (r.vacant ? dueIncl({ amountDue: r.st.legacyArrears }, vatOf(s.property, r.t)) : 0), 0);

@@ -309,11 +309,14 @@ export function sandboxClient(store: SandboxStore) {
           if (r.error) return r; out.rent_payment_id = (r.data as any)?.payment_id;
         }
         if (n("p_deductions") > 0) t.carried_debt = r2((Number(t.carried_debt) || 0) + n("p_deductions"));
-        const car = r2(n("p_carried") + n("p_damages_paid"));
-        if (car > 0) {
-          const r = await api.rpc("watheq_record_carried_payment", { p_tenant: t.id, p_amount: car, p_paid_on: args.p_on, p_method: "other", p_reference: "الضمان" });
-          if (r.error) return r; out.carried_payment_id = (r.data as any)?.payment_id;
-          const pay = store.payments.find((x) => x.id === out.carried_payment_id); if (pay) pay.note = "من مبلغ الضمان";
+        /* (v126) المتأخرات السابقة والتلفيات دفعتان؛ التعويض بلا أتعاب افتراضيًّا (إعداد المكتب) */
+        for (const [k, note, exempt] of [["p_carried", "من مبلغ الضمان: متأخرات سابقة", false], ["p_damages_paid", "من مبلغ الضمان: تعويض تلفيات", !(store as any).fee_on_damages]] as const) {
+          if (!(n(k) > 0)) continue;
+          const r = await api.rpc("watheq_record_carried_payment", { p_tenant: t.id, p_amount: n(k), p_paid_on: args.p_on, p_method: "other", p_reference: "الضمان" });
+          if (r.error) return r;
+          const id = (r.data as any)?.payment_id;
+          if (k === "p_carried") out.carried_payment_id = id; else out.damages_payment_id = id;
+          const pay: any = store.payments.find((x) => x.id === id); if (pay) { pay.note = note; pay.fee_exempt = exempt; }
         }
         const tl: any[] = (store.trust_ledger ||= []);
         const held = Math.max(0, r2(tl.filter((x) => x.tenant_id === t.id).reduce((a, x) => a + (x.kind === "deposit_in" ? 1 : x.kind === "deposit_out" || x.kind === "deposit_applied" ? -1 : 0) * Math.abs(Number(x.amount) || 0), 0)));
