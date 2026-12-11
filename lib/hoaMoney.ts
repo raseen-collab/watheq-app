@@ -236,3 +236,47 @@ export function amountInWordsAr(amount: number | null | undefined): string {
   if (halalas) parts.push(halalas === 1 ? "وهللة واحدة" : halalas === 2 ? "وهللتان" : `و${below1000(halalas, true)} هللة`);
   return parts.join(" ") + " لا غير";
 }
+
+// ─── v127: بيان المتأخرات بالفترات الفعلية (من سجل الاستحقاق hoa_charges) ──────
+export type HoaCharge = { period_start: string; amount: number | string };
+export type DebtPart = { period_start: string; amount: number; unpaid: number };
+/**
+ * يوزّع المتأخر على فترات سجل الاستحقاق: الدفعات تُخصَّص للأقدم أولًا، فغير المسدَّد هو الأحدث.
+ * older = ما لا تفسّره فترات السجل (رصيد افتتاحي، أو استحقاق قبل v127، أو رصيد منقول، أو تعديل يدوي).
+ */
+export function debtBreakdown(due: number, charges: HoaCharge[]): { parts: DebtPart[]; older: number } {
+  let rest = r2(Math.max(0, Number(due) || 0));
+  const parts: DebtPart[] = [];
+  const sorted = [...(charges || [])].sort((a, b) => String(b.period_start).localeCompare(String(a.period_start)));
+  for (const c of sorted) {
+    if (rest <= 0) break;
+    const amount = r2(Number(c.amount) || 0);
+    if (!(amount > 0)) continue;
+    const unpaid = r2(Math.min(amount, rest));
+    parts.push({ period_start: String(c.period_start).slice(0, 10), amount, unpaid });
+    rest = r2(rest - unpaid);
+  }
+  parts.reverse();   // الأقدم أولًا في النص
+  return { parts, older: rest };
+}
+
+/** اسم الفترة: «نوفمبر 2026» أو «السنة المالية 2026» */
+export function periodLabelAr(periodStart: string, period: FeePeriod): string {
+  const [y, m] = String(periodStart).split("-").map(Number);
+  return period === "annual" ? `السنة المالية ${y}${m && m !== 1 ? `/${y + 1}` : ""}` : `${MONTHS_AR[(m || 1) - 1]} ${y}`;
+}
+
+/**
+ * سبب المطالبة في الإشعار والإنذار — وقائع صحيحة فقط:
+ * فترات السجل بمبلغ كل فترة كما استُحقت، وما قبلها «متأخرات سابقة» بالريال؛ لا «عدد × الرسم الحالي».
+ * fmt يُمرَّر من المستدعي (sar) ليطابق تنسيق المستند.
+ */
+export function debtClauseAr(due: number, charges: HoaCharge[] | null, period: FeePeriod, unit: string, fmt: (n: number) => string): string {
+  const b = charges ? debtBreakdown(due, charges) : { parts: [] as DebtPart[], older: r2(due) };
+  const unitTxt = `عن الوحدة رقم (${unit})`;
+  if (!b.parts.length) return `متأخرات اشتراك الصيانة المستحقة ${unitTxt} حتى تاريخه`;
+  const list = b.parts.map((p) => `${periodLabelAr(p.period_start, period)} (${fmt(p.unpaid)} ريال${p.unpaid < p.amount ? ` متبقٍّ من ${fmt(p.amount)}` : ""})`).join("، ");
+  const kind = period === "annual" ? "سنوية" : "شهرية";
+  const head = b.parts.length === 1 ? `اشتراك الصيانة ${kind === "سنوية" ? "السنوي" : "الشهري"} ${unitTxt} عن ${list}` : `اشتراكات الصيانة ال${kind} ${unitTxt} عن الفترات: ${list}`;
+  return b.older > 0 ? `${head}، وما قبلها من متأخرات بمبلغ (${fmt(b.older)}) ريال` : head;
+}

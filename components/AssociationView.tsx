@@ -19,12 +19,19 @@ import { MemberLinkButton, HoaDocumentsPanel, type HoaDocPrefill } from "@/compo
 import { renderReceiptPage } from "@/lib/hoaPortal";
 import { Overlay, useEscape, InfoTip, Amt, GuideCard, SendLinksModal, ClaimsModal, MullakModal, MullakToggle, RequestsPanel,
   type GuideStep, type Claim, type MullakPay, type HoaRequest, type RequestLog } from "@/components/HoaRound3";
-import { moneySigned } from "@/lib/hoaMoney";
+import { moneySigned, debtClauseAr, type HoaCharge } from "@/lib/hoaMoney";
 import { friendlyError, systemGap } from "@/lib/friendlyError";
 
 type Owner = { opening_set?: boolean | null; id: string; name: string; unit: string | null; phone: string | null; months_late: number; last_paid: string | null; partial_amount?: number | null; prepaid_months?: number | null;
   /** v63: رسم خاص (من الحصة)، الحصة ٪، المساحة م² */
-  fee_override?: number | null; share_pct?: number | null; area_m2?: number | null };
+  fee_override?: number | null; share_pct?: number | null; area_m2?: number | null;
+  /** v127: نقل الملكية — left_on = باع الوحدة (مالك سابق)، acquired_on = تاريخ شراء المالك الحالي */
+  left_on?: string | null; successor_id?: string | null; predecessor_id?: string | null;
+  acquired_on?: string | null; transfer_balance?: number | string | null };
+/** v127: باع وحدته — لا استحقاق عليه ولا يُعدّ في الوحدات، ويبقى لتحصيل ما عليه وكشوفه */
+const isFormer = (o: { left_on?: string | null } | null | undefined) => !!o?.left_on;
+/** الملاك الحاليون فقط (للعدّ والحصص والتصويت والروابط) */
+const liveOwners = (a: { owners?: Owner[] } | null | undefined): Owner[] => (Array.isArray(a?.owners) ? a!.owners! : []).filter((o) => !isFormer(o));
 type Note = { id: string; note_date: string; text: string };
 type Association = {
   id: string; name: string; units: number; fee: number;
@@ -112,12 +119,14 @@ export default function AssociationView({ initial, issuer, limits }: {
 
   // ---------- أدوات العرض: بحث / تصفية / فرز / إشعار ----------
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<"all" | "due" | OwnerKey>("all");
+  const [filter, setFilter] = useState<"all" | "due" | "former" | OwnerKey>("all");
   const [sort, setSort] = useState<"urgent" | "amount" | "name" | "unit">("urgent");
   const [paying, setPaying] = useState<Owner | null>(null);
   const [doc, setDoc] = useState<null | { title: string; body: string; kind?: "notice" | "final" | "file"; owner?: Owner; label?: string }>(null);
   const [history, setHistory] = useState<null | { owner: Owner; rows: any[] }>(null);
   const [ownerModal, setOwnerModal] = useState<null | { owner?: Owner }>(null);
+  /** v127: نقل ملكية الوحدة (بيع) */
+  const [transferOf, setTransferOf] = useState<Owner | null>(null);
   const [budget, setBudget] = useState<null | { year: number; items: BudgetItem[]; reserve_pct: number; notes: string }>(null);
   const [minutes, setMinutes] = useState(false);
   /** حزمة تجديد الشهادة — المستندان المطلوبان في منصة ملاك: المحضر + الموازنة */
@@ -181,7 +190,7 @@ export default function AssociationView({ initial, issuer, limits }: {
   }
   /** كم وحدة بقيت في الباقة لهذه الجمعية (null = بلا حد) */
   const unitsLeft = (a: Association | null) =>
-    limits?.maxUnitsPerAssociation == null || !a ? null : Math.max(0, limits.maxUnitsPerAssociation - (a.owners || []).length);
+    limits?.maxUnitsPerAssociation == null || !a ? null : Math.max(0, limits.maxUnitsPerAssociation - liveOwners(a).length);
   /** قبل إضافة ملّاك: قراءة فقط؟ أو تجاوز حد الوحدات؟ */
   function canAddOwners(n: number): boolean {
     if (limits?.readOnly) { notify("err", LIMIT_MSG.readOnly); return false; }
@@ -213,7 +222,10 @@ export default function AssociationView({ initial, issuer, limits }: {
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     let out = ownersForFilter.filter((o) => {
-      if (filter === "due") { if (!(o.months_late > 0)) return false; }
+      /* v127: المالك السابق يظهر ما دام عليه شيء (للتحصيل)، وكلّهم تحت «ملاك سابقون» */
+      if (filter === "former") { if (!isFormer(o)) return false; }
+      else if (isFormer(o) && !(o.months_late > 0)) return false;
+      else if (filter === "due") { if (!(o.months_late > 0)) return false; }
       else if (filter !== "all" && ownerKey(o) !== filter) return false;
       if (!needle) return true;
       return [o.name, o.unit, o.phone].filter(Boolean)
@@ -418,7 +430,9 @@ export default function AssociationView({ initial, issuer, limits }: {
     const rev = new Set(rows.filter((r) => r.reverses).map((r) => String(r.reverses)));
     const net = rows.filter((r) => !r.reverses && !rev.has(String(r.id)) && Number(r.amount) > 0)
       .map((r) => ({ ...r, note: [r.receipt_no ? `سند ${r.receipt_no}` : "", r.reference ? `مرجع ${r.reference}` : ""].filter(Boolean).join(" · ") || null }));
-    openDoc(ownerStatementHTML(o as any, active as any, issuer || {}, net as any));
+    const nameOf = (id?: string | null) => (id ? active.owners.find((x) => x.id === id)?.name || null : null);
+    openDoc(ownerStatementHTML(o as any, active as any, issuer || {}, net as any,
+      { predecessor: nameOf(o.predecessor_id), successor: nameOf(o.successor_id) }));
   }
 
   /** يفتح الموازنة: يجلب المحفوظة أو يبدأ بالبنود النموذجية */
@@ -527,14 +541,14 @@ export default function AssociationView({ initial, issuer, limits }: {
     if (!active) return;
     const pw = periodOf(active) === "annual" ? "سنوات" : "أشهر";
     const head = ["الاسم", "الوحدة", "الجوال", `${pw} متأخرة`, "المتأخر (ريال)", "الجزئي أو الرصيد (ريال)", `${pw} مقدَّمة`, "آخر سداد", "الحالة",
-      `${PERIOD_WORDS[periodOf(active)].label} (ريال)`, "الحصة ٪", "المساحة م²"];
+      `${PERIOD_WORDS[periodOf(active)].label} (ريال)`, "الحصة ٪", "المساحة م²", "باع الوحدة في"];
     const lines = (active.owners || []).map((o) => {
       const k = ownerKey(o);
       const fee = feeOf(o, active);
       return [o.name, o.unit || "", o.phone || "", o.months_late,
         ownerDueAt(o, fee),
-        Number(o.partial_amount) || 0, Number(o.prepaid_months) || 0, o.last_paid || "", OWNER_META[k].label,
-        fee, o.share_pct ?? "", o.area_m2 ?? ""]
+        Number(o.partial_amount) || 0, Number(o.prepaid_months) || 0, o.last_paid || "", isFormer(o) ? `مالك سابق — ${OWNER_META[k].label}` : OWNER_META[k].label,
+        fee, o.share_pct ?? "", o.area_m2 ?? "", o.left_on || ""]
         .map(csvCell).join(",");   /* csvCell: يمنع حقن المعادلات في Excel (30 سبتمبر 2026) */
     });
     const csv = "\uFEFF" + [head.map(csvCell).join(","), ...lines].join("\r\n");
@@ -547,7 +561,10 @@ export default function AssociationView({ initial, issuer, limits }: {
   /** كشف حساب الجمعية كاملة */
   function openAssocStatement() {
     if (!active) return;
-    openDoc(associationStatementHTML(active as any, issuer || {}));
+    /* v127: المالك السابق يظهر ما دام عليه شيء، بوسمه — ومن سوّى حسابه لا يُعدّ في وحدات الجمعية */
+    const forDoc = { ...active, owners: active.owners.filter((o) => !isFormer(o) || o.months_late > 0)
+      .map((o) => isFormer(o) ? { ...o, name: `${o.name} (مالك سابق)` } : o) };
+    openDoc(associationStatementHTML(forDoc as any, issuer || {}));
   }
 
   /** يفتح سجل مدفوعات مالك معيّن */
@@ -825,6 +842,29 @@ export default function AssociationView({ initial, issuer, limits }: {
     } : a));
     return true;
   }
+  /**
+   * v127: نقل ملكية الوحدة — صف جديد للمشتري والبائع «مالك سابق» بسجلّه.
+   * من يتحمّل دين البائع قرار المكتب في كل نقل (حسب عقد البيع)؛ الرصيد المقدَّم يتبع الوحدة.
+   */
+  async function transferOwner(o: Owner, f: { name: string; phone: string; on: string; balanceTo: "seller" | "buyer"; note: string }): Promise<boolean> {
+    if (!active) return false;
+    const assocId = active.id;
+    const { data, error } = await supabase.rpc("watheq_owner_transfer", {
+      p_owner: o.id, p_new_name: f.name, p_new_phone: f.phone || null, p_balance_to: f.balanceTo, p_on: f.on, p_note: f.note || null,
+    });
+    if (error) { notify("err", dbErr(String(error.message || ""), "v127")); return false; }
+    const r = data as { seller: Owner; buyer: Owner; seller_balance: number; buyer_balance: number; moved_post_sale: number };
+    setItems((list) => list.map((x) => x.id === assocId ? {
+      ...x, owners: [...x.owners.map((y) => y.id === o.id ? { ...y, ...r.seller } : y), r.buyer],
+    } : x));
+    const sb = Number(r.seller_balance) || 0, bb = Number(r.buyer_balance) || 0;
+    notify("ok", [`نُقلت ملكية ${o.unit ? `الوحدة ${o.unit}` : "الوحدة"} إلى ${r.buyer.name}.`,
+      sb < 0 ? `يبقى على ${o.name} ${riyalsAr(-sb, sar)} ويظهر تحت «ملاك سابقون» حتى يسدّدها.` : "",
+      bb < 0 ? `على المالك الجديد ${riyalsAr(-bb, sar)} انتقلت مع الوحدة${Number(r.moved_post_sale) > 0 && f.balanceTo === "seller" ? " (فترات بعد تاريخ البيع)" : ""}.` : "",
+      bb > 0 ? `انتقل رصيد مقدَّم ${riyalsAr(bb, sar)} للمالك الجديد.` : ""].filter(Boolean).join(" "));
+    return true;
+  }
+
   async function deleteOwner(id: string) {
     const who = active?.owners.find((o) => o.id === id);
     if (!active || !(await wqConfirm(`حذف المالك${who ? ` «${who.name}»` : ""}؟ سجل دفعاته وسنداته يبقى محفوظًا.`))) return;
@@ -925,13 +965,21 @@ export default function AssociationView({ initial, issuer, limits }: {
     return lines.join("\n");
   }
 
+  /** v127: فترات الاستحقاق المسجّلة لهذا المالك (الأحدث أولًا) — null قبل الترقية أو عند الفشل فيُكتب السبب بالريال */
+  async function loadCharges(o: Owner): Promise<HoaCharge[] | null> {
+    const { data, error } = await supabase.from("hoa_charges").select("period_start,amount")
+      .eq("owner_id", o.id).order("period_start", { ascending: false }).limit(120);
+    if (error) return null;
+    return (data || []) as HoaCharge[];
+  }
+
   /** إشعار مكتوب — مستند إلى الأساس النظامي والمسار الصحيح للتحصيل */
-  function makeOwnerNotice(o: Owner) {
+  async function makeOwnerNotice(o: Owner) {
     if (!active) return;
     const fee = feeOf(o, active);
-    const partial = Number(o.partial_amount) || 0;
     const due = ownerDueAt(o, fee);
     const unit = o.unit || "—";
+    const reason = debtClauseAr(due, await loadCharges(o), periodOf(active), unit, sar);
     const body = [
       ...trialBanner(),
       "إشعار بسداد اشتراكات الصيانة المتأخرة",
@@ -946,7 +994,7 @@ export default function AssociationView({ initial, issuer, limits }: {
       "",
       "بالإشارة إلى نظام ملكية الوحدات العقارية وفرزها وإدارتها، الصادر بالمرسوم الملكي رقم (م/85) وتاريخ 02/07/1441هـ، وإلى النظام الأساسي للجمعية وقرار الجمعية العامة المعتمد بتحديد مبلغ الاشتراك؛",
       "",
-      `نفيدكم بأنه قد ترصَّد بذمّتكم مبلغ (${sar(due)}) ريال، قيمة (${o.months_late}) فترة اشتراك ${periodOf(active) === "annual" ? "سنوية" : "شهرية"} مستحقة عن الوحدة رقم (${unit})${fee ? `، بواقع (${sar(fee)}) ريال للفترة` : ""}${partial > 0 ? `، بعد خصم مبلغ (${sar(partial)}) ريال مسدَّد جزئيًّا` : ""}، ولم يُسدَّد حتى تاريخ هذا الإشعار.`,
+      `نفيدكم بأنه قد ترصَّد بذمّتكم مبلغ (${sar(due)}) ريال، قيمة ${reason}، ولم يُسدَّد حتى تاريخ هذا الإشعار.`,
       "",
       "وتُخصَّص هذه الاشتراكات لصيانة الأجزاء المشتركة وتشغيلها وفق الموازنة المعتمدة، ويؤثّر التأخّر في سدادها على حقوق بقية الملاك وعلى استدامة خدمات العقار.",
       "",
@@ -1023,12 +1071,11 @@ export default function AssociationView({ initial, issuer, limits }: {
     : [];
 
   /** إنذار نهائي — آخر خطوة ودّية قبل اللجوء إلى إجراءات المنصة */
-  function makeFinalNotice(o: Owner, feeApprovedOn?: string) {
+  async function makeFinalNotice(o: Owner, feeApprovedOn?: string) {
     if (!active) return;
-    const fee = feeOf(o, active);
-    const partial = Number(o.partial_amount) || 0;
     const due = ownerDue(o);
     const unit = o.unit || "—";
+    const reason = debtClauseAr(due, await loadCharges(o), periodOf(active), unit, sar);
     const prev = noticeLog(o);
     const body = [
       ...trialBanner(),
@@ -1044,7 +1091,7 @@ export default function AssociationView({ initial, issuer, limits }: {
       "",
       `إلحاقًا بمطالباتنا السابقة${prev.length ? ` (${prev.map((n) => n.note_date).join("، ")})` : ""}، وبالإشارة إلى نظام ملكية الوحدات العقارية وفرزها وإدارتها الصادر بالمرسوم الملكي رقم (م/85) وتاريخ 02/07/1441هـ ولائحته التنفيذية، وإلى النظام الأساسي لجمعية الملاك${feeApprovedOn ? ` وقرار الجمعية العامة بتحديد مبلغ الاشتراك الصادر بتاريخ ${feeApprovedOn}` : ""}؛`,
       "",
-      `نُنذركم إنذارًا نهائيًّا بسداد مبلغ (${sar(due)}) ريال، قيمة (${o.months_late}) فترة اشتراك ${periodOf(active) === "annual" ? "سنوية" : "شهرية"} مستحقة عن الوحدة رقم (${unit})${fee ? `، بواقع (${sar(fee)}) ريال للفترة` : ""}${partial > 0 ? `، بعد خصم مبلغ (${sar(partial)}) ريال مسدَّد جزئيًّا` : ""}.`,
+      `نُنذركم إنذارًا نهائيًّا بسداد مبلغ (${sar(due)}) ريال، قيمة ${reason}.`,
       "",
       "ويكون السداد — وفق المادة السادسة من النظام الأساسي — بتحويل بنكي من حسابكم إلى الحساب البنكي لجمعية الملاك، مع تزويد رئيس الجمعية بما يفيد التحويل فور إتمامه، وذلك خلال (15) يومًا من تاريخ استلامكم هذا الإنذار.",
       "",
@@ -1094,11 +1141,15 @@ export default function AssociationView({ initial, issuer, limits }: {
   }
 
   const a = active!;
-  const owners = Array.isArray(a.owners) ? a.owners : [];
+  /* v127: owners = الملاك الحاليون (العدّ والرسوم والحصص)؛ المالك السابق يدخل المتأخرات فقط */
+  const allOwners = Array.isArray(a.owners) ? a.owners : [];
+  const owners = liveOwners(a);
+  const formers = allOwners.filter(isFormer);
   const notes = Array.isArray(a.association_notes) ? a.association_notes : [];
   const total = owners.length;
-  const late = owners.filter((o) => o.months_late > 0);
-  const critical = owners.filter((o) => o.months_late >= 3);
+  const late = allOwners.filter((o) => o.months_late > 0);
+  const liveLate = owners.filter((o) => o.months_late > 0).length;
+  const critical = allOwners.filter((o) => o.months_late >= 3);
   const dl = daysLeft(a.cert_expiry);
   const per: FeePeriod = periodOf(a);
   const W = PERIOD_WORDS[per];
@@ -1109,12 +1160,13 @@ export default function AssociationView({ initial, issuer, limits }: {
   const noShare = shareBasis ? owners.filter((o) => o.fee_override == null).length : 0;
 
 
-  const chips: { k: "all" | "due" | OwnerKey; label: string }[] = [
+  const chips: { k: "all" | "due" | "former" | OwnerKey; label: string }[] = [
     { k: "all", label: `الكل ${total}` },
     { k: "due", label: `عليهم متأخرات ${late.length}` },
     { k: "critical", label: `${per === "annual" ? "3 سنوات" : "3 أشهر"} فأكثر ${critical.length}` },
-    { k: "partial", label: `دفعوا جزءًا ${owners.filter((o) => ownerKey(o) === "partial").length}` },
-    { k: "ok", label: `لا متأخرات ${total - late.length}` },
+    { k: "partial", label: `دفعوا جزءًا ${allOwners.filter((o) => ownerKey(o) === "partial").length}` },
+    { k: "ok", label: `لا متأخرات ${total - liveLate}` },
+    ...(formers.length ? [{ k: "former" as const, label: `ملاك سابقون ${formers.length}` }] : []),
   ];
   const pendingOpening = owners.filter((o) => o.opening_set === false);
   const pendingClaims = claims.filter((c) => c.status === "pending");
@@ -1185,9 +1237,10 @@ export default function AssociationView({ initial, issuer, limits }: {
           const ow = Array.isArray(x.owners) ? x.owners : [];
           const f = Number(x.fee) || 0;
           ow.forEach((o) => {
-            acc.owners++;
             const d = ownerDueAt(o, feeOf(o, x));
             if ((Number(o.months_late) || 0) > 0) { acc.late++; acc.owed += d; }
+            if (isFormer(o)) return;   /* v127: المالك السابق دينه فقط — لا وحدة ولا رسم قادم */
+            acc.owners++;
             /* السنوي يُحسب بحصته الشهرية (÷12) حتى يُجمع مع الشهري */
             acc.expected += feeOf(o, x) / (periodOf(x) === "annual" ? 12 : 1);
           });
@@ -1438,10 +1491,11 @@ export default function AssociationView({ initial, issuer, limits }: {
                         <span className="w-9 h-9 rounded-lg bg-paper2 grid place-items-center font-semibold text-deep shrink-0">{(o.name || "?").charAt(0)}</span>
                         <div className="min-w-0 flex-1">
                           <div className="font-semibold truncate">{o.name}</div>
+                          {isFormer(o) && <div className="text-[.7rem] font-semibold text-[#9A5B00]">مالك سابق · باع الوحدة {arDate(o.left_on)}{(() => { const n = allOwners.find((y) => y.id === o.successor_id)?.name; return n ? ` إلى ${n}` : ""; })()}</div>}
                           <div className="text-xs text-muted">
-                            {o.unit ? `وحدة ${o.unit}` : "—"}{o.last_paid ? ` · آخر سداد ${arDate(o.last_paid)}` : ""}
+                            {o.unit ? `وحدة ${o.unit}` : "—"}{o.acquired_on ? ` · تملّكها ${arDate(o.acquired_on)}` : ""}{o.last_paid ? ` · آخر سداد ${arDate(o.last_paid)}` : ""}
                             {o.share_pct != null ? ` · حصة ${Number(o.share_pct)}٪` : ""}{o.area_m2 != null ? ` · ${Number(o.area_m2)} م²` : ""}
-                            {o.fee_override != null ? ` · رسمه ${sar(Number(o.fee_override))}${W.per}` : ""}
+                            {o.fee_override != null && !isFormer(o) ? ` · رسمه ${sar(Number(o.fee_override))}${W.per}` : ""}
                           </div>
                           {lastReminder(o) && <div className="text-[.7rem] text-muted">آخر تذكير: {arDate(lastReminder(o))}</div>}
                         </div>
@@ -1464,7 +1518,7 @@ export default function AssociationView({ initial, issuer, limits }: {
 
                     {/* إجراء رئيسي + قائمة المزيد */}
                     <div className="flex flex-wrap gap-1.5 justify-stretch sm:justify-end mt-2.5 items-center [&>*]:flex-1 sm:[&>*]:flex-none [&>*]:justify-center">
-                      {feeFor(o) > 0 && (
+                      {feeFor(o) > 0 && !isFormer(o) && (
                         <QuickBtn title={o.months_late > 0 ? `تأكيد استلام اشتراك ${W.one}` : `استلام اشتراك ${W.one} مقدَّمًا`} cls={o.months_late > 0 ? "btn-primary" : "btn-ghost"}
                           disabled={busyRow} onClick={() => recordOwnerPayment(o, feeFor(o))}>{busyRow ? "…" : "\u2714"}</QuickBtn>
                       )}
@@ -1479,11 +1533,14 @@ export default function AssociationView({ initial, issuer, limits }: {
                           { label: "🧾 كشف حساب", run: () => openOwnerStatement(o) },
                           { label: "🧮 سجل المدفوعات", run: () => openHistory(o) },
                           { label: "✎ تعديل البيانات", run: () => setOwnerModal({ owner: o }) },
-                          { label: "➕ إضافة استحقاق يدوي", run: async () => { if (await adjustOwnerMonths(o, 1)) notify("ok", `أُضيف استحقاق ${W.one}.`); } },
+                          ...(isFormer(o) ? [] : [
+                            { label: "🔑 نقل ملكية الوحدة (بيع)", run: () => setTransferOf(o) },
+                            { label: "➕ إضافة استحقاق يدوي", run: async () => { if (await adjustOwnerMonths(o, 1)) notify("ok", `أُضيف استحقاق ${W.one}.`); } },
+                          ]),
                           ...(o.months_late === 0 ? [{ label: "💬 رسالة للمالك", run: () => sendReminder(o) }] : []),
                           ...(o.months_late > 0 ? [{ label: "⚖️ ملف التحصيل والتصعيد", run: () => setCollect({ owner: o }) }] : []),
                           ...(o.months_late > 0 ? [{ label: "✅ سدّد الكل (بسند قبض)", run: () => settleAll(o) }] : []),
-                          { label: "🗑 حذف المالك", run: () => deleteOwner(o.id), danger: true },
+                          ...(isFormer(o) ? [] : [{ label: "🗑 حذف المالك", run: () => deleteOwner(o.id), danger: true }]),
                         ]}
                       />
                     </div>
@@ -1559,6 +1616,9 @@ export default function AssociationView({ initial, issuer, limits }: {
       {mullak && <MullakModal rows={mullak.rows} loading={mullak.loading} onSet={setMullakFlag} onClose={() => setMullak(null)} />}
       {sendLinks && <SendLinksModal owners={owners.map((o) => ({ id: o.id, name: o.name, unit: o.unit, phone: o.phone }))}
         onSend={sendOwnerLink} onClose={() => setSendLinks(false)} />}
+      {transferOf && <TransferModal owner={transferOf} due={ownerDue(transferOf)} credit={transferOf.months_late > 0 ? 0 : r2(ownerBalance(transferOf, feeFor(transferOf)))}
+        period={per} onClose={() => setTransferOf(null)}
+        onSave={async (f) => { if (await transferOwner(transferOf, f)) setTransferOf(null); }} />}
       {openingOpen && pendingOpening.length > 0 && <OpeningModal owners={pendingOpening} period={per}
         onClose={() => setOpeningOpen(false)}
         onSave={async (vals) => {
@@ -1944,11 +2004,11 @@ function BudgetModal({ assoc, budget, onClose, onSave, onPrint }: {
   const rp = Math.max(0, Math.min(50, Number(reserve) || 0));
   const reserveAmt = Math.round(annualOps * (rp / 100));
   const total = annualOps + reserveAmt;
-  const units = Number(assoc.units) || (Array.isArray(assoc.owners) ? assoc.owners.length : 0);
+  const units = Number(assoc.units) || liveOwners(assoc).length;
   const perMonth = units ? Math.round(total / units / 12) : 0;
   const currentFee = Number(assoc.fee) || 0;
   /* الإيراد الحالي سنويًّا بالرسم الفعلي لكل مالك وبفترته (السنوي لا يُضرب في 12) */
-  const ownersArr = Array.isArray(assoc.owners) ? assoc.owners : [];
+  const ownersArr = liveOwners(assoc);
   const ppy = periodOf(assoc) === "annual" ? 1 : 12;
   const currentAnnual = ownersArr.length ? r2(ownersArr.reduce((sm, o) => sm + feeOf(o, assoc), 0) * ppy) : currentFee * ppy * units;
   const gap = total - currentAnnual;
@@ -2059,7 +2119,7 @@ function BudgetModal({ assoc, budget, onClose, onSave, onPrint }: {
 function MinutesModal({ assoc, onClose, onPrint, onSend }: {
   assoc: Association; onClose: () => void; onPrint: (d: any) => void; onSend?: (d: any) => void;
 }) {
-  const units = Number(assoc.units) || (Array.isArray(assoc.owners) ? assoc.owners.length : 0);
+  const units = Number(assoc.units) || liveOwners(assoc).length;
   const per = periodOf(assoc);
   const [d, setD] = useState<any>({
     meeting_date: today(), mode: "حضوري", place: "", attendees: "",
@@ -2469,7 +2529,7 @@ function RenewalModal({ assoc, annualBudget, onClose, onEditBudget, onPrintBudge
   assoc: Association; annualBudget: number | null; onClose: () => void;
   onEditBudget: () => void; onPrintBudget: () => void; onPrintMinutes: (d: any) => void; onSendMinutes?: (d: any) => void;
 }) {
-  const units = Number(assoc.units) || (Array.isArray(assoc.owners) ? assoc.owners.length : 0);
+  const units = Number(assoc.units) || liveOwners(assoc).length;
   const nextYear = Number(today().slice(0, 4)) + 1;   /* سنة الرياض لا الجهاز */
   const per = periodOf(assoc);
   const att = useAttendance(assoc);
@@ -2608,7 +2668,7 @@ function RenewalModal({ assoc, annualBudget, onClose, onEditBudget, onPrintBudge
 
 /** حضور الاجتماع بالأسماء والحصص — يُحتسب منه النصاب (lib/documents: hoaQuorum) */
 function useAttendance(assoc: Association) {
-  const owners = Array.isArray(assoc.owners) ? assoc.owners : [];
+  const owners = liveOwners(assoc);
   const [track, setTrack] = useState(false);
   const [present, setPresent] = useState<Record<string, boolean>>({});
   const [round, setRound] = useState<1 | 2>(1);
@@ -2691,7 +2751,7 @@ function SharesModal({ assoc, onClose, onShare, onApplied, notify }: {
   onApplied: (r: any) => void; notify: (k: "ok" | "err", m: string) => void;
 }) {
   const supabase = createClient();
-  const owners = Array.isArray(assoc.owners) ? assoc.owners : [];
+  const owners = liveOwners(assoc);
   const per = periodOf(assoc);
   const W = PERIOD_WORDS[per];
   const [total, setTotal] = useState<string>(assoc.total_budget != null ? String(assoc.total_budget) : "");
@@ -2786,6 +2846,56 @@ function SharesModal({ assoc, onClose, onShare, onApplied, notify }: {
 }
 
 /** «حدّد المتأخرات الافتتاحية» — شاشة واحدة لكل الملاك الجدد (v64) */
+/** v127: نقل ملكية الوحدة — المكتب يقرّر من يتحمّل دين البائع حسب عقد البيع */
+function TransferModal({ owner, due, credit, period, onClose, onSave }: {
+  owner: Owner; due: number; credit: number; period: FeePeriod; onClose: () => void;
+  onSave: (f: { name: string; phone: string; on: string; balanceTo: "seller" | "buyer"; note: string }) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [on, setOn] = useState(today());
+  const [balanceTo, setBalanceTo] = useState<"" | "seller" | "buyer">(due > 0 ? "" : "buyer");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEscape(() => { if (!busy) onClose(); });
+  const ok = name.trim().length >= 2 && !!on && on <= today() && (due <= 0 || !!balanceTo);
+  return (
+    <Overlay onClose={() => !busy && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="tr-h" className="w-full max-w-lg bg-white rounded-2xl shadow-xl p-5 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+        <h3 id="tr-h" className="font-display font-bold text-deep text-xl mb-1">نقل ملكية {owner.unit ? `الوحدة ${owner.unit}` : "الوحدة"}</h3>
+        <p className="text-sm text-muted mb-4">يُضاف المالك الجديد بصف مستقل يبدأ من تاريخ الشراء، ويبقى <b>{owner.name}</b> «مالكًا سابقًا» بسجل دفعاته وسنداته. لا يُستحق عليه شيء بعد البيع، ولا يُعدّ في وحدات الجمعية ولا يصوّت.</p>
+        <label className="block text-sm font-semibold mb-1" htmlFor="tr-n">اسم المالك الجديد</label>
+        <input id="tr-n" className="fld w-full" value={name} maxLength={120} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+        <label className="block text-sm font-semibold mb-1 mt-3" htmlFor="tr-p">جواله (اختياري)</label>
+        <input id="tr-p" className="fld w-full" dir="ltr" inputMode="tel" value={phone} maxLength={30} onChange={(e) => setPhone(e.target.value)} />
+        <label className="block text-sm font-semibold mb-1 mt-3" htmlFor="tr-d">تاريخ البيع (الإفراغ)</label>
+        <DateField id="tr-d" value={on} onChange={(v) => setOn(v)} />
+        {on > today() && <p className="text-xs text-late mt-1">تاريخ البيع لا يكون في المستقبل.</p>}
+        {due > 0 ? (
+          <fieldset className="mt-4 rounded-xl border border-[#E7C877] bg-[#FFFBF0] p-3">
+            <legend className="text-sm font-semibold px-1">على البائع {sar(due)} ريال — من يتحمّلها؟</legend>
+            <label className="flex gap-2 items-start text-sm mt-1"><input type="radio" name="tr-b" checked={balanceTo === "seller"} onChange={() => setBalanceTo("seller")} className="mt-1" />
+              <span><b>تبقى على البائع</b> — يظهر تحت «ملاك سابقون» حتى يسدّدها، ويبدأ المشتري بلا متأخرات.</span></label>
+            <label className="flex gap-2 items-start text-sm mt-2"><input type="radio" name="tr-b" checked={balanceTo === "buyer"} onChange={() => setBalanceTo("buyer")} className="mt-1" />
+              <span><b>تنتقل للمشتري</b> — تظهر في كشفه «رصيدًا انتقل مع الوحدة».</span></label>
+            <p className="text-xs text-muted mt-2">القرار حسب ما اتفق عليه الطرفان في عقد البيع — وإن لم يُذكر فراجع مختصًّا. {period === "annual" ? "السنوات" : "الأشهر"} التي بدأت بعد تاريخ البيع يتحمّلها المشتري في الحالتين.</p>
+          </fieldset>
+        ) : credit > 0 ? (
+          <p className="mt-4 text-sm rounded-xl border border-line bg-paper p-3">للبائع رصيد مقدَّم {sar(credit)} ريال — <b>ينتقل مع الوحدة للمشتري</b>، والتسوية بينهما خارج الجمعية.</p>
+        ) : null}
+        <label className="block text-sm font-semibold mb-1 mt-3" htmlFor="tr-note">ملاحظة (رقم الصك أو العقد — اختياري)</label>
+        <input id="tr-note" className="fld w-full" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+        <div className="flex gap-2 mt-5">
+          <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={busy} onClick={onClose}>إلغاء</button>
+          <button type="button" className="btn btn-gold flex-1 justify-center" disabled={busy || !ok}
+            onClick={async () => { setBusy(true); try { await onSave({ name: name.trim(), phone: phone.trim(), on, balanceTo: (balanceTo || "buyer") as "seller" | "buyer", note: note.trim() }); } finally { setBusy(false); } }}>
+            {busy ? "جارٍ النقل…" : "نقل الملكية"}</button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
 function OpeningModal({ owners, period, onClose, onSave }: {
   owners: Owner[]; period: FeePeriod; onClose: () => void; onSave: (vals: Record<string, number>) => Promise<void>;
 }) {

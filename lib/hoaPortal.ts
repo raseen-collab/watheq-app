@@ -19,6 +19,8 @@ export type PortalOwner = {
   fee?: number | null; share_pct?: number | null;
   /** v64: false = المدير لم يؤكد الرصيد الافتتاحي بعد */
   opening_set?: boolean | null;
+  /** v127: باع وحدته (الصفحة لتسوية حسابه فقط) · تاريخ شراء المالك الحالي · رصيد انتقل معه */
+  left_on?: string | null; acquired_on?: string | null; transfer_balance?: number | null;
 };
 export type PortalPayment = {
   id: string; paid_on: string; amount: number; method: string | null; reference: string | null; periods_covered: number | null;
@@ -55,7 +57,7 @@ export type PortalData = {
 export type PortalDocData = {
   status: "ok";
   association: { name: string };
-  owner: { name: string; unit: string | null };
+  owner: { name: string; unit: string | null; left_on?: string | null };
   today: string;
   document: {
     id: string; kind: string; title: string; body_html: string; body_sha256: string | null; created_at: string;
@@ -243,6 +245,8 @@ const FLASH: Record<string, [string, string]> = {
   req_text: ["f-err", "اكتب وصف المشكلة (3 إلى 1000 حرف)."],
   req_many: ["f-warn", "لديك 5 طلبات مفتوحة — ينتظر بعضها الإنجاز قبل فتح طلب جديد."],
   req_err: ["f-err", "تعذّر إرسال الطلب الآن — أعد المحاولة بعد قليل."],
+  /* v127 */
+  former: ["f-warn", "انتقلت ملكية وحدتك — الاعتماد وطلبات الصيانة للمالك الحالي."],
 };
 const flashBox = (code?: string | null) => {
   const f = code ? FLASH[code] : null;
@@ -383,7 +387,7 @@ export function renderPortalPage(d: PortalData, opts: { nonce: string; base: str
 <section class="card"><h2>مستندات الجمعية</h2>
   ${d.documents.length ? d.documents.map((x) => `<a class="doc" href="${base}/d/${esc(x.id)}">
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
-      <div class="t">${esc(x.title)}</div>${docChip(x, d.today)}</div>
+      <div class="t">${esc(x.title)}</div>${d.owner.left_on && x.requires_signature && !x.decision ? "" : docChip(x, d.today)}</div>
     <div class="muted">${kindAr(x.kind)} · ${gDate(riyadhDay(x.created_at))}</div>
   </a>`).join("") : `<div class="muted">لا مستندات منشورة بعد.</div>`}
 </section>`;
@@ -399,10 +403,14 @@ export function renderPortalPage(d: PortalData, opts: { nonce: string; base: str
   const foot = `<div class="foot">هذه الصفحة خاصة بك وحدك — لا تشارك رابطها.<br>أي ملاحظة على الأرقام؟ تواصل مع إدارة الجمعية.<br>عبر منصة وثيق</div>`;
 
   const building = d.building ? buildingSection(d.building, { heading: "شفافية العمارة" }) : "";
+  /* v127: المالك السابق — الصفحة لتسوية حسابه وسنداته فقط */
+  const former = !!d.owner.left_on;
+  const formerBox = former ? `
+<section class="card"><div class="flash f-warn" style="margin:0">انتقلت ملكية الوحدة${d.owner.unit ? ` (${esc(d.owner.unit)})` : ""} بتاريخ ${gDate(d.owner.left_on as string)}. تبقى هذه الصفحة لحسابك وسنداتك حتى تاريخ البيع${st.kind === "late" ? " ولسداد المتبقي عليك" : ""}.</div></section>` : "";
 
   return frame(`${d.association.name} — بوابة المالك`,
     topBar(d.office?.org_name, d.association.name, whoLine(d.owner.name, d.owner.unit)),
-    flashBox(opts.flash) + pendingBox + status.replace(/<\/section>\s*$/, `${asOf}</section>`) + bank + claimBox + docs + pays + reqBox + building + foot, opts.nonce,
+    flashBox(opts.flash) + formerBox + (former ? "" : pendingBox) + status.replace(/<\/section>\s*$/, `${asOf}</section>`) + bank + claimBox + docs + pays + (former ? "" : reqBox) + building + foot, opts.nonce,
     /* نسخ الآيبان ومنع الإرسال المزدوج — السكربت الوحيد في الصفحة ويحمل nonce الاستجابة */
     `(function(){document.querySelectorAll('form[data-once]').forEach(function(f){f.addEventListener('submit',function(e){if(f.dataset.s){e.preventDefault();return;}f.dataset.s='1';setTimeout(function(){f.querySelectorAll('button').forEach(function(x){x.disabled=true;});},0);});});})();(function(){var b=document.getElementById('cpiban');if(!b)return;b.addEventListener('click',function(){var t=b.getAttribute('data-iban')||'';function done(){b.textContent='نُسخ ✓';setTimeout(function(){b.textContent='نسخ الآيبان';},2000);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,function(){});}else{var i=document.createElement('input');i.value=t;document.body.appendChild(i);i.select();try{document.execCommand('copy');done();}catch(e){}document.body.removeChild(i);}});})();`);
 }
@@ -425,7 +433,9 @@ export function renderDocPage(v: PortalDocData, opts: { nonce: string; base: str
 </section>`;
 
   let action = "";
-  if (doc.requires_signature && !decision) {
+  if (doc.requires_signature && !decision && v.owner.left_on) {
+    action = `<section class="card"><div class="flash f-warn" style="margin:0">انتقلت ملكية وحدتك — الاعتماد للمالك الحالي.</div></section>`;
+  } else if (doc.requires_signature && !decision) {
     action = closed ? `<section class="card"><div class="flash f-warn" style="margin:0">انتهت مدة الرد على هذا المستند في ${gDate(doc.closes_at)}.</div></section>` : `
 <section class="card pend noprint"><h2>ردّك على المستند</h2>
   <form method="post" action="${base}/sign" id="sf">
