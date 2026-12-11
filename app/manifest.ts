@@ -11,15 +11,22 @@ export default function manifest(): MetadataRoute.Manifest {
     description:
       "رتّب عقود عقاراتك ومواعيدها في مكان واحد، وتنبيهات قبل انتهاء أي عقد، ومستندات جاهزة للطباعة.",
     // يفتح على اللوحة مباشرةً؛ الوسيط يحوّل غير المسجَّل إلى /login
+    id: "/dashboard",
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",
-    orientation: "portrait",
+    // «any» لا «portrait»: البرنامج المثبّت على الكمبيوتر والأجهزة اللوحية يفتح بالعرض
+    orientation: "any",
     background_color: "#F6F1E4",
     theme_color: "#0E3A37",
     lang: "ar",
     dir: "rtl",
     categories: ["business", "productivity"],
+    // اختصارات تظهر عند الضغط بالزر الأيمن (أو المطوّل) على أيقونة وثيق المثبّتة — صفحتان تصلحان لكل أنواع الحسابات (الجمعية والمسوّق لا يملكان صفحات الأملاك)
+    shortcuts: [
+      { name: "لوحتي", short_name: "لوحتي", url: "/dashboard" },
+      { name: "الإعدادات", short_name: "الإعدادات", url: "/settings" },
+    ],
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

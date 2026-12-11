@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import InstallChip from "@/components/InstallChip";
 import { createClient } from "@/lib/supabase-client";
 import { trialDaysLeft } from "@/lib/domain";
 import { isMarketer, marketerAllowed, type AccountType } from "@/lib/roles";
@@ -161,6 +162,7 @@ export default function DashboardShell({
 
           <div className="flex items-center gap-2 text-sm">
             {/* (24 نوفمبر 2026 — تقييم P2-8) المساعدة كانت مخفية داخل زرّ الترس العائم — صارت ظاهرة في الشريط */}
+            <InstallChip />
             <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("watheq:help"))}
               className="text-[#CFE0DB] hover:text-white text-sm min-h-[44px] px-1 whitespace-nowrap">❓ مساعدة</button>
             {/* (28 نوفمبر) الموظف له «حسابي» (كلمة المرور) — إعدادات المكتب لصاحبه وحده */}
