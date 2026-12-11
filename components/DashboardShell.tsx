@@ -15,8 +15,10 @@ import { getOffice, allProperties } from "@/lib/office";
 /* أزرار التجديد والاشتراك تفتح صفحة /subscribe (v71) بدل واتساب */
 
 export default function DashboardShell({
-  userName, accountType, showSwitcher, trialEndsAt, sub: subAll, subs, isOwner = true, brand = null, children,
+  userName, accountType, showSwitcher, trialEndsAt, sub: subAll, subs, isOwner = true, brand = null, selfManaged = false, children,
 }: {
+  /** (v128) «أدير أملاكي بنفسي»: لا «حسابات المكتب» ولا «المعروضات» في القائمة */
+  selfManaged?: boolean;
   /** (v100) هوية المكتب: شعاره واسمه بدل «وثيق» في الترويسة */
   brand?: { name: string; logo: string | null } | null;
   userName: string;
@@ -52,6 +54,8 @@ export default function DashboardShell({
   const [allProps, setAllProps] = useState(true);
   useEffect(() => { getOffice(createClient()).then((o) => setAllProps(allProperties(o))).catch(() => {}); }, []);
   const OFFICE_WIDE = ["/dashboard/property/ledger", "/dashboard/property/import"];
+  /* الفرد لا أتعاب له ولا معروضات للوساطة — الصفحتان تبقيان بروابطهما لمن يحتاجهما */
+  const SELF_HIDDEN = ["/dashboard/property/ledger", "/dashboard/property/listings"];
 
   /* عدّاد طلبات الصيانة المفتوحة بجوار رابطها (v79) — فشل القراءة يُخفي العدّاد فقط */
   const [maintOpen, setMaintOpen] = useState(0);
@@ -83,6 +87,7 @@ export default function DashboardShell({
         { href: "/dashboard/property/import", label: "📥 رفع Excel" },
         { href: "/dashboard/property/advisor", label: "🧠 المستشار" },
       ] as { href: string; label: string }[]).filter((n) => allProps || !OFFICE_WIDE.includes(n.href))
+        .filter((n) => !selfManaged || !SELF_HIDDEN.includes(n.href))
     : [
         { href: "/dashboard/association", label: "🏘️ جمعيتي" },
         { href: "/dashboard/association/advisor", label: "🧠 المستشار" },

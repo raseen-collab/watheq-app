@@ -53,12 +53,15 @@ export default function OnboardingPage() {
     const { data, error } = await supabase.rpc("watheq_redeem_invite", { invite_code: code });
     setSaving(false);
     if (error) { setInviteMsg("تعذّر الاتصال — حاول مرة أخرى."); return; }
-    if (data === "self") { setInviteMsg("هذا رمز مكتبك أنت — الرمز يُرسل للموظف لا لصاحب الحساب."); return; }
-    if (data !== "ok") { setInviteMsg("رمز غير صالح: إمّا خاطئ أو استُخدم أو انتهت مدته. اطلب رمزًا جديدًا من صاحب المكتب."); return; }
+    if (data === "self") { setInviteMsg("هذا رمز حسابك أنت — الرمز يُرسل لمن تدعوه لا لصاحب الحساب."); return; }
+    if (data !== "ok") { setInviteMsg("رمز غير صالح: إمّا خاطئ أو استُخدم أو انتهت مدته. اطلب رمزًا جديدًا ممن دعاك."); return; }
     window.location.assign("/dashboard");
   }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** (v128) من يدير؟ — يغيّر لغة اللوحة لا مزاياها، ويُعدَّل من الإعدادات */
+  const [selfManaged, setSelfManaged] = useState<boolean | null>(null);
+  const asksWho = type === "landlord" || type === "both";
 
   /**
    * تطبيع رقم الجوال قبل التحقق: كثيرون يكتبونه بالأرقام العربية (05…)
@@ -94,17 +97,23 @@ export default function OnboardingPage() {
      * فيطلب صلاحية تعديل عمود المعرّف — وهي صلاحية لا يملكها المستخدم ولا
      * يجوز أن يملكها. وصف المستخدم مُنشأ أصلًا لحظة التسجيل، فالتحديث يكفي.
      */
-    const patch = {
+    const patch: Record<string, any> = {
       account_type: type,
       org_name: orgName || null,
       billing_phone: phoneClean,
       // اسم الفوترة يُملأ من اسم المنشأة إن كان فارغًا — يظهر في الفواتير وكشوف الحساب
       ...(orgName ? { billing_name: orgName } : {}),
+      ...(asksWho && selfManaged !== null ? { self_managed: selfManaged } : {}),
     };
 
     let { data: saved, error } = await supabase
       .from("profiles").update(patch).eq("id", user.id)
       .select("account_type").maybeSingle();
+    /* شبكة أمان: قاعدة قبل v128 لا تعرف العمود — لا يتوقف التسجيل بسبب تفضيل عرض */
+    if (error && /self_managed/.test(String(error.message))) {
+      delete patch.self_managed;
+      ({ data: saved, error } = await supabase.from("profiles").update(patch).eq("id", user.id).select("account_type").maybeSingle());
+    }
 
     // شبكة أمان: لو لم يوجد الصف أصلًا (حساب قديم قبل مُشغِّل الإنشاء) نُنشئه
     if (!error && !saved?.account_type) {
@@ -133,7 +142,7 @@ export default function OnboardingPage() {
 
   const placeholder =
     type === "hoa_manager" ? "جمعية ملاك عمارة النرجس"
-    : type === "landlord" ? "مكتب اليمامة — أو اسمك إن كنت تدير بنفسك"
+    : type === "landlord" ? (selfManaged ? "اسمك أو اسم العائلة — مثال: أملاك آل سعد" : "مكتب اليمامة — أو اسمك إن كنت تدير بنفسك")
     : type === "marketer" ? "أبو خالد للتسويق العقاري"
     : "اسم منشأتك أو اسمك";
 
@@ -153,14 +162,14 @@ export default function OnboardingPage() {
         <div className="text-center mb-6">
           <button className="text-sm text-gold font-semibold underline underline-offset-4"
             onClick={() => setInviteMode(!inviteMode)}>
-            {inviteMode ? "← رجوع لاختيار نوع الحساب" : "موظف في مكتب مشترك؟ عندي رمز دعوة"}
+            {inviteMode ? "← رجوع لاختيار نوع الحساب" : "مدعو من حساب آخر (موظف أو فرد من العائلة)؟ عندي رمز دعوة"}
           </button>
         </div>
 
         {inviteMode ? (
           <div className="max-w-md mx-auto bg-white border border-line rounded-2xl p-6">
-            <h2 className="font-display font-bold text-deep mb-1">الانضمام لمكتب</h2>
-            <p className="text-sm text-muted mb-4">أدخل الرمز الذي أرسله لك صاحب المكتب — تدخل لوحة مكتبه مباشرة بدوره المحدد لك.</p>
+            <h2 className="font-display font-bold text-deep mb-1">الانضمام لحساب مشترك</h2>
+            <p className="text-sm text-muted mb-4">أدخل الرمز الذي وصلك من صاحب الحساب — تدخل لوحته مباشرة بالدور الذي حدّده لك.</p>
             <input className="fld font-mono tracking-widest text-center" dir="ltr" maxLength={8}
               value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
               placeholder="XXXXXXXX" />
@@ -194,8 +203,23 @@ export default function OnboardingPage() {
 
         {type && (
           <div className="mt-6 bg-white border border-line rounded-2xl p-5 max-w-xl mx-auto">
+            {asksWho && (
+              <fieldset className="mb-4">
+                <legend className="block text-sm font-semibold mb-2">من يدير العقارات؟</legend>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {([[true, "🏠 أدير أملاكي بنفسي", "أملاكي أو أملاك عائلتي — بلا مكتب وسيط"], [false, "🏢 مكتب يدير أملاك غيره", "ملاك وأتعاب إدارة وتقارير لهم"]] as const).map(([v, t, h]) => (
+                    <label key={String(v)} className={`cursor-pointer rounded-xl border-2 p-3 text-sm ${selfManaged === v ? "border-gold bg-[#FBF1DF]" : "border-line hover:border-goldSoft"}`}>
+                      <input type="radio" name="who" className="sr-only" checked={selfManaged === v} onChange={() => setSelfManaged(v)} />
+                      <span className="block font-semibold text-deep">{t}</span>
+                      <span className="block text-xs text-muted mt-0.5">{h}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted mt-1.5">يغيّر كلمات اللوحة فقط — المزايا نفسها، وتغيّره متى شئت من الإعدادات.</p>
+              </fieldset>
+            )}
             <label className="block text-sm font-semibold mb-2">
-              {type === "landlord" ? "اسم المكتب أو اسمك" : "اسم المنشأة أو الجهة"} <span className="text-muted font-normal">— اختياري، يظهر في الخطابات</span>
+              {type === "landlord" ? (selfManaged ? "اسمك" : "اسم المكتب أو اسمك") : "اسم المنشأة أو الجهة"} <span className="text-muted font-normal">— اختياري، يظهر في الخطابات</span>
             </label>
             <input className="fld" value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder={placeholder} />
 

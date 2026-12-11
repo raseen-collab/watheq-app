@@ -101,6 +101,8 @@ export default function SettingsView({ profile }: { profile: any }) {
       notice_show_rent: !!p.notice_show_rent,
       /* (v126) أتعاب الإدارة على تعويض التلفيات المخصوم من الضمان — قرار المكتب */
       fee_on_damages: !!p.fee_on_damages,
+      /* (v128) «أدير أملاكي بنفسي» — يُرسل فقط إن عرفته القاعدة (قبل v128 لا يوجد المفتاح فلا يُرسل) */
+      ...(p.self_managed !== undefined ? { self_managed: p.self_managed === null ? null : !!p.self_managed } : {}),
       /* (v100) هوية المكتب في ترويسة اللوحة */
       brand_logo: p.brand_logo || null,
       brand_header: !!p.brand_header,
@@ -248,6 +250,24 @@ export default function SettingsView({ profile }: { profile: any }) {
           </p>
         )}
       </section>
+      {/* (v128) من يدير؟ — يغيّر لغة اللوحة لا مزاياها */}
+      {(p.account_type === "landlord" || p.account_type === "both") && p.self_managed !== undefined && (
+      <section className="bg-white border border-line rounded-2xl p-5 mb-5" data-testid="self-managed">
+        <h2 className="font-semibold text-deep text-lg mb-1">🏠 من يدير العقارات؟</h2>
+        <p className="text-xs text-muted mb-3 leading-relaxed">
+          «أدير أملاكي بنفسي» يُخفي ما يخصّ المكاتب: «حسابات المكتب» و«المعروضات» من القائمة، و«على من تُحسب / من دفعها» من المصروف،
+          و«أتعاب الإدارة» من العقار الجديد، ويسمّي «تقرير المالك» «تقرير الدخل». المزايا والأرقام نفسها، ويسري على من دعوتهم أيضًا.
+        </p>
+        <div className="inline-flex flex-wrap border border-line rounded-lg p-0.5 text-sm">
+          {([[true, "🏠 أدير أملاكي بنفسي"], [false, "🏢 مكتب يدير لغيره"]] as const).map(([v, l]) => (
+            <button key={String(v)} type="button" onClick={() => setP({ ...p, self_managed: v })}
+              className={`px-4 py-1.5 rounded-md ${p.self_managed === v ? "bg-deep text-goldSoft" : "text-muted hover:text-deep"}`}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </section>
+      )}
       <section className="bg-white border border-line rounded-2xl p-6 mb-5">
         <h2 className="font-semibold text-deep text-lg mb-1">🏷️ هوية المكتب</h2>
         <p className="text-sm text-muted mb-4">شعار مكتبك ولونه على كل مستند تُصدره: سندات القبض والفواتير وكشوف الحساب وتقارير المالك. بلا شعار يظهر أول حرف من اسم مكتبك. الاسم يُؤخذ من «اسم المنشأة» في بيانات الفوترة.</p>

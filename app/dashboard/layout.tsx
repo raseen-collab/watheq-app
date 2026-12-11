@@ -75,6 +75,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       sub={subState(subProfile)}
       subs={subs}
       isOwner={isOwner}
+      selfManaged={!!(ctx as any).self_managed}
     >
       {children}
     </DashboardShell>
