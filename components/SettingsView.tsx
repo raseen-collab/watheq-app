@@ -12,6 +12,7 @@ import ExportData from "@/components/ExportData";
 import DeleteAccount from "@/components/DeleteAccount";
 import { useRouter } from "next/navigation";
 import { ACCOUNT_TYPES, normalizeAccountType } from "@/lib/roles";
+import InstallApp from "@/components/InstallApp";
 
 const BOT_USERNAME = "watheqapp_bot"; // غيّره لاسم بوتك من BotFather
 
@@ -220,6 +221,7 @@ export default function SettingsView({ profile }: { profile: any }) {
           </div>
           <p className="text-[11px] text-muted mt-3">اسم المكتب والجوال يُعدَّلان من «🧾 الفوترة والضريبة». ولتغيير البريد راسلنا على واتساب.</p>
         </section>
+        <InstallApp />
         <PasswordSection onMsg={setMsg} />
       </>)}
 
