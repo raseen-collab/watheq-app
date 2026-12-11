@@ -215,6 +215,8 @@ export function feeLabel(p: FeeProp): string | null {
 }
 
 export type OwnerNet = {
+  /** (v126) أساس نسبة الأتعاب بعد استبعاد ما لا أتعاب عليه (تعويض التلفيات إن قرّر المكتب)، والمستبعد */
+  feeBasis?: number; feeExempt?: number;
   /** إجمالي المقبوض شاملًا الضريبة، والضريبة منه */
   grossCollected?: number; vatCollected?: number;
   /** الأتعاب قبل ضريبتها، وضريبتها إن كان المكتب مسجَّلًا */
@@ -247,9 +249,19 @@ export type OwnerNet = {
  * @param feeVatRate  نسبة ضريبة على أتعاب الإدارة نفسها إن كان المكتب
  *                    مسجَّلًا ضريبيًّا (إدارة الأملاك خدمة خاضعة 15%)
  */
+/**
+ * (v126) ما لا تُحسب عليه نسبة الأتعاب من دفعات الفترة: الدفعة الموسومة fee_exempt (تعويض تلفيات من الضمان
+ * في مكتب قرّر ألا يأخذ عليه أتعابًا)، وعكسها إن عُكست — فالعكس لا يُنقص أساس الأتعاب مرتين.
+ */
+export function feeExemptOf(payments: { id?: string; amount?: number | string; fee_exempt?: boolean | null; reverses?: string | null }[] | null | undefined): number {
+  const rows = payments || [];
+  const ids = new Set(rows.filter((x) => x.fee_exempt && x.id).map((x) => String(x.id)));
+  return r2(rows.reduce((a, x) => a + ((x.fee_exempt || (x.reverses && ids.has(String(x.reverses)))) ? (Number(x.amount) || 0) : 0), 0));
+}
+
 export function ownerNet(
   collected: number, expenses: ExpenseRow[], feeIn?: number | FeeSpec | null,
-  vatIncluded = 0, feeVatRate = 0,
+  vatIncluded = 0, feeVatRate = 0, feeExempt = 0,
 ): OwnerNet {
   /* (v86) رقم = نسبة (توافق خلفي)؛ كائن = نسبة أو مبلغ ثابت × مرات الخصم (0 = لا استحقاق في الفترة) */
   const spec: FeeSpec = feeIn && typeof feeIn === "object" ? feeIn : { pct: feeIn as number | null | undefined };
@@ -266,7 +278,10 @@ export function ownerNet(
   const pct = Number(feePct);
   const validPct = !fixed && pct > 0 && pct <= 100 ? pct : null;
   /* (v99) «شاملة الضريبة»: المبلغ/النسبة التي حددها المكتب هي الإجمالي، وتُستخرج منها الضريبة */
-  const feeAmt = fixed ? r2(fixed * times) : validPct ? r2((c * validPct) / 100) : 0;
+  /* (v126) نسبة الأتعاب على صافي الإيراد عدا المستبعد (لا يتجاوزه ولا يقلّ عن صفر)؛ المبلغ الثابت لا يتأثر */
+  const exempt = r2(Math.min(c, Math.max(0, Number(feeExempt) || 0)));
+  const basis = r2(c - exempt);
+  const feeAmt = fixed ? r2(fixed * times) : validPct ? r2((basis * validPct) / 100) : 0;
   const incl = !!spec.inclusive && feeVatRate > 0;
   const feeBase = incl ? r2(feeAmt / (1 + feeVatRate / 100)) : feeAmt;
   const feeVat = feeAmt > 0 && feeVatRate > 0 ? (incl ? r2(feeAmt - feeBase) : vatOnAmount(feeBase, feeVatRate)) : 0;
@@ -280,7 +295,7 @@ export function ownerNet(
    * الحساب صادقًا وأن يُرفع علم صريح يراه المكتب في التقرير.
    */
   const feeExceedsCollected = fee > c + 0.01;
-  return { collected: c, grossCollected: gross, vatCollected: vat, expenses: e,
+  return { collected: c, feeBasis: basis, feeExempt: exempt, grossCollected: gross, vatCollected: vat, expenses: e,
            feePct: validPct, feeFixed: fixed, feeTimes: fixed ? times : undefined,
            fee, feeBase, feeVat, feeExceedsCollected, net: r2(c - e - fee) };
 }

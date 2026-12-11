@@ -18,7 +18,7 @@ import { fetchAllRows } from "@/lib/fetch-all";
 import { sar, today } from "@/lib/utils";
 import { arDate, pastVatOf, officeReceiptHTML, officeVoucherHTML, openDoc } from "@/lib/documents";
 import { buildCollection } from "@/lib/collection";
-import { catLabel } from "@/lib/expenses";
+import { catLabel, feeAt, loadFeeHistory } from "@/lib/expenses";
 import { INCOME_CATS, EXPENSE_CATS_OFFICE, ledgerCatLabel, ledgerSummary, periodBounds, validateEntry, ledgerCatIcon, ledgerCSV, prefillFromQuery,
   type LedgerEntry, type LedgerKind, type LedgerSummary } from "@/lib/office-ledger";
 import DateField from "@/components/DateField";
@@ -104,9 +104,11 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
           (q: any) => q.in("property_id", ids).gte("paid_on", bounds.from).lte("paid_on", bounds.to).order("paid_on", { ascending: true }));
         const tenants = await fetchAllRows(supabase, "tenants", "*", (q: any) => q.in("property_id", ids));
         const pastQ = await supabase.from("past_tenancies").select("id, snapshot").in("property_id", ids).limit(5000);
+        /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة — كالكشوف */
+        const feeHist = await loadFeeHistory(supabase, ids);
         const { fin } = buildCollection({
           periodPayments: pays || [], allTenantPayments: [], expenses: exps || [], tenants: tenants || [],
-          properties: real, pastVat: pastQ.error ? undefined : pastVatOf(pastQ.data as any), issuer: issuer || {}, from: bounds.from, to: bounds.to,
+          properties: real.map((p: any) => feeAt(p, feeHist, bounds.to)), pastVat: pastQ.error ? undefined : pastVatOf(pastQ.data as any), issuer: issuer || {}, from: bounds.from, to: bounds.to,
         });
         fees = { fee: fin.fee, feeVat: fin.feeVat };
       }
