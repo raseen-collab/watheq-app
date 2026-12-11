@@ -430,7 +430,7 @@ begin
   return res;
 end $$;
 
-create or replace function public.watheq_hoa_portal_doc(p_token text, p_doc uuid, p_ip text, p_ua text)
+create or replace function public.watheq_hoa_portal_doc(p_token text, p_doc uuid, p_ip text default null, p_ua text default null)
 returns jsonb
 language plpgsql
 security definer
@@ -470,7 +470,7 @@ begin
 end $$;
 
 -- ─── الاعتماد وطلب الصيانة: ليسا للمالك السابق ─────────────────────
-create or replace function public.watheq_hoa_sign(p_token text, p_doc uuid, p_decision text, p_typed_name text, p_comment text, p_ip text, p_ua text)
+create or replace function public.watheq_hoa_sign(p_token text, p_doc uuid, p_decision text, p_typed_name text, p_comment text default null, p_ip text default null, p_ua text default null)
 returns text
 language plpgsql
 security definer
@@ -506,7 +506,7 @@ begin
   return case when n = 1 then 'ok' else 'duplicate' end;
 end $$;
 
-create or replace function public.watheq_hoa_request_submit(p_token text, p_category text, p_location text, p_description text, p_ip text)
+create or replace function public.watheq_hoa_request_submit(p_token text, p_category text, p_location text, p_description text, p_ip text default null)
 returns text
 language plpgsql
 security definer
