@@ -15,12 +15,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-client";
 import { officeId } from "@/lib/office";
-import { sar, today, waLink } from "@/lib/utils";
+import { sar, today, waLink, daysAr } from "@/lib/utils";
 import { openDoc, listingsRegisterHTML, arDate } from "@/lib/documents";
 import {
   KIND_META, OFFER_LABEL, STATUS_META, freshness, pricePerMeter, shortDesc,
   summarize, nextCode, isOpen, STALE_DAYS, filterListings, sortListingsBy, hasSeekerCriteria, SORT_LABEL,
-  authorizationWarning, commissionLine, expectedCommission,
+  authorizationWarning, commissionLine, expectedCommission, adLicenseState, dealCommission,
   type Listing, type ListingKind, type OfferType, type ListingStatus, type StatusFilter, type ListingSort, type ListingQuery, cleanMapUrl } from "@/lib/listings";
 import { complianceState, type ComplianceItem } from "@/lib/compliance";
 import { matchesForListing, roomsAtLeast, type SeekerRequest } from "@/lib/requests";
@@ -33,6 +33,7 @@ import CommissionAgreementModal from "@/components/CommissionAgreementModal";
 import DateField from "@/components/DateField";
 import Icon, { type IconName } from "@/components/Icon";
 import { systemGap } from "@/lib/friendlyError";
+import { DealModal, DealsReport, PasteImport } from "@/components/BrokerageTools";
 
 const TONE_CLS: Record<string, string> = {
   ok:    "bg-[#E6F4EC] text-[#137a50]",
@@ -113,6 +114,27 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<null | { k: "ok" | "err"; m: string }>(null);
   const { covers, refresh: refreshCovers } = useCovers(items);
+  /* (v129) الفريق: من يسوّق كل معروض — القائمة من watheq_actor_names (صاحب الحساب + فريقه) */
+  const [roster, setRoster] = useState<{ id: string; name: string }[]>([]);
+  const [me, setMe] = useState<string | null>(null);
+  const [mine, setMine] = useState(false);
+  const [dealFor, setDealFor] = useState<Listing | null>(null);
+  const [showReport, setShowReport] = useState(false);
+  const [showPaste, setShowPaste] = useState(false);
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        setMe(user?.id || null);
+        const off = await officeId(supabase);
+        if (!off) return;
+        const { data } = await supabase.rpc("watheq_actor_names", { office: off });
+        setRoster(((data || []) as any[]).map((r) => ({ id: String(r.actor_id), name: String(r.actor_name || "—") })));
+      } catch { /* الفريق تحسين لا شرط */ }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const team = roster.length > 1;
 
   /* طريقة العرض تُتذكّر لكل متصفح — راحة لا حالة: تعمل بدونها */
   useEffect(() => { try { const v = localStorage.getItem(VIEW_KEY); if (v === "list" || v === "cards") setView(v); } catch { /* */ } }, []);
@@ -126,7 +148,8 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
   const set = (p: Partial<ListingQuery>) => setQuery((x) => ({ ...x, ...p }));
 
   const s = useMemo(() => summarize(items), [items]);
-  const shown = useMemo(() => sortListingsBy(filterListings(items, query), sortBy), [items, query, sortBy]);
+  const shown = useMemo(() => sortListingsBy(filterListings(items, query), sortBy)
+    .filter((l) => !mine || !me || l.assigned_to === me), [items, query, sortBy, mine, me]);
   const isLandOnly = query.kind ? !!KIND_META[query.kind as ListingKind]?.land : false;
   const filtered = !!(query.kind || query.offer || query.roomsMin || query.priceMax || (query.q || "").trim());
 
@@ -200,6 +223,8 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
   }
 
   async function setStatus(l: Listing, status: ListingStatus) {
+    /* (v129) «متعاقد» يفتح نافذة الصفقة (السعر النهائي، الطرف، المسوّق، السعي) — «إلغاء» يبقي الحالة كما كانت */
+    if (status === "contracted" && l.status !== "contracted") { setDealFor(l); return; }
     setBusy(l.id);
     const { data: _up, error } = await supabase.from("listings").update({ status }).eq("id", l.id).select("id");
     setBusy(null);
@@ -207,6 +232,33 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
     /* (محاكاة 10 ديسمبر) تحديث رفضته السياسات يرجع بلا خطأ وبصفر صفوف — لا نجاح وهمي */
     if (!_up?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
     setItems(items.map((x) => (x.id === l.id ? { ...x, status } : x)));
+  }
+
+  /** (v129) حفظ الصفقة: الحالة «متعاقد» مع بياناتها في تحديث واحد */
+  async function saveDeal(l: Listing, patch: Partial<Listing>) {
+    const { data, error } = await supabase.from("listings").update(patch).eq("id", l.id).select("*");
+    if (error) {
+      if (/closed_on|final_price|deal_|marketer_share|assigned_to|schema cache/.test(String(error.message))) return flash("err", systemGap("ListingsView:deal"));
+      if (/listings_deal_amounts_ok/.test(String(error.message))) return flash("err", "نصيب المسوّق أكبر من سعي المكتب — راجع الرقمين.");
+      if (/ليس من فريق/.test(String(error.message))) return flash("err", "المسوّق المختار ليس من فريقك.");
+      return handleErr(error);
+    }
+    if (!data?.length) return flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب.");
+    setItems((cur) => cur.map((x) => (x.id === l.id ? (data[0] as Listing) : x)));
+    setDealFor(null);
+    flash("ok", `سُجّلت صفقة ${l.code}`);
+  }
+
+  /** (v129) لصق من إكسل: إدخال واحد لكل الصفوف — إن فشل لا يدخل شيء */
+  async function importRows(rows: Partial<Listing>[]): Promise<boolean> {
+    const uid = await officeId(supabase);
+    if (!uid) { flash("err", "انتهت الجلسة — سجّل الدخول مجددًا"); return false; }
+    const { data, error } = await supabase.from("listings").insert(rows.map((r) => ({ ...r, user_id: uid }))).select("*");
+    if (error) { handleErr(error); return false; }
+    if (!data?.length) { flash("err", "هذا الإجراء يحتاج صلاحية «المعروضات» — اطلبها من صاحب المكتب."); return false; }
+    setItems((cur) => [...(data as Listing[]), ...cur]);
+    flash("ok", `أُضيف ${data.length === 1 ? "معروض واحد" : data.length === 2 ? "معروضان" : `${data.length} ${data.length % 100 >= 3 && data.length % 100 <= 10 ? "معروضات" : "معروضًا"}`}`);
+    return true;
   }
 
   async function remove(l: Listing) {
@@ -220,7 +272,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
 
   if (form) {
     return (
-      <ListingForm editing={form.editing} all={items} brokerages={brokerages} busy={busy === "save"} marketer={marketer}
+      <ListingForm editing={form.editing} all={items} brokerages={brokerages} busy={busy === "save"} marketer={marketer} roster={roster}
         onCancel={() => setForm(null)} onSave={(d) => save(d, form.editing)} />
     );
   }
@@ -247,6 +299,8 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
               <Icon name="print" /> <span className="hidden sm:inline">طباعة السجل</span>
             </button>
           )}
+          <button className="btn btn-ghost text-sm" onClick={() => setShowReport(true)} title="الصفقات والعمولات لكل مسوّق في فترة">📊 <span className="hidden sm:inline">الصفقات</span></button>
+          <button className="btn btn-ghost text-sm" onClick={() => setShowPaste(true)} title="لصق معروضات كثيرة من إكسل دفعة واحدة">📋 <span className="hidden sm:inline">لصق من إكسل</span></button>
           <button className="btn btn-gold text-sm" onClick={() => setForm({})}><Icon name="plus" /> معروض</button>
         </div>
       </div>
@@ -355,6 +409,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
         <div className="flex items-center gap-2 mt-3 pt-3 border-t border-line flex-wrap">
           <span className="text-sm font-semibold text-deep">{shown.length} {shown.length === 1 ? "معروض" : shown.length % 100 >= 3 && shown.length % 100 <= 10 ? "معروضات" : "معروضًا"}</span>
           {filtered && <button className="text-xs text-muted underline underline-offset-4 min-h-[36px]" onClick={clearFilters}>مسح الفلاتر</button>}
+          {team && me && <Chip small on={mine} onClick={() => setMine(!mine)}>👤 معروضاتي</Chip>}
           <div className="grid grid-cols-[1fr_1fr_auto] sm:flex items-center gap-2 w-full sm:w-auto sm:ms-auto">
             <label className="flex items-center gap-1.5 text-xs text-muted min-w-0">
               <span className="hidden sm:inline"><Icon name="filter" size={14} /></span>
@@ -410,6 +465,7 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
         <div className={view === "cards" ? "mt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3" : "mt-3 flex flex-col gap-2"}>
           {shown.map((l) => (
             <Card key={l.id} l={l} compact={view === "list"} cover={covers[l.id]} adOrg={orgName} adPhone={issuer?.billing_phone} marketer={marketer} issuer={issuer}
+              assignee={team ? (roster.find((r) => r.id === l.assigned_to)?.name || null) : null} onDeal={() => setDealFor(l)}
               brokerages={brokerages} requests={reqs} busy={busy === l.id}
               onConfirm={() => confirmAvailable(l)} onEdit={() => setForm({ editing: l })} onAck={(a) => ackAuthorization(l, a)}
               onStatus={(st) => setStatus(l, st)} onRemove={() => remove(l)} onPhotosClosed={refreshCovers} />
@@ -417,6 +473,9 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
         </div>
       )}
       </>)}
+      {dealFor && <DealModal listing={dealFor} roster={roster} onClose={() => setDealFor(null)} onSave={(patch) => saveDeal(dealFor, patch)} />}
+      {showReport && <DealsReport items={items} roster={roster} onClose={() => setShowReport(false)} />}
+      {showPaste && <PasteImport existing={items} onClose={() => setShowPaste(false)} onImport={importRows} />}
     </div>
   );
 }
@@ -466,8 +525,10 @@ function specs(l: Listing): { icon: IconName; text: string }[] {
 
 /* ──────────────────────── بطاقة معروض واحد ──────────────────────── */
 
-function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit, onStatus, onRemove, onPhotosClosed, onAck, adOrg, adPhone, marketer, issuer }: {
+function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit, onStatus, onRemove, onPhotosClosed, onAck, adOrg, adPhone, marketer, issuer, assignee = null, onDeal }: {
   l: Listing; compact: boolean; cover?: string; brokerages: ComplianceItem[]; requests: SeekerRequest[]; busy: boolean;
+  /** (v129) اسم المسوّق المسؤول (يُعرض حين للحساب فريق) ونافذة الصفقة */
+  assignee?: string | null; onDeal?: () => void;
   onConfirm: () => void; onEdit: () => void; onStatus: (s: ListingStatus) => void; onRemove: () => void; onPhotosClosed: () => void;
   onAck: (ack: boolean) => void;
   adOrg?: string | null; adPhone?: string | null; marketer: boolean; issuer?: any;
@@ -482,6 +543,7 @@ function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit
   const supabaseShows = createClient();
   const authWarn = authorizationWarning(l, marketer);
   const commission = commissionLine(l);
+  const lic = adLicenseState(l, today());
 
   /* «أرسلت الرابط لزبون» من نافذة الرابط → سجل «عُرض على» بلا إدخال ثانٍ */
   async function logShown(name: string, phone: string) {
@@ -553,6 +615,7 @@ function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit
           </div>
           {place && <div className="text-xs text-muted mt-1 inline-flex items-center gap-1"><Icon name="pin" size={13} /> {place}</div>}
           {l.title && <div className="text-[13px] text-[#33413D] mt-1 line-clamp-2">{l.title}</div>}
+          {assignee && <div className="text-[11.5px] text-muted mt-1 inline-flex items-center gap-1"><Icon name="owner" size={12} /> المسؤول: <b className="text-deep">{assignee}</b></div>}
 
           <div className={`flex ${compact ? "items-center justify-between gap-3 flex-wrap" : "flex-col gap-2"} mt-2`}>
             {priceBlock}
@@ -594,11 +657,24 @@ function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit
                 <button type="button" className="underline underline-offset-2 inline-flex items-center gap-0.5" onClick={() => onAck(false)} disabled={busy}><Icon name="undo" size={11} /> تراجع</button>
               </div>
             )}
+            {lic.state !== "none" && (
+              <div className={`text-[11.5px] font-semibold inline-flex items-center gap-1.5 ${lic.state === "expired" ? "text-[#a5322c]" : lic.state === "soon" ? "text-[#8a5a11]" : "text-muted"}`}>
+                <Icon name={lic.state === "ok" ? "check" : "alert"} size={13} />
+                ترخيص الإعلان <bdi dir="ltr">{l.ad_license_no}</bdi>
+                {lic.state === "expired" ? " — منتهٍ، جدّده قبل أي إعلان" : lic.state === "soon" ? ` — ينتهي ${lic.days === 0 ? "اليوم" : `بعد ${daysAr(lic.days || 0)}`}` : l.ad_license_end ? ` — حتى ${arDate(l.ad_license_end)}` : ""}
+              </div>
+            )}
+            {l.status === "contracted" && (
+              <div className="text-[11.5px] text-[#33413D] inline-flex items-center gap-1.5 flex-wrap">
+                🤝 {l.closed_on ? <>أُغلقت {arDate(l.closed_on)}{Number(l.final_price) > 0 ? ` بـ ${sar(Number(l.final_price))}` : ""}{dealCommission(l) ? ` · سعي ${sar(dealCommission(l)!)}` : ""}{Number(l.marketer_share) > 0 ? ` · للمسوّق ${sar(Number(l.marketer_share))}` : ""}</> : "لم تُسجَّل الصفقة"}
+                {onDeal && <button type="button" className="underline text-deep" onClick={onDeal}>{l.closed_on ? "تعديل" : "تسجيل الصفقة"}</button>}
+              </div>
+            )}
             {commission && (
               <div className="text-[11.5px] text-[#33413D] inline-flex items-center gap-1.5 flex-wrap"><Icon name="percent" size={13} /> {commission}
                 {/* (15 نوفمبر 2026) معروض متعاقَد عليه ← سعيه دخلٌ للمكتب: يُفتح دفتر المكتب معبّأً — المسوّق لا دفتر له */}
                 {!marketer && l.status === "contracted" && (
-                  <a className="underline text-deep" href={`/dashboard/property/ledger?add=income&cat=brokerage${expectedCommission(l) ? `&amount=${expectedCommission(l)}` : ""}&note=${encodeURIComponent(`سعي ${l.title || l.code || ""}`.trim())}&ref=${encodeURIComponent(`معروض ${l.code || l.id}`)}`}
+                  <a className="underline text-deep" href={`/dashboard/property/ledger?add=income&cat=brokerage${dealCommission(l) ? `&amount=${dealCommission(l)}` : ""}&note=${encodeURIComponent(`سعي ${l.title || l.code || ""}`.trim())}&ref=${encodeURIComponent(`معروض ${l.code || l.id}`)}`}
                     title="تسجيل السعي دخلًا في دفتر حسابات المكتب">سجّل السعي في دفتر المكتب ←</a>
                 )}
               </div>
@@ -686,9 +762,11 @@ function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit
 
 /* ──────────────────────── نموذج إضافة/تعديل ──────────────────────── */
 
-function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, marketer = false }: {
+function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, marketer = false, roster = [] }: {
   editing?: Listing; all: Listing[]; brokerages: ComplianceItem[]; busy: boolean;
   onSave: (d: Partial<Listing>) => void; onCancel: () => void; marketer?: boolean;
+  /** (v129) الفريق — اختيار المسوّق المسؤول يظهر حين يكون أكثر من شخص */
+  roster?: { id: string; name: string }[];
 }) {
   const [d, setD] = useState<any>(() => editing ? { ...editing, owner_authorized: editing.owner_authorized ?? null } : {
     kind: "land" as ListingKind, offer_type: "sale" as OfferType, code: nextCode(all, "land"),
@@ -744,6 +822,9 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
       ...(num(d.my_share_pct) != null || (editing && "my_share_pct" in editing) ? { my_share_pct: num(d.my_share_pct) } : {}),
       ...(d.owner_authorized != null || (editing && "owner_authorized" in editing) ? { owner_authorized: d.owner_authorized } : {}),
       ...(d.others_marketing || (editing && "others_marketing" in editing) ? { others_marketing: !!d.others_marketing } : {}),
+      /* (v129) ترخيص الإعلان والمسؤول — يُرسلان فقط إن كُتبا أو كانا في السجل (قبل الترحيل لا أعمدة) */
+      ...(txt(d.ad_license_no) || (editing && "ad_license_no" in editing) ? { ad_license_no: txt(d.ad_license_no), ad_license_end: txt(d.ad_license_no) ? (d.ad_license_end || null) : null } : {}),
+      ...(roster.length > 1 && (d.assigned_to || (editing && "assigned_to" in editing)) ? { assigned_to: d.assigned_to || null } : {}),
     });
   }
   const shareHint = (() => {
@@ -904,6 +985,24 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
             ))}
           </div>
         </F>
+
+        {/* (v129) ترخيص الإعلان على المعروض: يُملأ في الإعلان ويظهر في رابط الزبون ما دام ساريًا */}
+        <div className="grid grid-cols-2 gap-3">
+          <F label="رقم ترخيص الإعلان" hint="من منصة الهيئة">
+            <input className="fld font-mono" dir="ltr" maxLength={40} value={d.ad_license_no || ""} onChange={(e) => setD({ ...d, ad_license_no: e.target.value })} />
+          </F>
+          <F label="ينتهي في" hint="للتنبيه قبل انتهائه">
+            <DateField value={d.ad_license_end || ""} onChange={(v) => setD({ ...d, ad_license_end: v })} />
+          </F>
+        </div>
+        {roster.length > 1 && (
+          <F label="المسوّق المسؤول" hint="من يتابع المعروض ويُنسب له إغلاقه">
+            <select className="fld" value={d.assigned_to || ""} onChange={(e) => setD({ ...d, assigned_to: e.target.value })}>
+              <option value="">— لم يُحدَّد —</option>
+              {roster.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </F>
+        )}
 
         <F label="ملاحظة داخلية" hint="لا تظهر للزبون ولا في الإعلانات">
           <input className="fld" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} />

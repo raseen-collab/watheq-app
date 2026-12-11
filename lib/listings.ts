@@ -55,6 +55,18 @@ export type Listing = {
   others_marketing?: boolean | null;
   /** (v111) رابط الموقع في خرائط قوقل — يظهر للزبون في رابط المعروض */
   map_url?: string | null;
+  /* (v129) أدوات مكاتب الوساطة */
+  /** المسوّق المسؤول (صاحب الحساب أو عضو في فريقه) — null = لم يُحدَّد */
+  assigned_to?: string | null;
+  /** ترخيص الإعلان على المعروض نفسه، وتاريخ انتهائه */
+  ad_license_no?: string | null;
+  ad_license_end?: string | null;
+  /** الصفقة عند «متعاقد»: التاريخ والسعر النهائي والطرف، وسعي المكتب منها ونصيب المسوّق (ريال) */
+  closed_on?: string | null;
+  final_price?: number | null;
+  deal_party?: string | null;
+  deal_commission?: number | null;
+  marketer_share?: number | null;
 };
 
 /**
@@ -345,4 +357,116 @@ export function sortListingsBy(items: Listing[], by: ListingSort): Listing[] {
 /** هل في البحث شرط من شروط الزبون (لا فرز الحالة وحده)؟ — يُظهر «احفظه كطلب» */
 export function hasSeekerCriteria(f: ListingQuery): boolean {
   return !!(f.kind || f.offer || (Number(f.roomsMin) || 0) > 0 || (Number(f.priceMax) || 0) > 0);
+}
+
+
+// ─── (v129) أدوات مكاتب الوساطة ─────────────────────────────────────
+
+/** حالة ترخيص الإعلان المحفوظ على المعروض — «قريب» = 7 أيام فأقل */
+export function adLicenseState(l: Pick<Listing, "ad_license_no" | "ad_license_end">, todayIso: string):
+  { state: "none" | "ok" | "soon" | "expired"; days: number | null } {
+  if (!String(l.ad_license_no || "").trim()) return { state: "none", days: null };
+  if (!l.ad_license_end) return { state: "ok", days: null };
+  const days = Math.round((parseISO(l.ad_license_end).getTime() - parseISO(todayIso).getTime()) / 86400000);
+  if (isNaN(days)) return { state: "ok", days: null };
+  if (days < 0) return { state: "expired", days };
+  return { state: days <= 7 ? "soon" : "ok", days };
+}
+
+/** سعي المكتب من الصفقة: المسجّل صراحةً، وإلا النسبة × السعر النهائي (أو المطلوب) × نصيب المكتب */
+export function dealCommission(l: Listing): number | null {
+  if (l.deal_commission != null && String(l.deal_commission) !== "") return Math.round(Number(l.deal_commission) * 100) / 100;
+  const price = Number(l.final_price) > 0 ? Number(l.final_price) : Number(l.price) || 0;
+  return expectedCommission({ ...l, price } as Listing);
+}
+
+export type DealRow = { assigned_to: string | null; deals: number; value: number; commission: number; marketer: number; items: Listing[] };
+
+/**
+ * الصفقات في فترة [from, to] (بتاريخ الإغلاق) مجمّعة لكل مسوّق — للتقرير الشهري.
+ * المعروض «متعاقد» بلا تاريخ إغلاق لا يدخل: لا نخمّن متى أُغلق.
+ */
+export function dealsByMarketer(items: Listing[], from: string, to: string): { rows: DealRow[]; total: Omit<DealRow, "assigned_to" | "items"> } {
+  const map = new Map<string, DealRow>();
+  const total = { deals: 0, value: 0, commission: 0, marketer: 0 };
+  for (const l of items || []) {
+    if (l.status !== "contracted" || !l.closed_on) continue;
+    const d = String(l.closed_on).slice(0, 10);
+    if (d < from || d > to) continue;
+    const k = l.assigned_to || "";
+    const r = map.get(k) || { assigned_to: l.assigned_to || null, deals: 0, value: 0, commission: 0, marketer: 0, items: [] };
+    const value = Number(l.final_price) > 0 ? Number(l.final_price) : Number(l.price) || 0;
+    const com = dealCommission(l) || 0;
+    const mk = Number(l.marketer_share) || 0;
+    r.deals++; r.value += value; r.commission += com; r.marketer += mk; r.items.push(l);
+    total.deals++; total.value += value; total.commission += com; total.marketer += mk;
+    map.set(k, r);
+  }
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const rows = [...map.values()].map((r) => ({ ...r, value: r2(r.value), commission: r2(r.commission), marketer: r2(r.marketer) }))
+    .sort((a, b) => b.commission - a.commission || b.deals - a.deals);
+  return { rows, total: { deals: total.deals, value: r2(total.value), commission: r2(total.commission), marketer: r2(total.marketer) } };
+}
+
+/* ── لصق المعروضات من إكسل ── */
+const KIND_WORDS: [RegExp, ListingKind][] = [
+  [/^(ارض|أرض|اراضي|أراضي|land)/i, "land"], [/^(شق[ةه]|شقق|apartment|flat)/i, "apartment"],
+  [/^(فيل[اّ]|فلة|فله|دوبلكس|villa)/i, "villa"], [/^(عمار[ةه]|مبنى|building)/i, "building"],
+  [/^(محل|محلات|معرض|shop)/i, "shop"],
+];
+const toLatin = (v: string) => v.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0));
+const numOf = (v: string): number | null => {
+  const raw = toLatin(String(v || "")).trim();
+  const t = raw.replace(/[,،\s]/g, "").replace(/[^\d.]/g, "");
+  if (!t) return null;
+  const n = Number(t);
+  if (!isFinite(n)) return null;
+  return /^[-−]/.test(raw) ? -n : n;   // «-5» سالب لا 5
+};
+
+/** ترتيب الأعمدة المتوقَّع عند اللصق (يُعرض للمستخدم كما هو) */
+export const PASTE_COLUMNS = ["النوع", "للبيع/للإيجار", "المدينة", "الحي", "السعر", "المساحة", "الغرف", "اسم المالك", "جوال المالك", "وصف مختصر"] as const;
+
+export type PastedListing = { row: number; data?: Partial<Listing>; error?: string };
+
+/**
+ * يحوّل نصًّا ملصوقًا من إكسل (أعمدة بـTab، أو فواصل) إلى معروضات جاهزة للإدخال.
+ * سطر العناوين (فيه «النوع» أو «الحي») يُتخطّى. لكل معروض كود جديد تلقائيًّا بعد أكواد السجل.
+ * لا يُدخل شيئًا: يرجع الصالح والأخطاء لكل سطر ليراها المستخدم قبل الحفظ.
+ */
+export function parseListingsPaste(text: string, existing: Listing[], todayIso: string): PastedListing[] {
+  const out: PastedListing[] = [];
+  const pool: Listing[] = [...(existing || [])];
+  const lines = String(text || "").replace(/\r/g, "").split("\n");
+  lines.forEach((raw, i) => {
+    if (!raw.trim()) return;
+    const cells = (raw.includes("\t") ? raw.split("\t") : raw.split(/[,،;]/)).map((c) => c.trim());
+    if (i === 0 && cells.some((c) => /^(النوع|الحي|المدينة|السعر)$/.test(c))) return;
+    const kindTxt = cells[0] || "";
+    const kind = KIND_WORDS.find(([re]) => re.test(kindTxt.replace(/^ال/, "")))?.[1];
+    if (!kind) { out.push({ row: i + 1, error: `النوع «${kindTxt || "فارغ"}» غير معروف — اكتب: أرض، شقة، فيلا، عمارة، محل` }); return; }
+    const offerTxt = cells[1] || "";
+    const offer: OfferType | null = /إيجار|ايجار|rent/i.test(offerTxt) ? "rent" : /بيع|sale/i.test(offerTxt) ? "sale" : null;
+    if (!offer) { out.push({ row: i + 1, error: `العرض «${offerTxt || "فارغ"}» — اكتب «للبيع» أو «للإيجار»` }); return; }
+    const price = numOf(cells[4] || ""), area = numOf(cells[5] || ""), rooms = numOf(cells[6] || "");
+    if (price != null && (price <= 0 || price > 1e10)) { out.push({ row: i + 1, error: "السعر غير صالح" }); return; }
+    if ((area != null && (area <= 0 || area > 1e8)) || (rooms != null && (rooms < 0 || rooms > 200 || !Number.isInteger(rooms)))) {
+      out.push({ row: i + 1, error: "المساحة أو الغرف غير صالحة" }); return;
+    }
+    const phone = toLatin(cells[8] || "").replace(/[^\d+]/g, "");
+    const code = nextCode(pool, kind);
+    const data: Partial<Listing> = {
+      code, kind, offer_type: offer,
+      city: cells[2] || null, district: cells[3] || null,
+      price, area,
+      rooms: KIND_META[kind].land ? null : rooms,
+      owner_name: (cells[7] || "").slice(0, 120) || null,
+      owner_phone: phone ? phone.slice(0, 20) : null,
+      title: (cells[9] || "").slice(0, 200) || null,
+      source: "owner", status: "available", last_confirmed_at: todayIso,
+    };
+    pool.push({ ...(data as Listing), id: `new-${i}` });
+    out.push({ row: i + 1, data });
+  });
+  return out;
 }
