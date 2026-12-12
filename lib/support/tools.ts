@@ -8,9 +8,10 @@
  *  ============================================================ */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { contractState } from "@/lib/contracts";
+import { whyAmount } from "@/lib/why-amount";
 import { normalizePhone, scrubPublic } from "./core";
 
-export type Ctx = { db: SupabaseClient; threadId: string; userId: string | null; contact: string };
+export type Ctx = { db: SupabaseClient; threadId: string; userId: string | null; contact: string; channel?: string };
 
 export async function findAccountByPhone(db: SupabaseClient, contact: string): Promise<string | null> {
   const want = normalizePhone(contact);
@@ -42,6 +43,7 @@ export async function runTool(ctx: Ctx, name: string, input: any, hooks: { escal
   try {
     if (name === "escalate_to_owner") return await hooks.escalate(input);
     if (name === "report_bug") return await hooks.reportBug({ ...input, title: scrubPublic(input?.title), what_happened: scrubPublic(input?.what_happened), expected: scrubPublic(input?.expected), steps: scrubPublic(input?.steps || ""), page: scrubPublic(input?.page || "") });
+    if (!ctx.userId && ctx.channel === "web") return JSON.stringify({ found: false, note: "السائل من داخل الموقع موظفٌ صلاحيته على عقارات محددة — لا تصلك بيانات حسابه من هنا. أجب من الدليل بالخطوات، وإن احتاج الجواب أرقامه فاطلب منه أن يفتح «ليش هذا المبلغ؟» تحت مبلغ الوحدة، أو صعّد لعبيد." });
     if (!ctx.userId) return JSON.stringify({ found: false, note: "الرقم غير مرتبط بأي حساب في وثيق (رقم الجوال في الحساب مختلف أو ليس مشتركًا). لا تعطِ أي بيانات حساب. أجب الأسئلة العامة، واطلب منه يراسلنا من الرقم المسجّل في حسابه، أو صعّد لعبيد." });
 
     if (name === "account_overview") {
@@ -94,6 +96,8 @@ export async function runTool(ctx: Ctx, name: string, input: any, hooks: { escal
           contract_start: t.contract_start, contract_end: t.contract_end || null,
           periods: `${t.paid_periods ?? 0} مسددة من ${t.contract_periods ?? "?"}`, partial: r2(t.partial_amount),
           state: st ? { label: st.statusLabel, amount_due: r2(st.amountDue), total_owed: r2(st.totalOwed), next_due: st.nextDueDate || null } : "تعذّر الحساب (بيانات العقد ناقصة)",
+          /* (v130) نفس شرح زر «ليش هذا المبلغ؟» في الموقع — فيطابق ردُّ الدعم ما يراه العميل */
+          why_amount: st && st.amountDue > 0 ? (() => { try { const w = whyAmount(t, st, { fmtDate: (d) => d, graceDays: Number(p?.grace_days) || 0 }); return [...w.lines, w.math]; } catch { return null; } })() : null,
         };
       }));
     }

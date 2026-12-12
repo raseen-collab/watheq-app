@@ -13,6 +13,7 @@ import { TOOLS, runTool, type Ctx } from "./tools";
 import { toTurns, parseReview, voiceUnclear, ASK_TO_WRITE, HOLDING_REPLY } from "./core";
 import { sendText } from "./whatsapp";
 import { tgSend } from "@/lib/telegram";
+import { sendPush } from "@/lib/push";
 
 const esc = (s: any) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const mode = () => (["draft", "off"].includes(String(process.env.SUPPORT_MODE)) ? String(process.env.SUPPORT_MODE) : "auto") as "auto" | "draft" | "off";
@@ -37,16 +38,28 @@ async function release(db: SupabaseClient, threadId: string) {
 
 export type Sim = { out: { type: string; [k: string]: any }[] };
 
+/** (v130) قناة الموقع: الرد يُحفظ ويظهر في نافذة الدعم، ويُنبَّه السائل بإشعار على جهازه */
+async function notifyWeb(db: SupabaseClient, thread: any) {
+  try {
+    const { data } = await db.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", thread.contact).limit(10);
+    if (data?.length) await sendPush(db, data as any, { title: "🛟 رد الدعم الفني", body: "وصلك رد على سؤالك في وثيق — اضغط لقراءته.", url: "/dashboard?support=1", tag: "support" });
+  } catch (e: any) { console.error("support push failed", e?.message || e); }
+}
+
 export async function deliver(db: SupabaseClient, thread: any, text: string, author: "agent" | "owner" | "system", sim?: Sim) {
-  const r = sim ? (sim.out.push({ type: "sent", author, text }), { ok: true, id: undefined as string | undefined, error: undefined as string | undefined }) : await sendText(thread.contact, text);
+  const web = thread.channel === "web";
+  const r = sim ? (sim.out.push({ type: "sent", author, text }), { ok: true, id: undefined as string | undefined, error: undefined as string | undefined })
+    : web ? { ok: true, id: undefined as string | undefined, error: undefined as string | undefined }
+    : await sendText(thread.contact, text);
   if (!r.ok) {
     await logEvent(db, thread.id, "system", "error", { where: "send", error: r.error });
-    if (adminChat()) await tgSend(adminChat(), `⚠️ <b>دعم وثيق:</b> تعذّر إرسال رد واتساب إلى ${esc(thread.contact_name || thread.contact)}\n${esc(r.error)}`);
+    if (adminChat()) await tgSend(adminChat(), `⚠️ <b>دعم وثيق:</b> تعذّر إرسال الرد إلى ${esc(thread.contact_name || thread.contact)}\n${esc(r.error)}`);
     return false;
   }
   await db.from("support_messages").insert({ thread_id: thread.id, direction: "out", kind: "text", body: text, provider_msg_id: r.id || null, author, processed_at: new Date().toISOString() });
   await db.from("support_threads").update({ last_outbound_at: new Date().toISOString() }).eq("id", thread.id);
   await logEvent(db, thread.id, author === "owner" ? "owner" : "system", "sent", { author, chars: text.length });
+  if (web && !sim) await notifyWeb(db, thread);
   return true;
 }
 
@@ -65,7 +78,9 @@ export async function escalate(db: SupabaseClient, thread: any, hist: any[], inf
   const office = await officeName(db, thread.user_id);
   const text = [
     "🆘 <b>دعم وثيق — يحتاج قرارك</b>",
-    `العميل: ${esc(thread.contact_name || "—")} · ${esc(thread.contact)} · ${esc(office)}`,
+    thread.channel === "web"
+      ? `العميل: ${esc(thread.contact_name || "—")} · 🖥 من داخل الموقع · ${esc(office)}`
+      : `العميل: ${esc(thread.contact_name || "—")} · ${esc(thread.contact)} · ${esc(office)}`,
     `النوع: ${esc(info.category)}`,
     `الموضوع: ${esc(info.summary)}`,
     `السؤال لك: <b>${esc(info.question)}</b>`,
@@ -167,7 +182,7 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
       return;
     }
 
-    const ctx: Ctx = { db, threadId, userId: thread.user_id, contact: thread.contact };
+    const ctx: Ctx = { db, threadId, userId: thread.user_id, contact: thread.contact, channel: thread.channel };
     let escalated = false;
     const hooks = {
       escalate: async (i: any) => {

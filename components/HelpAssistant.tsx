@@ -17,6 +17,8 @@ import { openExternal, WATHEQ_WA } from "@/lib/utils";
 
 /* rated: تقييم المستخدم للجواب (6 نوفمبر 2026) — «وجد جوابًا» لا يعني «أفاد» */
 type Msg = { who: "user" | "bot"; text: string; entries?: HelpEntry[]; noAnswer?: boolean; q?: string; rated?: "up" | "down" };
+/* (v130) محادثة الدعم الفني داخل الموقع — نفس موظف الدعم الآلي ومراجعه */
+type SupMsg = { id: string; mine: boolean; text: string; by?: string; at: string };
 
 const WA = WATHEQ_WA;
 const waAsk = (q: string) =>
@@ -29,8 +31,71 @@ export default function HelpAssistant() {
   const [browse, setBrowse] = useState(false);
   const [thinking, setThinking] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  /* ── الدعم الفني (v130) ── */
+  const [view, setView] = useState<"help" | "support">("help");
+  const [sup, setSup] = useState<SupMsg[] | null>(null);
+  const [supAuth, setSupAuth] = useState(true);
+  const [supDraft, setSupDraft] = useState("");
+  const [supBusy, setSupBusy] = useState(false);
+  const [supErr, setSupErr] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<number>(0);   // وقت بدء انتظار الرد (0 = لا ننتظر)
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, open]);
+  async function loadSupport(): Promise<SupMsg[] | null> {
+    try {
+      const r = await fetch("/api/support/web", { cache: "no-store" });
+      if (r.status === 401) { setSupAuth(false); setSup([]); return null; }
+      const j = await r.json().catch(() => null);
+      if (!j?.ok) { setSup((x) => x ?? []); return null; }
+      setSupAuth(true); setSup(j.messages || []);
+      return j.messages || [];
+    } catch { setSup((x) => x ?? []); return null; }
+  }
+  function openSupport(draft?: string) {
+    setOpen(true); setView("support"); setSupErr(null);
+    if (draft) setSupDraft(draft);
+    void loadSupport();
+  }
+  async function sendSupport(text: string) {
+    const t = text.trim();
+    if (t.length < 2 || supBusy) return;
+    setSupBusy(true); setSupErr(null);
+    try {
+      const r = await fetch("/api/support/web", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: t, path: typeof location !== "undefined" ? location.pathname : null }),
+      });
+      const j = await r.json().catch(() => null);
+      if (r.status === 401) { setSupAuth(false); return; }
+      if (!j?.ok) { setSupErr(j?.error || "تعذّر الإرسال — جرّب بعد قليل."); return; }
+      setSupDraft("");
+      setSup((m) => [...(m || []), { id: `local-${Date.now()}`, mine: true, text: t, at: new Date().toISOString() }]);
+      setWaiting(Date.now());
+    } catch { setSupErr("تعذّر الإرسال — تأكد من الاتصال وجرّب مرة ثانية."); }
+    finally { setSupBusy(false); }
+  }
+  /* ننتظر الرد: نسأل كل 4 ثوانٍ حتى 4 دقائق، ونتوقف حين يصل رد بعد رسالتنا */
+  useEffect(() => {
+    if (!waiting || !open || view !== "support") return;
+    const iv = setInterval(async () => {
+      const list = await loadSupport();
+      const last = list?.[list.length - 1];
+      if ((last && !last.mine) || Date.now() - waiting > 4 * 60_000) { setWaiting(0); }
+    }, 4000);
+    return () => clearInterval(iv);
+  }, [waiting, open, view]);
+  /* فُتح من إشعار «رد الدعم الفني» (?support=1) */
+  useEffect(() => {
+    if (typeof location === "undefined") return;
+    const u = new URL(location.href);
+    if (u.searchParams.get("support") === "1") {
+      openSupport();
+      u.searchParams.delete("support");
+      history.replaceState(null, "", u.pathname + (u.search ? u.search : "") + u.hash);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, open, sup, view, waiting]);
   useEffect(() => {
     if (typeof document === "undefined") return;
     document.body.classList.toggle("wq-help-open", open);
@@ -53,7 +118,7 @@ export default function HelpAssistant() {
     } catch { /* تجاهل */ }
   }
 
-  const NO_ANSWER = "ما لقيت جوابًا مكتوبًا لسؤالك.\n\nبدل ما أخمّن، أرسله لنا مباشرة وبنرد عليك — وبنضيفه هنا للجميع.";
+  const NO_ANSWER = "ما لقيت جوابًا مكتوبًا لسؤالك.\n\nبدل ما أخمّن، أرسله للدعم الفني — يشوف أرقام حسابك ويرد عليك هنا.";
   const reply = (t: string, entries: HelpEntry[]): Msg =>
     entries.length ? { who: "bot", text: "", entries, q: t } : { who: "bot", noAnswer: true, text: NO_ANSWER };
 
@@ -118,7 +183,12 @@ export default function HelpAssistant() {
 
   /* يُفتح من القائمة الموحَّدة — كان زرًّا ثالثًا عائمًا يتزاحم مع الاثنين */
   useEffect(() => {
-    const h = () => setOpen(true);
+    /* detail.support: يفتح «الدعم الفني» مباشرة، وdetail.q سؤال جاهز يعدّله المستخدم قبل الإرسال */
+    const h = (e: Event) => {
+      const d = (e as CustomEvent)?.detail || {};
+      if (d.support) openSupport(typeof d.q === "string" ? d.q : undefined);
+      else { setOpen(true); setView("help"); if (typeof d.q === "string") setQ(d.q); }
+    };
     window.addEventListener("watheq:help", h);
     return () => window.removeEventListener("watheq:help", h);
   }, []);
@@ -141,12 +211,64 @@ export default function HelpAssistant() {
                     bg-white border border-line rounded-2xl shadow-2xl flex flex-col max-h-[78vh] overflow-hidden">
       <div className="bg-deep text-[#EAF1EE] px-4 py-3 flex items-center justify-between shrink-0">
         <div>
-          <div className="font-display font-bold text-goldSoft text-sm">مساعد وثيق</div>
-          <div className="text-[11px] opacity-75">اسأل عن أي شيء في المنصة</div>
+          <div className="font-display font-bold text-goldSoft text-sm">{view === "support" ? "الدعم الفني" : "مساعد وثيق"}</div>
+          <div className="text-[11px] opacity-75">{view === "support" ? "نرد عليك هنا داخل وثيق" : "اسأل عن أي شيء في المنصة"}</div>
         </div>
         <button className="text-sm opacity-80 hover:opacity-100 min-w-[44px] min-h-[44px] -m-2 grid place-items-center" onClick={() => setOpen(false)} aria-label="إغلاق المساعدة">✕</button>
       </div>
 
+      <div className="flex border-b border-line text-xs font-semibold shrink-0" role="tablist">
+        <button role="tab" aria-selected={view === "help"} onClick={() => setView("help")}
+          className={`flex-1 py-2.5 min-h-[44px] ${view === "help" ? "text-deep border-b-2 border-gold" : "text-muted"}`}>📖 الأسئلة الشائعة</button>
+        <button role="tab" aria-selected={view === "support"} onClick={() => openSupport()}
+          className={`flex-1 py-2.5 min-h-[44px] ${view === "support" ? "text-deep border-b-2 border-gold" : "text-muted"}`}>🛟 اسأل الدعم الفني</button>
+      </div>
+
+      {view === "support" ? (
+        <>
+          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2.5" aria-live="polite">
+            {sup === null ? <div className="text-xs text-muted">…</div>
+              : !supAuth ? (
+                <div className="bg-[#FBF1DF] border border-goldSoft rounded-xl p-3 text-[13px] leading-relaxed">
+                  الدعم داخل الموقع للمشتركين — سجّل الدخول ثم اسأل، أو راسلنا على واتساب.
+                  <button className="btn btn-wa text-xs w-full justify-center mt-2.5" onClick={() => openExternal(waAsk(supDraft))}>💬 واتساب</button>
+                </div>
+              ) : (
+                <>
+                  {!sup.length && (
+                    <p className="text-sm text-ink leading-relaxed">
+                      اكتب مشكلتك كما هي — مثل «المتأخر على وحدة 4 في عمارة النعيم 1,250 وهو عليه 850». نشوف أرقام حسابك ونرد عليك هنا بالخطوات.
+                      <span className="block text-xs text-muted mt-1.5">ما يحتاج قرارًا (الأسعار، الاسترجاع، تعديل مالي) يُرفع لصاحب وثيق مباشرة.</span>
+                    </p>
+                  )}
+                  {sup.map((m) => (
+                    <div key={m.id} className={m.mine ? "text-left" : ""}>
+                      <span className={`inline-block rounded-2xl px-3 py-2 text-[13px] leading-[1.8] whitespace-pre-line max-w-[88%] text-right ${m.mine ? "bg-deep text-[#EAF1EE] rounded-bl-md" : "bg-paper border border-line rounded-br-md text-ink"}`}>
+                        {m.text}
+                      </span>
+                    </div>
+                  ))}
+                  {!!waiting && <div className="text-xs text-muted ps-1 animate-pulse">الدعم يراجع حسابك ويكتب الرد… (عادة أقل من دقيقة)</div>}
+                  {!waiting && sup.length > 0 && sup[sup.length - 1].mine && (
+                    <div className="text-[11px] text-muted ps-1">وصلت رسالتك. إذا تأخر الرد يصلك تنبيه حين يُكتب.</div>
+                  )}
+                </>
+              )}
+            <div ref={endRef} />
+          </div>
+          {supAuth && (
+            <div className="border-t border-line p-2.5 shrink-0">
+              {supErr && <div className="text-[11px] text-late mb-1.5">{supErr}</div>}
+              <form onSubmit={(e) => { e.preventDefault(); void sendSupport(supDraft); }} className="flex gap-2 items-end">
+                <textarea className="fld text-sm flex-1 min-h-[44px] max-h-32 resize-none" rows={2} value={supDraft} maxLength={2000}
+                  onChange={(e) => setSupDraft(e.target.value)} placeholder="اكتب مشكلتك…" aria-label="رسالتك للدعم الفني"
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void sendSupport(supDraft); } }} />
+                <button type="submit" className="btn btn-gold text-sm px-4 min-h-[44px]" disabled={supDraft.trim().length < 2 || supBusy}>{supBusy ? "…" : "أرسل"}</button>
+              </form>
+            </div>
+          )}
+        </>
+      ) : (<>
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
         {!msgs.length && !browse && (
           <>
@@ -213,8 +335,8 @@ export default function HelpAssistant() {
                       <span>شكرًا 🙏</span>
                     ) : (
                       <span className="flex flex-wrap items-center gap-2">
-                        <span>نعتذر — أرسل لنا سؤالك ونرد عليك ونحسّن الجواب للجميع.</span>
-                        <button className="btn btn-wa text-[11px] px-3 py-1" onClick={() => openExternal(waAsk(m.q || ""))}>💬 أرسل سؤالك</button>
+                        <span>نعتذر — أرسل سؤالك للدعم الفني ونرد عليك هنا.</span>
+                        <button className="btn btn-gold text-[11px] px-3 py-1 min-h-[32px]" onClick={() => openSupport(m.q || "")}>🛟 اسأل الدعم الفني</button>
                       </span>
                     )}
                   </div>
@@ -222,9 +344,9 @@ export default function HelpAssistant() {
                 {m.noAnswer && (
                   <div className="bg-[#FBF1DF] border border-goldSoft rounded-xl p-3">
                     <div className="text-[13px] text-ink leading-relaxed whitespace-pre-line mb-2.5">{m.text}</div>
-                    <button className="btn btn-wa text-xs w-full justify-center"
-                      onClick={() => openExternal(waAsk(msgs[i - 1]?.text || ""))}>
-                      💬 أرسل سؤالك لنا
+                    <button className="btn btn-gold text-xs w-full justify-center min-h-[44px]"
+                      onClick={() => openSupport(msgs[i - 1]?.text || "")}>
+                      🛟 أرسل سؤالك للدعم الفني
                     </button>
                   </div>
                 )}
@@ -248,6 +370,7 @@ export default function HelpAssistant() {
           </button>
         )}
       </div>
+      </>)}
     </div>
   );
 }

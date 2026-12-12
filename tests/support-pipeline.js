@@ -195,6 +195,31 @@ const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; }
     t("13 no token → owner told", tg.some((x) => /بلاغ خلل/.test(x)));
     t("13 customer told", sent.length === 1 && /التقني/.test(sent[0]));
   }
+  // 14) (v130) قناة الموقع: الرد يُحفظ للعرض داخل وثيق — لا واتساب
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "web", contact: "u1", contact_name: "أبو سعد", user_id: "u1", status: "open" }; sd.push_subscriptions = [];
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("سعد عليه دفعات متأخرة — افتح «ليش هذا المبلغ؟»."), review("approve")];
+    await P.processThread(db, "th1");
+    t("14 web: no whatsapp send", sent.length === 0);
+    t("14 web: reply stored for the page", db.T.support_messages.some((m) => m.direction === "out" && /ليش هذا المبلغ/.test(m.body)));
+    t("14 web: tool scoped + explains amount", (() => { const r = JSON.stringify(claudeCalls[1].msgs); return r.includes("عمارة أ") && !r.includes("سعد الآخر") && r.includes("why_amount"); })());
+  }
+  // 15) (v130) موظف بصلاحية محدودة من الموقع: لا بيانات حساب
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "web", contact: "m9", contact_name: "موظف", user_id: null, status: "open" };
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("افتح «ليش هذا المبلغ؟» تحت مبلغ الوحدة."), review("approve")];
+    await P.processThread(db, "th1");
+    const r = JSON.stringify(claudeCalls[1].msgs);
+    t("15 limited member: no data", !r.includes("عمارة أ") && r.includes("صلاحيته على عقارات محددة"));
+  }
+  // 16) (v130) تصعيد من الموقع: لا يظهر معرّف الحساب كرقم جوال
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "web", contact: "u1", contact_name: "أبو سعد", user_id: "u1", status: "open" }; sd.push_subscriptions = [];
+    const db = makeDb(sd); inbound(db, "كم سعر الاشتراك؟");
+    claudeScript = [tool("escalate_to_owner", { category: "pricing", summary: "سعر", question_for_owner: "كم؟" }), text("وصل طلبك لعبيد."), review("approve")];
+    await P.processThread(db, "th1");
+    t("16 escalation says from site", tg.length === 1 && /من داخل الموقع/.test(tg[0]) && !/· u1 ·/.test(tg[0]));
+    t("16 web reply stored, no whatsapp", sent.length === 0 && db.T.support_messages.some((m) => m.direction === "out"));
+  }
   console.log(`support-pipeline: ${ok} ✓  ${bad} ✗`);
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

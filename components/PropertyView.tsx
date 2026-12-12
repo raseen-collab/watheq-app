@@ -26,6 +26,7 @@ import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FRE
   vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
+import { whyAmount } from "@/lib/why-amount";
 import { feeInvoiceCalc, feeInvoiceGaps, feeInvoiceExplain, feePeriodLabel } from "@/lib/fee-invoice";
 import OwnerStatementModal from "@/components/OwnerStatementModal";
 import ActivityLog from "@/components/ActivityLog";
@@ -407,6 +408,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /* (v87) الأمانات: تأمين + حصص عداد مشترك — null مغلقة، tenantId لفتحها على وحدة */
   const [trustFor, setTrustFor] = useState<null | { tenantId: string | null }>(null);
   const [schedule, setSchedule] = useState<Tenant | null>(null);
+  /* (12 ديسمبر) «ليش هذا المبلغ؟» — شرح رقم المتأخر بخطوات يتحقق منها المكتب */
+  const [why, setWhy] = useState<Tenant | null>(null);
   const [renewing, setRenewing] = useState<Tenant | null>(null);
   const [enforcing, setEnforcing] = useState<Tenant | null>(null);
   const [paying, setPaying0] = useState<Tenant | null>(null);
@@ -3036,6 +3039,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                             <td className={`px-3 ${cellY} text-left tabular-nums whitespace-nowrap ${st.totalOwed > 0 ? "font-bold text-late" : "text-muted"}`}>
                               {st.totalOwed > 0 ? (<>
                                 {sar(dueWithVat(st, t, active))}
+                                {st.amountDue > 0 && !t.covered_by && <button type="button" onClick={() => setWhy(t)} className="block text-[10px] font-normal text-muted underline decoration-dotted hover:text-deep">ليش هذا المبلغ؟</button>}
                                 {st.carriedDebt > 0 && <div className="text-[10px] font-normal text-[#9A4B00]">+ {sar(st.carriedDebt)} متأخرات سابقة</div>}
                                 {/* الوحدة فارغة والمبلغ على من سكنها قبل الإخلاء — تسميته «المستحق» توهم أن الشاغرة مدينة */}
                                 {key === "vacant" && <div className="text-[10px] font-normal text-muted">على المستأجر السابق</div>}
@@ -3174,6 +3178,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                         </span>
                       )}
                     </div>
+                    {(key === "late" || key === "partial") && st.amountDue > 0 && !t.covered_by && (
+                      <button type="button" onClick={() => setWhy(t)}
+                        className="text-[11px] text-muted underline decoration-dotted hover:text-deep min-h-[32px] sm:min-h-0">ليش هذا المبلغ؟</button>
+                    )}
                     {/* المتأخرات السابقة كان يظهر في الجدول وحده — البطاقة تُخفيه فيُطالَب المستأجر بأقل مما عليه (30 سبتمبر 2026) */}
                     {st.carriedDebt > 0 && (
                       <div className="text-[11px] font-semibold text-[#9A4B00] mt-0.5 tabular-nums">+ {sar(st.carriedDebt)} متأخرات سابقة</div>
@@ -3464,6 +3472,15 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       )}
 
       {schedule && <ScheduleModal tenant={schedule} unitWord={ul} onClose={() => setSchedule(null)} />}
+      {why && active && (() => { const st = contractState(why, { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) }); return (
+        <WhyAmountModal tenant={why} st={st} unitWord={ul} db={supabase} graceDays={Number(active.grace_days) || 0}
+          vatTotal={dueWithVat(st, why, active)} onClose={() => setWhy(null)}
+          onPay={canCollect && !isVacant(why) ? () => { setWhy(null); setPaying(why); } : undefined}
+          onHistory={() => { const x = why; setWhy(null); openHistory(x); }}
+          onEdit={may("edit_tenants") ? () => { const x = why; setWhy(null); setModal({ kind: "tenant", id: x.id }); } : undefined}
+          onRenew={needsRenewal(why) && may("renew_contracts") ? () => { const x = why; setWhy(null); askRenew(x); } : undefined}
+          onSchedule={() => { const x = why; setWhy(null); setSchedule(x); }} />
+      ); })()}
       {renewing && <RenewModal key={renewing.id} tenant={renewing} unitWord={ul} onClose={() => setRenewing(null)} onRenew={(o) => doRenew(renewing, o)} />}
       {enforcing && <EnforcementModal tenant={enforcing} unitWord={ul}
         onClose={() => setEnforcing(null)}
@@ -6088,6 +6105,85 @@ function QuoteModal({ property, unitWord, issuer, onClose }: {
           onClick={issue}>إصدار عرض السعر</button>
       </div>
       {!ready && <p className="text-xs text-late mt-3 text-center">اسم المستأجر ودفعة الإيجار وتاريخ البداية مطلوبة.</p>}
+    </Shell>
+  );
+}
+
+/**
+ * «ليش هذا المبلغ؟» (12 ديسمبر 2026) — مكتبان سألا الدعم في يوم واحد عن رقم
+ * المتأخر، والجواب كله في العدّاد. هنا يُشرح الرقم، وتُعرض آخر الدفعات المسجّلة
+ * (الخطأ الشائع: مبلغ كُتب غلطًا مثل 909 بدل 700)، ثم الإصلاح الصحيح لكل حالة.
+ */
+function WhyAmountModal({ tenant, st, unitWord, db, graceDays, vatTotal, onClose, onPay, onHistory, onEdit, onRenew, onSchedule }: {
+  tenant: Tenant; st: ReturnType<typeof contractState>; unitWord: string; db: any; graceDays: number; vatTotal: number;
+  onClose: () => void; onPay?: () => void; onHistory: () => void; onEdit?: () => void; onRenew?: () => void; onSchedule: () => void;
+}) {
+  const w = whyAmount(tenant as any, st as any, { fmtDate: (d) => arDate(d), graceDays, vatTotal });
+  const [pays, setPays] = useState<any[] | null | "err">(null);
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      try {
+        const { data, error } = await db.from("payments").select("id, paid_on, amount, applies_to, reverses, past_tenancy_id, created_at")
+          .eq("tenant_id", tenant.id).order("paid_on", { ascending: false }).order("created_at", { ascending: false }).limit(40);
+        if (off) return;
+        if (error) { setPays("err"); return; }
+        const rows = (data || []) as any[];
+        const undone = new Set(rows.filter((r) => r.reverses).map((r) => r.reverses));
+        setPays(rows.filter((r) => !r.reverses && !undone.has(r.id) && !r.past_tenancy_id && (!r.applies_to || r.applies_to === "rent")).slice(0, 5));
+      } catch { if (!off) setPays("err"); }
+    })();
+    return () => { off = true; };
+  }, [db, tenant.id]);
+  const total = vatTotal > 0 ? vatTotal : st.amountDue;
+  return (
+    <Shell onClose={onClose}>
+      <h3 className="font-display font-bold text-deep text-lg mb-0.5">ليش عليه {sar(total)} ريال؟</h3>
+      <p className="text-sm text-muted mb-3">{tenant.name} · {unitWord} {tenant.unit || "—"}</p>
+      <ol className="list-decimal pr-5 space-y-1.5 text-sm leading-relaxed">
+        {w.lines.map((l, i) => <li key={i}>{l}</li>)}
+      </ol>
+      <div className="mt-3 rounded-lg bg-paper border border-line px-3 py-2 text-sm font-semibold text-deep tabular-nums">{w.math}</div>
+      <div className="mt-3">
+        <div className="text-xs font-semibold text-muted mb-1">آخر الدفعات المسجّلة</div>
+        {pays === null ? <div className="text-xs text-muted">…</div>
+          : pays === "err" ? <div className="text-xs text-muted">تعذّر تحميل السجل الآن — افتحه من «سجل المدفوعات» أدناه.</div>
+          : pays.length === 0 ? <div className="text-xs text-muted">{st.paid > 0 || st.partial > 0 ? "لا دفعات مسجّلة لهذا العقد في السجل — المسدَّد أعلاه أُدخل رصيدًا افتتاحيًّا عند إضافة الوحدة." : "لا دفعات مسجّلة لهذا العقد."}</div>
+          : <ul className="text-xs space-y-0.5 tabular-nums">{pays.map((p) => (
+              <li key={p.id} className="flex justify-between gap-2 border-b border-line/60 py-1"><span>{arDate(String(p.paid_on).slice(0, 10))}</span><b>{sar(p.amount)} ريال</b></li>
+            ))}</ul>}
+      </div>
+      <div className="mt-4 border-t border-line pt-3">
+        <div className="text-sm font-semibold text-deep mb-2">الرقم لا يطابق ما تعرفه؟</div>
+        <div className="space-y-2 text-sm">
+          {onPay && (
+            <button type="button" onClick={onPay} className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+              <b>💰 استلمت مبلغًا ولم تسجّله</b>{w.hasPartial ? <span className="block text-xs text-muted">مثل باقي الدفعة الجزئية — سجّله بمبلغه فقط</span> : null}
+            </button>
+          )}
+          <button type="button" onClick={onHistory} className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+            <b>🧾 سجّلت مبلغًا خطأ</b><span className="block text-xs text-muted">افتح سجل المدفوعات ← «اعكسها» على الخاطئة ← سجّل المبلغ الصحيح</span>
+          </button>
+          {onRenew && w.ended && (
+            <button type="button" onClick={onRenew} className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+              <b>🔁 العقد انتهى وما زال ساكنًا</b><span className="block text-xs text-muted">جدّد العقد لتبدأ مدة جديدة</span>
+            </button>
+          )}
+          {onEdit && (
+            <button type="button" onClick={onEdit} className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+              <b>✏️ تاريخ بداية العقد أو مبلغ الإيجار خطأ</b><span className="block text-xs text-muted">صحّحه من «تعديل البيانات»</span>
+            </button>
+          )}
+          <button type="button" onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("watheq:help", { detail: { support: true, q: `رقم المتأخر على ${unitWord} ${tenant.unit || ""} (${tenant.name}) ${sar(total)} ريال ولا يطابق ما أعرفه` } })); }}
+            className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+            <b>❓ ما زال غير واضح</b><span className="block text-xs text-muted">اسأل الدعم الفني</span>
+          </button>
+        </div>
+      </div>
+      <div className="flex gap-2 mt-4">
+        <button type="button" className="btn btn-ghost flex-1 justify-center" onClick={onSchedule}>جدول الدفعات</button>
+        <button type="button" className="btn btn-ghost flex-1 justify-center" onClick={onClose}>إغلاق</button>
+      </div>
     </Shell>
   );
 }
