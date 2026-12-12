@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from "react";
 
-export type InstallEnv = "installed" | "prompt" | "ios" | "mac-safari" | "chromium" | "firefox" | "other";
+export type InstallEnv = "installed" | "prompt" | "ios" | "android" | "mac-safari" | "chromium" | "firefox" | "other";
 
 export function detectInstallEnv(): InstallEnv {
   if (typeof window === "undefined") return "other";
@@ -17,6 +17,7 @@ export function detectInstallEnv(): InstallEnv {
   const ua = navigator.userAgent;
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   if (ios) return "ios";
+  if (/Android/.test(ua)) return "android"; // الجوال: خطوات قائمة المتصفح لا شريط عنوان الكمبيوتر
   if (/Firefox\//.test(ua)) return "firefox";
   if (/Edg\/|Chrome\//.test(ua)) return "chromium";
   if (/Macintosh/.test(ua) && /Safari\//.test(ua)) return "mac-safari";

@@ -42,9 +42,17 @@ export default function InstallApp() {
 
       {env === "chromium" && (
         <ol className="text-sm text-ink list-decimal pr-5 space-y-1">
-          <li><b>كروم:</b> اضغط أيقونة التثبيت في آخر شريط العنوان (شاشة صغيرة عليها سهم) ثم «Install». أو من القائمة <span dir="ltr">⋮</span> ← «Cast, save, and share» ← «Install page as app».</li>
-          <li><b>إيدج:</b> القائمة <span dir="ltr">⋯</span> ← «Apps» ← «Install this site as an app».</li>
+          <li><b>كروم:</b> اضغط أيقونة التثبيت في آخر شريط العنوان (شاشة صغيرة عليها سهم) ثم «<bdi>Install</bdi>». أو من القائمة <span dir="ltr">⋮</span> ← «<bdi>Cast, save, and share</bdi>» ← «<bdi>Install page as app</bdi>».</li>
+          <li><b>إيدج:</b> القائمة <span dir="ltr">⋯</span> ← «<bdi>Apps</bdi>» ← «<bdi>Install this site as an app</bdi>».</li>
           <li>تظهر أيقونة وثيق في قائمة البرامج، وتقدر تثبّتها في شريط المهام.</li>
+        </ol>
+      )}
+
+      {env === "android" && (
+        <ol className="text-sm text-ink list-decimal pr-5 space-y-1">
+          <li>افتح وثيق في <b>كروم</b> واضغط القائمة <span dir="ltr">⋮</span> أعلى الشاشة.</li>
+          <li>اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية» ثم «تثبيت».</li>
+          <li>تظهر أيقونة وثيق بين تطبيقات جوالك.</li>
         </ol>
       )}
 
