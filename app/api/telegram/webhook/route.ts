@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
 import { handleOwnerReply, handleOwnerCallback } from "@/lib/support/owner";
+import { SUPPORT_WORDS, inSupportSession, startSupport, supportInbound, supportCallback, type TgAsker } from "@/lib/support/telegram-channel";
 import * as Sentry from "@sentry/nextjs";
 import { allExpired } from "@/lib/entitlements";
 import { createClient } from "@supabase/supabase-js";
@@ -95,6 +96,7 @@ const helpText = () => [
   "/status — حالة العقود (منتظم/متأخر/تجديد…)",
   "/summary — ملخّص شامل",
   "/menu — القائمة الرئيسية",
+  "/support — 🛟 الدعم الفني: اكتب مشكلتك ونرد عليك هنا",
   "/team — رسائل الفريق والمهام المفتوحة",
   "",
   "أو اكتب اسم مستأجر أو رقم جواله مباشرة للبحث.", "",
@@ -102,6 +104,14 @@ const helpText = () => [
 ].join("\n");
 
 // ======================= الرسائل النصّية =======================
+
+/** (v130) من يكلّم البوت — للدعم الفني: صاحب مكتب مربوط يُربط حسابه، وغيره دليل الاستخدام فقط */
+function askerOf(chatId: number | string, p: any, from: any): TgAsker {
+  const owner = p && !p._isStaff ? p : null;
+  const fromName = [from?.first_name, from?.last_name].filter(Boolean).join(" ") || (from?.username ? `@${from.username}` : null);
+  return { chatId: String(chatId), officeId: owner?.id ? String(owner.id) : null, name: owner?.org_name || owner?.full_name || fromName };
+}
+const SUPPORT_BTN: TgKeyboard = [[{ text: "🛟 الدعم الفني", callback_data: "cs:start" }]];
 
 async function handleMessage(db: DB, msg: any) {
   const chatId = msg.chat?.id;
@@ -120,7 +130,7 @@ async function handleMessage(db: DB, msg: any) {
         [[{ text: "💳 جدّد الاشتراك", url: "https://app.watheqapp.com/subscribe" }]]);
     }
     if (p) return tgSend(chatId, "أهلًا بك من جديد 👋 اختر من القائمة:", navButtons());
-    return tgSend(chatId, "أهلًا بك في <b>وثيق</b> 👋\n\nلربط حسابك: افتح <b>الإعدادات</b> في المنصة، اضغط «ربط تليجرام»، وأرسل الرمز الظاهر هنا.");
+    return tgSend(chatId, "أهلًا بك في <b>وثيق</b> 👋\n\nلربط حسابك: افتح <b>الإعدادات</b> في المنصة، اضغط «ربط تليجرام»، وأرسل الرمز الظاهر هنا.\n\nعندك مشكلة أو سؤال؟ اضغط «🛟 الدعم الفني».", SUPPORT_BTN);
   }
 
   /**
@@ -148,10 +158,20 @@ async function handleMessage(db: DB, msg: any) {
   };
 
   const p = withTrack(await findProfileByChat(db, chatId));
+
+  /* (v130) الدعم الفني — قبل حدّ الاشتراك وحدّ الموظف: المنتهي والموظف وغير المربوط
+     يحتاجون الدعم أكثر من غيرهم. داخل الجلسة النص يذهب للدعم لا لبحث المستأجرين. */
+  const asker = askerOf(chatId, p, msg.from);
+  if (SUPPORT_WORDS.test(text.replace(/@\w+/g, "").trim())) return startSupport(db, asker);
+  if (text && !text.startsWith("/") && !(!p && codeOf(text)) && await inSupportSession(db, chatId)) {
+    return supportInbound(db, asker, text, msg.message_id ? `tgin.${chatId}.${msg.message_id}` : null, (pr) => waitUntil(pr.catch((e) => Sentry.captureException(e, { tags: { job: "support-telegram" } }))));
+  }
+  if (!text && await inSupportSession(db, chatId)) return tgSend(chatId, "الدعم يستقبل الرسائل النصية — اكتب مشكلتك في رسالة.");
+
   if (!p) {
     const code = codeOf(text);
     if (code) return linkAccount(db, chatId, code, username);
-    return tgSend(chatId, "حسابك غير مربوط بعد. افتح «الإعدادات» في منصة وثيق واضغط «ربط تليجرام»، ثم أرسل الرمز هنا.");
+    return tgSend(chatId, "حسابك غير مربوط بعد. افتح «الإعدادات» في منصة وثيق واضغط «ربط تليجرام»، ثم أرسل الرمز هنا.\n\nعندك مشكلة أو سؤال؟ اضغط «🛟 الدعم الفني».", SUPPORT_BTN);
   }
   /**
    * الاشتراك المنتهي: البوت يتوقّف.
@@ -169,7 +189,7 @@ async function handleMessage(db: DB, msg: any) {
       "⏳ <b>اشتراكك في وثيق منتهٍ.</b>\n\n"
       + "بياناتك محفوظة كما هي ولم يُحذف منها شيء، لكن تنبيهات البوت وأوامره متوقّفة حتى التجديد.\n\n"
       + "للتجديد اضغط الزر أدناه، أو راسلنا على واتساب: +966550165210",
-      [[{ text: "💳 جدّد الاشتراك", url: "https://app.watheqapp.com/subscribe" }]]);
+      [[{ text: "💳 جدّد الاشتراك", url: "https://app.watheqapp.com/subscribe" }], ...SUPPORT_BTN]);
   }
 
   /* تنبيهات البوت لصاحب المكتب وحده: المتأخرات والتحصيل أرقام مكتب يقرّر
@@ -179,7 +199,7 @@ async function handleMessage(db: DB, msg: any) {
     return tgSend(chatId,
       "تنبيهات وثيق على تليجرام لصاحب المكتب وحده.\n\n"
       + "أنت مسجَّل كموظف — استعمل لوحة وثيق من المتصفح، وصلاحياتك فيها كما هي.\n"
-      + "وإن احتجت تنبيهات على جوالك فاطلبها من صاحب المكتب.");
+      + "وإن احتجت تنبيهات على جوالك فاطلبها من صاحب المكتب.\n\nعندك مشكلة أو سؤال؟ اضغط «🛟 الدعم الفني».", SUPPORT_BTN);
   }
 
   const cmd = text.replace(/^\//, "").split(/[\s@]/)[0].toLowerCase();
@@ -365,6 +385,13 @@ export async function POST(req: Request) {
     /* (v109) ردود عبيد على تصعيدات مكتب الدعم وزر «أرسل» — في الخلفية حتى لا ينتظر تليجرام صياغة الرد */
     if (update.message?.reply_to_message && String(update.message.chat?.id) === String(process.env.ADMIN_TELEGRAM_CHAT_ID || "")) {
       waitUntil(handleOwnerReply(db, update.message).then((used) => { if (!used) return handleMessage(db, update.message); }).catch((e) => Sentry.captureException(e, { tags: { job: "support-owner" } })));
+      return NextResponse.json({ ok: true });
+    }
+    /* (v130) أزرار جلسة الدعم الفني — لكل من يكلّم البوت، مربوطًا أو لا */
+    if (String(update.callback_query?.data || "").startsWith("cs:")) {
+      const cq = update.callback_query;
+      const chatId = cq.message?.chat?.id;
+      if (chatId) await supportCallback(db, cq, askerOf(chatId, await findProfileByChat(db, chatId), cq.from));
       return NextResponse.json({ ok: true });
     }
     if (String(update.callback_query?.data || "").startsWith("sup:")) {

@@ -46,10 +46,17 @@ async function notifyWeb(db: SupabaseClient, thread: any) {
   } catch (e: any) { console.error("support push failed", e?.message || e); }
 }
 
+/** (v130) قناة تليجرام: نفس البوت — الرد نص عادي (يُهرَّب) وتحته زر إنهاء الجلسة */
+async function sendTelegram(chatId: string, text: string): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const r: any = await tgSend(chatId, esc(text), [[{ text: "✅ انحلّت — رجوع للقائمة", callback_data: "cs:end" }, { text: "✍️ عندي سؤال ثاني", callback_data: "cs:more" }]]);
+  return r?.ok ? { ok: true, id: r?.result?.message_id ? `tg.${chatId}.${r.result.message_id}` : undefined } : { ok: false, error: String(r?.error || r?.description || "تعذّر الإرسال عبر تليجرام") };
+}
+
 export async function deliver(db: SupabaseClient, thread: any, text: string, author: "agent" | "owner" | "system", sim?: Sim) {
   const web = thread.channel === "web";
   const r = sim ? (sim.out.push({ type: "sent", author, text }), { ok: true, id: undefined as string | undefined, error: undefined as string | undefined })
     : web ? { ok: true, id: undefined as string | undefined, error: undefined as string | undefined }
+    : thread.channel === "telegram" ? await sendTelegram(thread.contact, text)
     : await sendText(thread.contact, text);
   if (!r.ok) {
     await logEvent(db, thread.id, "system", "error", { where: "send", error: r.error });
@@ -80,7 +87,9 @@ export async function escalate(db: SupabaseClient, thread: any, hist: any[], inf
     "🆘 <b>دعم وثيق — يحتاج قرارك</b>",
     thread.channel === "web"
       ? `العميل: ${esc(thread.contact_name || "—")} · 🖥 من داخل الموقع · ${esc(office)}`
-      : `العميل: ${esc(thread.contact_name || "—")} · ${esc(thread.contact)} · ${esc(office)}`,
+      : thread.channel === "telegram"
+        ? `العميل: ${esc(thread.contact_name || "—")} · ✈️ تليجرام · ${esc(office)}`
+        : `العميل: ${esc(thread.contact_name || "—")} · ${esc(thread.contact)} · ${esc(office)}`,
     `النوع: ${esc(info.category)}`,
     `الموضوع: ${esc(info.summary)}`,
     `السؤال لك: <b>${esc(info.question)}</b>`,

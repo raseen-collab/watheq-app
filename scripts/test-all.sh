@@ -81,6 +81,7 @@ npx esbuild lib/hijri.ts --bundle --format=cjs --platform=node --alias:@=. --out
 npx esbuild lib/support/core.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/supportCore.js
 npx esbuild lib/support/pipeline.ts --bundle --format=cjs --platform=node --alias:@=. --external:@sentry/nextjs --outfile=/tmp/b/supportPipeline.js
 npx esbuild lib/support/whatsapp.ts --bundle --format=cjs --platform=node --outfile=/tmp/b/supportWa.js
+npx esbuild lib/support/telegram-channel.ts --bundle --format=cjs --platform=node --alias:@=. --external:@sentry/nextjs --outfile=/tmp/b/supportTg.js
 BUILDS
 [ $build_fail -eq 0 ] || { echo "فشل بناء حزم الاختبار"; exit 1; }
 

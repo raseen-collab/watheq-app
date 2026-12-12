@@ -215,4 +215,5 @@ export const navButtons = (): TgKeyboard => [
     { text: "⚠️ المتأخرات", callback_data: "cmd:late" },
   ],
   [{ text: "📊 ملخّص شامل", callback_data: "cmd:summary" }],
+  [{ text: "🛟 الدعم الفني", callback_data: "cs:start" }],
 ];

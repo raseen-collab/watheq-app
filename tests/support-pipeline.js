@@ -64,7 +64,7 @@ function makeDb(seed) {
 }
 
 // ── fetch وهمي: Claude (سيناريو) + واتساب + تليجرام ──
-let claudeScript = [], sent = [], tg = [], claudeCalls = [];
+let claudeScript = [], sent = [], tg = [], claudeCalls = [], tgKb = [];
 global.fetch = async (url, init) => {
   const u = String(url);
   const body = init?.body && typeof init.body === "string" ? JSON.parse(init.body) : {};
@@ -75,7 +75,7 @@ global.fetch = async (url, init) => {
     return { ok: true, json: async () => next(body) };
   }
   if (u.includes("graph.facebook.com")) { sent.push(body.text?.body); return { ok: true, json: async () => ({ messages: [{ id: `wamid.${sent.length}` }] }) }; }
-  if (u.includes("api.telegram.org")) { tg.push(body.text); return { ok: true, json: async () => ({ ok: true, result: { message_id: 500 + tg.length } }) }; }
+  if (u.includes("api.telegram.org")) { tg.push(body.text); tgKb.push(body.reply_markup || null); return { ok: true, json: async () => ({ ok: true, result: { message_id: 500 + tg.length } }) }; }
   throw new Error("fetch غير متوقع: " + u);
 };
 process.env.ANTHROPIC_API_KEY = "x"; process.env.WHATSAPP_TOKEN = "x"; process.env.WHATSAPP_PHONE_NUMBER_ID = "1"; process.env.TELEGRAM_BOT_TOKEN = "x"; process.env.ADMIN_TELEGRAM_CHAT_ID = "99";
@@ -99,7 +99,7 @@ const seed = () => ({
 let ok = 0, bad = 0;
 const t = (n, c) => { if (c) ok++; else { bad++; console.log("✗", n); } };
 const inbound = (db, body, extra = {}) => db.T.support_messages.push({ id: `m${db.T.support_messages.length + 1}`, thread_id: "th1", direction: "in", kind: "text", body, author: "customer", created_at: new Date().toISOString(), ...extra });
-const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; };
+const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; tgKb = []; };
 
 (async () => {
   // 1) سؤال استخدام: أداة ← مسودة ← موافقة ← إرسال
@@ -219,6 +219,33 @@ const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; }
     await P.processThread(db, "th1");
     t("16 escalation says from site", tg.length === 1 && /من داخل الموقع/.test(tg[0]) && !/· u1 ·/.test(tg[0]));
     t("16 web reply stored, no whatsapp", sent.length === 0 && db.T.support_messages.some((m) => m.direction === "out"));
+  }
+  // 17) (v130) قناة تليجرام: الرد عبر البوت نفسه (نص مهرَّب + زر الإنهاء) — لا واتساب
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram", contact: "777", contact_name: "مكتب الاختبار", user_id: "u1", status: "open" };
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("سعد عليه <دفعتان> — افتح «ليش هذا المبلغ؟»."), review("approve")];
+    await P.processThread(db, "th1");
+    t("17 telegram: no whatsapp", sent.length === 0);
+    t("17 telegram: reply via bot, escaped", tg.length === 1 && tg[0].includes("&lt;دفعتان&gt;") && !tg[0].includes("<دفعتان>"));
+    t("17 telegram: end button", JSON.stringify(tgKb[0] || {}).includes("cs:end"));
+    t("17 telegram: stored with provider id", db.T.support_messages.some((m) => m.direction === "out" && /^tg\.777\./.test(m.provider_msg_id || "")));
+    t("17 telegram: scoped to own account", (() => { const r = JSON.stringify(claudeCalls[1].msgs); return r.includes("عمارة أ") && !r.includes("سعد الآخر"); })());
+  }
+  // 18) (v130) تليجرام غير مربوط: لا بيانات حساب، وإرشاد للربط
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram", contact: "888", contact_name: "زائر", user_id: null, status: "open" };
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("اربط البوت من الإعدادات."), review("approve")];
+    await P.processThread(db, "th1");
+    const r = JSON.stringify(claudeCalls[1].msgs);
+    t("18 unlinked telegram: no data + link hint", !r.includes("عمارة أ") && r.includes("ربط تليجرام"));
+  }
+  // 19) (v130) تصعيد من تليجرام: يذكر القناة، ورد العميل عبر البوت
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram", contact: "777", contact_name: "مكتب الاختبار", user_id: "u1", status: "open" };
+    const db = makeDb(sd); inbound(db, "كم سعر الاشتراك؟");
+    claudeScript = [tool("escalate_to_owner", { category: "pricing", summary: "سعر", question_for_owner: "كم؟" }), text("وصل طلبك لعبيد."), review("approve")];
+    await P.processThread(db, "th1");
+    t("19 escalation names telegram", tg.some((x) => /يحتاج قرارك|كم؟/.test(x) && /تليجرام/.test(x)));
+    t("19 customer reply via bot", tg.some((x) => /وصل طلبك/.test(x)) && sent.length === 0);
   }
   console.log(`support-pipeline: ${ok} ✓  ${bad} ✗`);
   process.exit(bad ? 1 : 0);
