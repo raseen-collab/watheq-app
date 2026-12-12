@@ -1215,6 +1215,19 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   }
 
   /** (v117) أرشفة بدل الحذف: يختفي من اللوحة والتذكيرات، وتبقى دفعاته وتقاريره ودفتر المكتب كما هي */
+  /** (12 ديسمبر — قرار عبيد: الضريبة قرار كل مكتب) زرّ «أطفئ الضريبة» في تنبيه
+   *  «مفعّلة بلا رقم ضريبي»، مع تراجع. لا يغيّر أي مبلغ: الضريبة أصلًا لا تُحتسب
+   *  بلا رقم صحيح — يغيّر الإعداد فقط فيختفي التنبيه. */
+  async function setPropertyVat(id: string, on: boolean) {
+    const name = items.find((x) => x.id === id)?.name || "";
+    const { data, error } = await supabase.from("properties").update({ vat_enabled: on }).eq("id", id).select("id");
+    if (error) { console.error("Watheq vat toggle error:", error); return notify("err", friendlyError(error.message)); }
+    if (!data?.length) return notify("err", "تعديل الضريبة يحتاج صلاحية تعديل العقار — اطلبها من صاحب المكتب.");
+    setItems((cur) => cur.map((x) => x.id === id ? effectiveVatProperty({ ...(x as any), vat_enabled: on, vat_enabled_setting: on }, officeVatNo) as any : x));
+    if (on) notify("ok", `أُعيدت الضريبة في إعداد «${name}» كما كانت.`);
+    else notify("ok", `أُطفئت الضريبة في «${name}». لا تتغيّر أي مبالغ.`, () => setPropertyVat(id, true));
+  }
+
   async function archiveProperty() {
     if (!active) return;
     /* (تدقيق 5 #8) أمانات العقار (ضمانات وحصص فواتير) لا تظهر في شاشة بعد أرشفته — نقولها قبل الأرشفة */
@@ -2542,7 +2555,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           {vatNoSeller && (
             <div className="mb-3 rounded-xl px-3 py-2.5 border text-sm bg-[#FBE9E7] border-[#F5C6C2] text-[#8f2b26] flex flex-wrap items-center gap-2">
               <span className="flex-1 min-w-[12rem] leading-relaxed">⚠️ الضريبة مفعّلة في إعداد هذا العقار ولا رقم ضريبي صحيح {(p as any).rent_seller === "owner" ? "للمالك" : "للمكتب"} — فلا تُحتسب في الكشوف والتقارير والتذكير (من لم يسجّل لا يحصّلها). إن كنت مسجّلًا أضف الرقم، وإلا أطفئ الضريبة.</span>
-              {isManager && <button type="button" className="btn btn-ghost text-xs bg-white min-h-[36px]" onClick={() => setModal({ kind: "editProp" })}>بيانات العقار</button>}
+              {isManager && <span className="flex flex-wrap gap-2 ms-auto">
+                {(p as any).rent_seller === "owner"
+                  ? <button type="button" className="btn btn-ghost text-xs bg-white min-h-[36px]" onClick={() => setModal({ kind: "editProp" })}>أضف رقم المالك الضريبي</button>
+                  : <Link href="/settings#billing" className="btn btn-ghost text-xs bg-white min-h-[36px]">{selfMode ? "أضف رقمك الضريبي" : "أضف رقم المكتب الضريبي"}</Link>}
+                <button type="button" className="btn btn-ghost text-xs bg-white min-h-[36px]" onClick={() => setPropertyVat(p.id, false)}>أطفئ الضريبة</button>
+              </span>}
             </div>
           )}
           <section className="bg-white border border-line rounded-2xl shadow-sm p-4 max-sm:p-3 mb-4 max-sm:mb-3" aria-labelledby="today-h">
