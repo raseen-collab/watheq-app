@@ -337,3 +337,31 @@ export function vatInclusiveSlip(amount: number, remaining: number, vat?: VatSet
   const withVat = splitVat(remaining, vat).total;
   return Math.abs((Number(amount) || 0) - withVat) <= 1 ? r2(remaining) : null;
 }
+
+/**
+ * (13 ديسمبر 2026 — حادثة «909 بدل 900» عند مكتب تميز التطوير) مبلغ قريب جدًا من
+ * مبلغ متوقَّع لكنه ليس هو: غالبًا خطأ كتابة يبقى شهورًا ثم يظهر فرقًا لا يفهمه المكتب.
+ *
+ * المتوقَّع: باقي الدفعة الجارية (إن كان فيها جزء مدفوع)، والقسط، ومجموعهما مع أقساط
+ * كاملة حتى 12 — وكلها شاملةً الضريبة أيضًا إن كانت مضافة فوق الإيجار.
+ * «قريب»: الفرق أكبر من نصف ريال ولا يتجاوز max(10 ريالات، 3٪). المطابق لا يُسأل عنه.
+ * يُرجع المبلغ المتوقَّع الأقرب، أو null. يسأل ولا يمنع: الدفعة الناقصة قليلًا قد تكون صحيحة.
+ */
+export function nearMissAmount(amount: number, o: { installment: number; partialPaid?: number; vat?: VatSettings | null }): number | null {
+  const a = Number(amount) || 0;
+  const inst = Number(o.installment) || 0;
+  if (!(a > 0) || !(inst > 0)) return null;
+  const part = Math.max(0, Number(o.partialPaid) || 0);
+  const rest = part > 0 && part < inst ? r2(inst - part) : 0;
+  const base: number[] = [];
+  for (let j = 0; j <= 12; j++) {
+    if (j >= 1) base.push(r2(j * inst));
+    if (rest > 0) base.push(r2(rest + j * inst));
+  }
+  const exclusive = !!o.vat?.enabled && o.vat?.inclusive === false;
+  const cands = exclusive ? [...base, ...base.map((c) => r2(splitVat(c, o.vat!).total))] : base;
+  let best: number | null = null, bd = Infinity;
+  for (const c of cands) { const d = Math.abs(c - a); if (d < bd) { bd = d; best = c; } }
+  if (best === null || bd <= 0.5) return null;
+  return bd <= Math.max(10, 0.03 * best) ? best : null;
+}

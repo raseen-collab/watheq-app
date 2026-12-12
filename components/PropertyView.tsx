@@ -13,7 +13,7 @@ import { officeId, getOffice, ROLE_LABEL, OWNER_PERMS } from "@/lib/office";
 import { arDate, termRentPaidOf, pastVatOf , startInEnglish } from "@/lib/documents";
 import { sellerOf, taxInvoiceGaps, isValidVatNo, cleanVatNo } from "@/lib/einvoice";
 import { annualRentRoll } from "@/lib/income";
-import { unitStatus, unitStatusLabel, arrearsOf, firstDueOutOfRange, dateDistanceAr, contractRemaining, excessOverRemaining, nearDuplicatePayment, renewalTooEarly, gregorianAr, recentCovers, vatInclusiveSlip, renewalDue } from "@/lib/contract-state";
+import { unitStatus, unitStatusLabel, arrearsOf, firstDueOutOfRange, dateDistanceAr, contractRemaining, excessOverRemaining, nearDuplicatePayment, renewalTooEarly, gregorianAr, recentCovers, vatInclusiveSlip, renewalDue, nearMissAmount } from "@/lib/contract-state";
 import type { ComplianceItem } from "@/lib/compliance";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { hijriShort, hijriText, parseHijriInput } from "@/lib/hijri";
@@ -318,6 +318,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   );
   useEffect(() => {
     if (!activeId) return;
+    let alive = true;
+    const d = new Date(today() + "T12:00:00"); d.setDate(d.getDate() - 90);
+    supabase.from("payments").select("tenant_id").eq("property_id", activeId).gte("paid_on", d.toISOString().slice(0, 10)).gt("amount", 0).limit(5000)
+      .then(({ data, error }: any) => { if (alive) setPaidRecently(error ? null : new Set((data || []).map((x: any) => String(x.tenant_id)))); },
+        () => { if (alive) setPaidRecently(null); });
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, items]);
+  useEffect(() => {
+    if (!activeId) return;
     /* حدود الشهر بتوقيت الرياض — لا بساعة الجهاز */
     const to = today(), from = `${to.slice(0, 7)}-01`;
     let alive = true;
@@ -410,6 +420,23 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const [schedule, setSchedule] = useState<Tenant | null>(null);
   /* (12 ديسمبر) «ليش هذا المبلغ؟» — شرح رقم المتأخر بخطوات يتحقق منها المكتب */
   const [why, setWhy] = useState<Tenant | null>(null);
+  /* (13 ديسمبر) مراجعة «متأخر بلا أي دفعة مسجّلة منذ 3 أشهر» — حادثة حسام: 6,300 متأخر
+     وكل ما عليه رصيد افتتاحي؛ المكتب يستلم ولا يسجّل. مَن دُفع له خلال 90 يومًا لا يُسأل عنه. */
+  const [paidRecently, setPaidRecently] = useState<Set<string> | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [snooze, setSnooze] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem("wq-review-snooze") || "{}") || {}; } catch { return {}; }
+  });
+  function snoozeTenant(id: string, until: string | null) {
+    setSnooze((m) => {
+      const next = { ...m };
+      if (until) next[id] = until; else delete next[id];
+      const t0 = today();
+      for (const k of Object.keys(next)) if (next[k] <= t0) delete next[k];
+      try { localStorage.setItem("wq-review-snooze", JSON.stringify(next)); } catch { /* المتصفح يمنع التخزين: يبقى للجلسة */ }
+      return next;
+    });
+  }
   const [renewing, setRenewing] = useState<Tenant | null>(null);
   const [enforcing, setEnforcing] = useState<Tenant | null>(null);
   const [paying, setPaying0] = useState<Tenant | null>(null);
@@ -2537,7 +2564,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         const lateTasks = dueTasks.filter((n) => (n.due_date || "") < t0).length;
         const soonN = (counts.due || 0) + (counts.soon || 0);
         const expN = counts.expiring || 0;
-        const any = overdue > 0 || lateCount > 0 || arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0 || soonN > 0 || expN > 0 || !!expiringSoon || dueTasks.length > 0;
+        /* متأخر بلا أي دفعة مسجّلة منذ 3 أشهر، وفي وثيق منذ 3 أشهر على الأقل */
+        const since90 = (() => { const d = new Date(t0 + "T12:00:00"); d.setDate(d.getDate() - 90); return d.toISOString().slice(0, 10); })();
+        const stale = paidRecently ? allRows.filter(({ t, st }) => st.amountDue > 0 && st.unpaid >= 1 && !isVacant(t) && !t.covered_by && !t.litigation
+          && String((t as any).created_at || "").slice(0, 10) !== "" && String((t as any).created_at).slice(0, 10) <= since90
+          && !paidRecently.has(String(t.id)) && !(snooze[t.id] && snooze[t.id] > t0)) : [];
+        const any = overdue > 0 || lateCount > 0 || arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0 || soonN > 0 || expN > 0 || !!expiringSoon || dueTasks.length > 0 || stale.length > 0;
         if (!tenants.length && !dueTasks.length) return null;
         const goList = (f: any) => { setFilter(f); setTimeout(() => document.getElementById("units-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 30); };
         const Row = ({ tone, icon, children, actions }: { tone: "red" | "amber" | "plain" | "slate"; icon: string; children: React.ReactNode; actions?: React.ReactNode }) => (
@@ -2603,6 +2635,37 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                       ? <>انتهى منذ <b>{plural(-(expiringSoon.st.daysToEnd ?? 0), "يوم واحد", "يومين", "أيام", "يومًا")}</b> (<span className="whitespace-nowrap">{arDate(expiringSoon.st.endDate)}</span>) ولم يُجدَّد. جدّده أو سجّل الإخلاء.</>
                       : <>ينتهي خلال <b>{plural(expiringSoon.st.daysToEnd ?? 0, "يوم واحد", "يومين", "أيام", "يومًا")}</b> (<span className="whitespace-nowrap">{arDate(expiringSoon.st.endDate)}</span>). جهّز التجديد أو الإخلاء.</>}
                   </Row>
+                )}
+                {stale.length > 0 && (
+                  <Row tone="amber" icon="🔎" actions={<button type="button" className={act} onClick={() => setReviewOpen(true)}>راجعها</button>}>
+                    {plural(stale.length, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")} عليها متأخر ولم تُسجَّل لها أي دفعة منذ 3 أشهر — فعلًا لم يدفع، أم استلمت ولم تسجّل؟
+                  </Row>
+                )}
+                {reviewOpen && (
+                  <Shell onClose={() => setReviewOpen(false)}>
+                    <h3 className="font-display font-bold text-deep text-lg mb-1">🔎 متأخر بلا دفعات منذ 3 أشهر</h3>
+                    <p className="text-sm text-muted mb-3 leading-relaxed">هذه الوحدات لم تُسجَّل لها أي دفعة منذ 90 يومًا. إن كان المستأجر يدفع ولم تُسجَّل، فالمتأخر والتقارير وكشف المالك كلها غلط.</p>
+                    {stale.length === 0 ? <p className="text-sm text-[#137a50] font-semibold">راجعتها كلها ✓</p> : (
+                      <ul className="space-y-2.5">
+                        {stale.map(({ t, st }) => (
+                          <li key={t.id} className="rounded-xl border border-line p-3">
+                            <div className="flex justify-between gap-2 text-sm"><b className="text-deep">{t.name}</b><span className="text-muted">{ul} {t.unit || "—"}</span></div>
+                            <div className="text-xs text-late mt-0.5">متأخر <b className="tabular-nums">{sar(st.amountDue)}</b> ريال · {plural(st.unpaid, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}</div>
+                            <div className="flex flex-wrap gap-2 mt-2">
+                              {canCollect && <button type="button" className="btn btn-gold text-xs min-h-[40px]" onClick={() => { setReviewOpen(false); setPaying(t); }}>💰 استلمت — سجّلها</button>}
+                              <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => { setReviewOpen(false); setWhy(t); }}>ليش هذا المبلغ؟</button>
+                              <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => {
+                                const d = new Date(t0 + "T12:00:00"); d.setDate(d.getDate() + 30);
+                                snoozeTenant(t.id, d.toISOString().slice(0, 10));
+                                notify("ok", `تمام — ${t.name} لم يدفع فعلًا. نسألك عنه بعد شهر.`, () => snoozeTenant(t.id, null));
+                              }}>✅ صحيح، لم يدفع</button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <button type="button" className="btn btn-ghost w-full justify-center mt-4" onClick={() => setReviewOpen(false)}>إغلاق</button>
+                  </Shell>
                 )}
                 {soonN > 0 && (
                   <Row tone="plain" icon="🗓" actions={<button type="button" className={act} onClick={() => goList("soon")}>عرضها</button>}>
@@ -3645,8 +3708,8 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
   const [amount, setAmount] = useState<string>(init?.amount ? String(init.amount) : rem.remaining <= 0 ? "" : String(Math.min(remaining || rent, rem.remaining)));
   /* المبلغ المقترح عند الفتح — «الدين المرحَّل» يستبدله بالدين ما لم يكتب المكتب مبلغه بنفسه */
   const [suggested] = useState<string>(amount);
-  const [ask, setAsk] = useState<null | { kind: "excess" | "dup" | "early" | "future"; text: string }>(null);
-  const [acked, setAcked] = useState<{ excess?: string; dup?: string; early?: string; future?: string }>({});
+  const [ask, setAsk] = useState<null | { kind: "excess" | "dup" | "early" | "future" | "odd"; text: string; sug?: number }>(null);
+  const [acked, setAcked] = useState<{ excess?: string; dup?: string; early?: string; future?: string; odd?: string }>({});
   const [method, setMethod] = useState("transfer");
   /* (v107 — طلب مكتب الأولى 3 ديسمبر) المستأجر حوّل للمالك مباشرة: القسط مسدَّد، لكن المال لم يدخل المكتب */
   const [receivedBy, setReceivedBy] = useState<ReceivedBy>("office");
@@ -3682,7 +3745,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
     : entered > 10_000_000 ? "المبلغ أكبر من المعقول (الحد 10,000,000 ريال) — راجع الرقم."
     : /^\d{4}-\d{2}-\d{2}$/.test(String(paidOn)) && String(paidOn) > tomorrowIso ? `تاريخ السداد (${arDate(String(paidOn))}) بعد الغد — اكتب يوم وصول المال فعلًا؛ لا تُسجَّل دفعة بتاريخ لم يأتِ.`
     : "";
-  function submit(ok: { excess?: string; dup?: string; early?: string; future?: string }) {
+  function submit(ok: { excess?: string; dup?: string; early?: string; future?: string; odd?: string }) {
     if (!entered || !tgt || carriedOver || hardErr) return;
     const key = `${amt}|${paidOn}`;
     /* (20 أكتوبر 2026) تاريخ بعد اليوم: غالبًا خطأ إدخال (سنة أو شهر) — الدفعة تدخل محصَّل
@@ -3716,6 +3779,12 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
     const near = nearDuplicatePayment(amt, paidOn, recent || []);
     if (near && ok.dup !== key) {
       setAsk({ kind: "dup", text: `يشبه دفعة ${sar(Number(near.amount))} بتاريخ ${arDate(String(near.paid_on).slice(0, 10))} — دفعة جديدة فعلًا؟` });
+      return;
+    }
+    /* (13 ديسمبر 2026) مبلغ قريب من المتوقَّع وليس هو — «909» بدل «900» بقي شهرين فرقًا لا يفهمه المكتب */
+    const sug = tgt === "rent" ? nearMissAmount(amt, { installment: installmentAt(tenant as any, Number(tenant.paid_periods) || 0) || rent, partialPaid: already, vat }) : null;
+    if (sug !== null && ok.odd !== key) {
+      setAsk({ kind: "odd", sug, text: `المبلغ ${sar(amt)} قريب من ${sar(sug)} وليس مثله — ${amt > sug ? "زيادة" : "نقص"} ${sar(Math.abs(amt - sug))} ريال. خطأ في الكتابة؟` });
       return;
     }
     /* (F2) covered = قائمة الدفعات القريبة مكتملة لتاريخ هذا السداد: قُرئت بلا خطأ، وإمّا أقل من سقف
@@ -3855,10 +3924,12 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
         <div role="alertdialog" aria-labelledby="pay-ask" className="mt-5 rounded-xl border border-[#F5C6C2] bg-[#FBE9E7] p-3 text-[#8f2b26]">
           <div id="pay-ask" className="text-sm font-semibold leading-relaxed">⚠️ {ask.text}</div>
           <div className="flex gap-2 mt-3">
-            <button type="button" className="btn btn-ghost flex-1 justify-center" autoFocus onClick={() => setAsk(null)}>{ask.kind === "dup" || ask.kind === "early" || ask.kind === "future" ? "لا، سأراجع" : "مراجعة المبلغ"}</button>
+            {ask.kind === "odd" && ask.sug != null
+              ? <button type="button" className="btn btn-ghost flex-1 justify-center" autoFocus onClick={() => { setAmount(String(ask.sug)); setAsk(null); }}>صحّحه إلى {sar(ask.sug)}</button>
+              : <button type="button" className="btn btn-ghost flex-1 justify-center" autoFocus onClick={() => setAsk(null)}>{ask.kind === "dup" || ask.kind === "early" || ask.kind === "future" ? "لا، سأراجع" : "مراجعة المبلغ"}</button>}
             <button type="button" className="btn flex-1 justify-center bg-late text-white"
               onClick={() => { const key = `${amt}|${paidOn}`; const next = { ...acked, [ask.kind]: key }; setAcked(next); setAsk(null); submit(next); }}>
-              {ask.kind === "dup" ? "نعم، دفعة جديدة" : ask.kind === "early" || ask.kind === "future" ? "سجّلها على أي حال" : "نعم، سجّله"}</button>
+              {ask.kind === "dup" ? "نعم، دفعة جديدة" : ask.kind === "early" || ask.kind === "future" ? "سجّلها على أي حال" : ask.kind === "odd" ? `لا، ${sar(amt)} صحيح` : "نعم، سجّله"}</button>
           </div>
         </div>
       ) : (
