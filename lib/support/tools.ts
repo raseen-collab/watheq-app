@@ -39,10 +39,12 @@ async function myPropertyIds(ctx: Ctx): Promise<{ id: string; name: string; grac
 }
 
 /** ينفّذ أداة ويعيد نتيجة نصية (JSON) للنموذج — الأخطاء تعود نصًّا لا استثناءً */
-export async function runTool(ctx: Ctx, name: string, input: any, hooks: { escalate: (i: any) => Promise<string>; reportBug: (i: any) => Promise<string> }): Promise<string> {
+export async function runTool(ctx: Ctx, name: string, input: any, hooks: { escalate: (i: any) => Promise<string>; reportBug: (i: any) => Promise<string>; silent?: (i: any) => Promise<string> }): Promise<string> {
   try {
+    if (name === "not_watheq") return hooks.silent ? await hooks.silent(input) : JSON.stringify({ ok: false });
     if (name === "escalate_to_owner") return await hooks.escalate(input);
     if (name === "report_bug") return await hooks.reportBug({ ...input, title: scrubPublic(input?.title), what_happened: scrubPublic(input?.what_happened), expected: scrubPublic(input?.expected), steps: scrubPublic(input?.steps || ""), page: scrubPublic(input?.page || "") });
+    if (!ctx.userId && ctx.channel === "telegram_biz") return JSON.stringify({ found: false, note: "المرسل على تليجرام غير مربوط بحساب صاحب مكتب في وثيق — لا تصلك بيانات حساب. أجب من الدليل بالخطوات، أو اطلب منه ربط بوت وثيق من «الإعدادات ← ربط تليجرام» لنرى أرقامه، أو صعّد لعبيد." });
     if (!ctx.userId && ctx.channel === "telegram") return JSON.stringify({ found: false, note: "محادثة التليجرام هذه غير مربوطة بحساب صاحب مكتب في وثيق (أو السائل موظف) — لا تصلك بيانات حساب. أجب من الدليل بالخطوات. إن احتاج الجواب أرقامه: اطلب منه ربط البوت من «الإعدادات ← ربط تليجرام» في وثيق، أو أن يفتح «ليش هذا المبلغ؟» تحت مبلغ الوحدة، أو صعّد لعبيد." });
     if (!ctx.userId && ctx.channel === "web") return JSON.stringify({ found: false, note: "السائل من داخل الموقع موظفٌ صلاحيته على عقارات محددة — لا تصلك بيانات حسابه من هنا. أجب من الدليل بالخطوات، وإن احتاج الجواب أرقامه فاطلب منه أن يفتح «ليش هذا المبلغ؟» تحت مبلغ الوحدة، أو صعّد لعبيد." });
     if (!ctx.userId) return JSON.stringify({ found: false, note: "الرقم غير مرتبط بأي حساب في وثيق (رقم الجوال في الحساب مختلف أو ليس مشتركًا). لا تعطِ أي بيانات حساب. أجب الأسئلة العامة، واطلب منه يراسلنا من الرقم المسجّل في حسابه، أو صعّد لعبيد." });

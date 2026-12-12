@@ -12,11 +12,19 @@ import { AGENT_SYSTEM, REVIEW_SYSTEM, BUG_REVIEW_SYSTEM } from "./prompts";
 import { TOOLS, runTool, type Ctx } from "./tools";
 import { toTurns, parseReview, voiceUnclear, ASK_TO_WRITE, HOLDING_REPLY } from "./core";
 import { sendText } from "./whatsapp";
-import { tgSend } from "@/lib/telegram";
+import { tgSend, tgSendBusiness } from "@/lib/telegram";
 import { sendPush } from "@/lib/push";
 
 const esc = (s: any) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const mode = () => (["draft", "off"].includes(String(process.env.SUPPORT_MODE)) ? String(process.env.SUPPORT_MODE) : "auto") as "auto" | "draft" | "off";
+/** (v130) حساب عبيد الشخصي على تليجرام له مفتاح مستقل: SUPPORT_BIZ_MODE=draft|off يوقفه وحده */
+const modeFor = (thread: any) => {
+  if (thread?.channel === "telegram_biz") {
+    const b = String(process.env.SUPPORT_BIZ_MODE || "");
+    if (b === "off" || b === "draft" || b === "auto") return mode() === "off" ? "off" : (b as "auto" | "draft" | "off");
+  }
+  return mode();
+};
 const adminChat = () => process.env.ADMIN_TELEGRAM_CHAT_ID || "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -52,11 +60,19 @@ async function sendTelegram(chatId: string, text: string): Promise<{ ok: boolean
   return r?.ok ? { ok: true, id: r?.result?.message_id ? `tg.${chatId}.${r.result.message_id}` : undefined } : { ok: false, error: String(r?.error || r?.description || "تعذّر الإرسال عبر تليجرام") };
 }
 
+/** (v130) رد من حساب عبيد الشخصي عبر «تليجرام للأعمال» */
+async function sendBusiness(thread: any, text: string): Promise<{ ok: boolean; id?: string; error?: string }> {
+  if (!thread.business_connection_id) return { ok: false, error: "لا اتصال أعمال لهذه المحادثة" };
+  const r: any = await tgSendBusiness(thread.business_connection_id, thread.contact, text);
+  return r?.ok ? { ok: true, id: r?.result?.message_id ? `tgb.${thread.contact}.${r.result.message_id}` : undefined } : { ok: false, error: String(r?.error || r?.description || "تعذّر الإرسال عبر تليجرام للأعمال") };
+}
+
 export async function deliver(db: SupabaseClient, thread: any, text: string, author: "agent" | "owner" | "system", sim?: Sim) {
   const web = thread.channel === "web";
   const r = sim ? (sim.out.push({ type: "sent", author, text }), { ok: true, id: undefined as string | undefined, error: undefined as string | undefined })
     : web ? { ok: true, id: undefined as string | undefined, error: undefined as string | undefined }
     : thread.channel === "telegram" ? await sendTelegram(thread.contact, text)
+    : thread.channel === "telegram_biz" ? await sendBusiness(thread, text)
     : await sendText(thread.contact, text);
   if (!r.ok) {
     await logEvent(db, thread.id, "system", "error", { where: "send", error: r.error });
@@ -89,6 +105,8 @@ export async function escalate(db: SupabaseClient, thread: any, hist: any[], inf
       ? `العميل: ${esc(thread.contact_name || "—")} · 🖥 من داخل الموقع · ${esc(office)}`
       : thread.channel === "telegram"
         ? `العميل: ${esc(thread.contact_name || "—")} · ✈️ تليجرام · ${esc(office)}`
+        : thread.channel === "telegram_biz"
+        ? `العميل: ${esc(thread.contact_name || "—")} · ✈️ تليجرام (حسابك الشخصي) · ${esc(office)}`
         : `العميل: ${esc(thread.contact_name || "—")} · ${esc(thread.contact)} · ${esc(office)}`,
     `النوع: ${esc(info.category)}`,
     `الموضوع: ${esc(info.summary)}`,
@@ -124,10 +142,16 @@ async function createIssue(input: any, threadId: string): Promise<{ number?: num
   return { number: j.number, url: j.html_url };
 }
 
+/** (v130) أداة الحساب الشخصي فقط: الرسالة ليست عن وثيق */
+const NOT_WATHEQ_TOOL = { name: "not_watheq", description: "استدعها فورًا ولا تكتب أي رد إذا لم تكن الرسالة عن منصة وثيق لإدارة الأملاك: رسالة شخصية، أو عن عمل آخر لعبيد، أو تحية بلا سؤال عن وثيق، أو إن لم تتأكد. عبيد يرد عليها بنفسه.", input_schema: { type: "object", properties: { reason: { type: "string" } }, required: [] } };
+const BIZ_NOTE = "[ملاحظة القناة — داخلية] هذه رسائل وصلت لحساب تليجرام الشخصي لعبيد (صاحب وثيق)، وأنت ترد نيابة عنه. رُدّ فقط إن كانت عن منصة وثيق (الاشتراك، الاستخدام، مشكلة في الحساب أو الأرقام). إن كانت شخصية أو عن عمل آخر أو مجرد تحية بلا سؤال، أو لم تتأكد: استدعِ not_watheq ولا تكتب شيئًا.";
+
 /** حلقة الوكيل: أدوات حتى يكتب ردًّا (حدّ 8 خطوات) */
 async function agentRun(ctx: Ctx, messages: Msg[], toolLog: any[], hooks: any): Promise<string> {
+  const tools = ctx.channel === "telegram_biz" ? [...TOOLS, NOT_WATHEQ_TOOL] : TOOLS;
   for (let i = 0; i < 8; i++) {
-    const r = await claude({ model: AGENT_MODEL(), system: AGENT_SYSTEM, cacheSystem: true, messages, tools: TOOLS, maxTokens: 1200 });
+    if (hooks.isSilent?.()) return "";
+    const r = await claude({ model: AGENT_MODEL(), system: AGENT_SYSTEM, cacheSystem: true, messages, tools, maxTokens: 1200 });
     if (r.stop_reason === "tool_use") {
       messages.push({ role: "assistant", content: r.content });
       const results: Block[] = [];
@@ -157,9 +181,11 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
   const sim = opts.sim;
   if (mode() === "off" && !sim) return;
   if (!(await claim(db, threadId))) return;
+  let silentRun = false;
   try {
     const { data: thread } = await db.from("support_threads").select("*").eq("id", threadId).maybeSingle();
     if (!thread) return;
+    if (modeFor(thread) === "off" && !sim) return;
     const nowISO = new Date().toISOString();
     const { data: histDesc } = await db.from("support_messages").select("*").eq("thread_id", threadId).order("created_at", { ascending: false }).limit(30);
     const hist = (histDesc || []).reverse();
@@ -193,7 +219,11 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
 
     const ctx: Ctx = { db, threadId, userId: thread.user_id, contact: thread.contact, channel: thread.channel };
     let escalated = false;
+    let silent = false;
     const hooks = {
+      /* (v130) الحساب الشخصي: رسالة ليست عن وثيق ← لا رد إطلاقًا، عبيد يرد بنفسه */
+      silent: async () => { silent = true; silentRun = true; return JSON.stringify({ ok: true, note: "لن يُرسل أي رد. انتهِ الآن." }); },
+      isSilent: () => silent,
       escalate: async (i: any) => {
         escalated = true;
         await escalate(db, thread, hist, { category: String(i?.category || "other"), summary: String(i?.summary || ""), question: String(i?.question_for_owner || "") }, sim);
@@ -216,6 +246,10 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
     };
 
     const turns = toTurns(hist);
+    if (thread.channel === "telegram_biz" && !directive) {
+      const first = turns.find((t) => t.role === "user");
+      if (first) first.content = `${BIZ_NOTE}\n\n${first.content}`;
+    }
     if (directive) {
       const tag = opts.ownerInstruction ? `[قرار عبيد] ${opts.ownerInstruction}` : `[تحديث داخلي] ${opts.systemNote}`;
       const last = turns[turns.length - 1];
@@ -227,6 +261,11 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
     const toolLog: any[] = [];
 
     let draft = await agentRun(ctx, messages, toolLog, hooks);
+    if (silent) {
+      await logEvent(db, threadId, "agent", "silent", { reason: "not_watheq" });
+      await markDone();
+      return;
+    }
     let verdict = draft ? await review(transcript, toolLog, draft) : { verdict: "escalate" as const, problems: ["مسودة فارغة"], notes: "" };
     await logEvent(db, threadId, "agent", "draft", { draft, round: 0 });
     await logEvent(db, threadId, "reviewer", "review", { ...verdict, round: 0 });
@@ -234,13 +273,15 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
       messages.push({ role: "assistant", content: draft || "(فارغ)" });
       messages.push({ role: "user", content: `[ملاحظات المراجع الداخلي] ${verdict.notes}\n${verdict.problems.map((p) => `- ${p}`).join("\n")}\nاكتب الرد المعدّل فقط.` });
       draft = await agentRun(ctx, messages, toolLog, hooks);
+      if (silent) break;
       verdict = draft ? await review(transcript, toolLog, draft) : { verdict: "escalate" as const, problems: ["مسودة فارغة"], notes: "" };
       await logEvent(db, threadId, "agent", "draft", { draft, round });
       await logEvent(db, threadId, "reviewer", "review", { ...verdict, round });
     }
+    if (silent) { await logEvent(db, threadId, "agent", "silent", { reason: "not_watheq" }); await markDone(); return; }
 
     if (verdict.verdict === "approve" && draft) {
-      if (mode() === "draft" && !sim) {
+      if (modeFor(thread) === "draft" && !sim) {
         const { data: ev } = await db.from("support_events").select("id").eq("thread_id", threadId).eq("type", "draft").order("id", { ascending: false }).limit(1).maybeSingle();
         if (adminChat()) await tgSend(adminChat(), `📝 <b>مسودة رد (وافق عليها المراجع)</b> — ${esc(thread.contact_name || thread.contact)}\n\n${esc(recentInboundText(hist, 3))}\n\n<b>الرد:</b>\n${esc(draft)}`, [[{ text: "✅ أرسل", callback_data: `sup:send:${(ev as any)?.id}` }]]);
       } else {
@@ -261,6 +302,8 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
       /* العميل لا يبقى بلا رد إن تعطّل النموذج: رد انتظار ثابت مرة واحدة، وعبيد عنده التنبيه */
       try {
         const { data: th } = await db.from("support_threads").select("*").eq("id", threadId).maybeSingle();
+        /* الحساب الشخصي: لا رد انتظار عند العطل — قد لا تكون الرسالة عن وثيق أصلًا */
+        if (th?.channel === "telegram_biz" || silentRun) throw new Error("skip-holding");
         const { data: last } = await db.from("support_messages").select("body, direction").eq("thread_id", threadId).order("created_at", { ascending: false }).limit(3);
         if (th && !(last || []).some((m: any) => m.direction === "out" && m.body === HOLDING_REPLY)) await deliver(db, th, HOLDING_REPLY, "system");
       } catch { /* لا شيء */ }

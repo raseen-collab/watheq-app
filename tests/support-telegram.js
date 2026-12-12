@@ -63,12 +63,14 @@ function makeDb(seed) {
 
 
 let tg = [];
+const CONNS = { bcO: { id: "bcO", user: { id: 1001, first_name: "عبيد" }, is_enabled: true, rights: { can_reply: true } }, bcX: { id: "bcX", user: { id: 5555, first_name: "غريب" }, is_enabled: true, rights: { can_reply: true } }, bcR: { id: "bcR", user: { id: 1001 }, is_enabled: true, rights: { can_reply: false } } };
 global.fetch = async (url, init) => {
   const u = String(url); const body = init?.body && typeof init.body === "string" ? JSON.parse(init.body) : {};
-  if (u.includes("api.telegram.org")) { tg.push({ m: u.split("/").pop(), text: body.text, kb: body.reply_markup }); return { ok: true, json: async () => ({ ok: true, result: { message_id: 900 + tg.length } }) }; }
+  if (u.includes("api.telegram.org") && u.endsWith("/getBusinessConnection")) { const c = CONNS[body.business_connection_id]; return { ok: true, json: async () => (c ? { ok: true, result: c } : { ok: false, description: "BUSINESS_CONNECTION_INVALID" }) }; }
+  if (u.includes("api.telegram.org")) { tg.push({ m: u.split("/").pop(), text: body.text, kb: body.reply_markup, bc: body.business_connection_id }); return { ok: true, json: async () => ({ ok: true, result: { message_id: 900 + tg.length } }) }; }
   throw new Error("fetch غير متوقع: " + u);
 };
-process.env.TELEGRAM_BOT_TOKEN = "x"; process.env.ADMIN_TELEGRAM_CHAT_ID = "99"; process.env.SUPPORT_MODE = "off";
+process.env.TELEGRAM_BOT_TOKEN = "x"; process.env.ADMIN_TELEGRAM_CHAT_ID = "99"; process.env.SUPPORT_MODE = "off"; process.env.ADMIN_USER_IDS = "adm1";
 const C = require("/tmp/b/supportTg.js");
 let ok = 0, bad = 0;
 const t = (n, c) => { if (c) ok++; else { bad++; console.log("✗", n); } };
@@ -122,6 +124,58 @@ const bgs = []; const bg = (p) => bgs.push(p);
   /* رسالة فارغة */
   tg = []; await C.supportInbound(db, { chatId: "444", officeId: null, name: "y" }, " ", null, bg);
   t("12 empty asks text", tg.some((x) => x.text?.includes("رسالة نصية")));
+
+  // ── (v130) حساب عبيد الشخصي عبر «تليجرام للأعمال» ──
+  { process.env.SUPPORT_MODE = "auto";
+    const db = makeDb({ support_threads: [], support_messages: [], support_events: [], team_members: [],
+      profiles: [{ id: "adm1", telegram_chat_id: "1001" }, { id: "u7", telegram_chat_id: "777", org_name: "مكتب سبعة" }, { id: "m9", telegram_chat_id: "909", full_name: "موظف" }],
+    });
+    db.T.team_members.push({ owner_id: "u7", member_id: "m9" });
+    const bgs2 = []; const bg2 = (p) => bgs2.push(p);
+    const bm = (conn, from, chat, text, id) => ({ business_connection_id: conn, from: { id: from, first_name: "س" }, chat: { id: chat, type: "private" }, text, message_id: id });
+
+    t("13 owner allowed via admin profile", await C.bizOwnerAllowed(db, "1001"));
+    t("13 stranger not allowed", !(await C.bizOwnerAllowed(db, "5555")));
+
+    tg = [];
+    await C.handleBusinessConnection(db, CONNS.bcX);
+    t("14 stranger connection → owner warned", tg.some((x) => String(x.text).includes("تجاهلناه")));
+    tg = [];
+    await C.handleBusinessConnection(db, CONNS.bcO);
+    t("14 owner connection confirmed", tg.some((x) => String(x.text).includes("ربطت بوت وثيق بحسابك الشخصي")));
+    tg = [];
+    await C.handleBusinessConnection(db, CONNS.bcR);
+    t("14 no reply right → told how to fix", tg.some((x) => String(x.text).includes("الرد على الرسائل")));
+
+    await C.handleBusinessMessage(db, bm("bcX", 222, 222, "كيف أسجل دفعة في وثيق؟", 1), bg2);
+    t("15 stranger's account ignored", db.T.support_threads.length === 0 && bgs2.length === 0);
+
+    await C.handleBusinessMessage(db, bm("bcO", 777, 777, "كم المتأخر على وحدة 4؟", 2), bg2);
+    const th7 = db.T.support_threads.find((x) => x.contact === "777");
+    t("16 customer msg → thread linked to office", th7 && th7.channel === "telegram_biz" && th7.user_id === "u7" && th7.business_connection_id === "bcO");
+    t("16 processing scheduled", bgs2.length === 1);
+    await C.handleBusinessMessage(db, bm("bcO", 777, 777, "كم المتأخر على وحدة 4؟", 2), bg2);
+    t("16 duplicate update ignored", bgs2.length === 1);
+
+    await C.handleBusinessMessage(db, bm("bcO", 909, 909, "عندي سؤال عن وثيق لو سمحت", 3), bg2);
+    t("17 staff not linked to office", db.T.support_threads.find((x) => x.contact === "909")?.user_id === null);
+
+    await C.handleBusinessMessage(db, bm("bcO", 1001, 777, "أبشر، أشوفها لك الحين", 4), bg2);
+    t("18 owner wrote himself → agent muted 12h", new Date(db.T.support_threads.find((x) => x.contact === "777").owner_active_until) > new Date(Date.now() + 11 * 3600e3));
+    t("18 owner message recorded", db.T.support_messages.some((m) => m.author === "owner" && m.body.includes("أبشر")));
+
+    const nBg = bgs2.length;
+    await C.handleBusinessMessage(db, { ...bm("bcO", 444, 444, null, 5), voice: { file_id: "v" } }, bg2);
+    t("19 voice ignored (owner handles)", bgs2.length === nBg && !db.T.support_threads.some((x) => x.contact === "444"));
+
+    await C.handleBusinessMessage(db, { ...bm("bcO", 333, -100, "سؤال في قروب", 6), chat: { id: -100, type: "group" } }, bg2);
+    t("20 groups ignored", !db.T.support_threads.some((x) => x.contact === "-100"));
+
+    process.env.SUPPORT_BIZ_MODE = "off";
+    await C.handleBusinessMessage(db, bm("bcO", 888, 888, "سؤال عن الاشتراك في وثيق", 7), bg2);
+    t("21 biz off: saved, not processed", db.T.support_threads.some((x) => x.contact === "888") && bgs2.length === nBg);
+    delete process.env.SUPPORT_BIZ_MODE;
+  }
 
   console.log(`support-telegram: ${ok} ✓  ${bad} ✗`);
   process.exit(bad ? 1 : 0);

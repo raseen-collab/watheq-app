@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
 import { handleOwnerReply, handleOwnerCallback } from "@/lib/support/owner";
-import { SUPPORT_WORDS, inSupportSession, startSupport, supportInbound, supportCallback, type TgAsker } from "@/lib/support/telegram-channel";
+import { SUPPORT_WORDS, inSupportSession, startSupport, supportInbound, supportCallback, handleBusinessConnection, handleBusinessMessage, type TgAsker } from "@/lib/support/telegram-channel";
 import * as Sentry from "@sentry/nextjs";
 import { allExpired } from "@/lib/entitlements";
 import { createClient } from "@supabase/supabase-js";
-import { tgSend, tgEdit, tgAnswer, navButtons, TgKeyboard } from "@/lib/telegram";
+import { tgSend, tgEdit, tgAnswer, navButtons, TgKeyboard, tgEnsureWebhookUpdates } from "@/lib/telegram";
 import {
   buildReport, getUnpaid, markPaid, buildReminder, sar,
   statusReport, contractsInState, contractCard, payTenantOldest, renewContract, renewalPreview, earlyRenewalMsg, buildNotice, stateLabel, searchTenants } from "@/lib/reports";
@@ -112,6 +112,9 @@ function askerOf(chatId: number | string, p: any, from: any): TgAsker {
   return { chatId: String(chatId), officeId: owner?.id ? String(owner.id) : null, name: owner?.org_name || owner?.full_name || fromName };
 }
 const SUPPORT_BTN: TgKeyboard = [[{ text: "🛟 الدعم الفني", callback_data: "cs:start" }]];
+/** يشبه سؤالًا لا اسم مستأجر: 3 كلمات فأكثر أو علامة استفهام */
+const looksLikeQuestion = (t: string) => /[؟?]/.test(t) || t.trim().split(/\s+/).filter(Boolean).length >= 3;
+const bgSupport = (pr: Promise<unknown>) => waitUntil(pr.catch((e) => Sentry.captureException(e, { tags: { job: "support-telegram" } })));
 
 async function handleMessage(db: DB, msg: any) {
   const chatId = msg.chat?.id;
@@ -164,13 +167,18 @@ async function handleMessage(db: DB, msg: any) {
   const asker = askerOf(chatId, p, msg.from);
   if (SUPPORT_WORDS.test(text.replace(/@\w+/g, "").trim())) return startSupport(db, asker);
   if (text && !text.startsWith("/") && !(!p && codeOf(text)) && await inSupportSession(db, chatId)) {
-    return supportInbound(db, asker, text, msg.message_id ? `tgin.${chatId}.${msg.message_id}` : null, (pr) => waitUntil(pr.catch((e) => Sentry.captureException(e, { tags: { job: "support-telegram" } }))));
+    return supportInbound(db, asker, text, msg.message_id ? `tgin.${chatId}.${msg.message_id}` : null, bgSupport);
   }
   if (!text && await inSupportSession(db, chatId)) return tgSend(chatId, "الدعم يستقبل الرسائل النصية — اكتب مشكلتك في رسالة.");
 
   if (!p) {
     const code = codeOf(text);
     if (code) return linkAccount(db, chatId, code, username);
+    /* غير مربوط وكتب سؤالًا: يذهب للدعم مباشرة بلا زر — «أي أحد يرسل عن وثيق يرد عليه الموظف» */
+    if (text && !text.startsWith("/") && looksLikeQuestion(text)) {
+      await tgSend(chatId, "🛟 وصل سؤالك للدعم الفني — نرد عليك هنا خلال لحظات.");
+      return supportInbound(db, asker, text, msg.message_id ? `tgin.${chatId}.${msg.message_id}` : null, bgSupport);
+    }
     return tgSend(chatId, "حسابك غير مربوط بعد. افتح «الإعدادات» في منصة وثيق واضغط «ربط تليجرام»، ثم أرسل الرمز هنا.\n\nعندك مشكلة أو سؤال؟ اضغط «🛟 الدعم الفني».", SUPPORT_BTN);
   }
   /**
@@ -222,7 +230,11 @@ async function handleMessage(db: DB, msg: any) {
       /* أي نص غير أمر = بحث عن مستأجر. أكثر سؤال خارج المكتب: «فلان دفع؟» —
          كان يتطلب فتح اللوحة، والآن يكفي اسمه أو آخر أرقام جواله. */
       if (text.startsWith("/")) return tgSend(chatId, helpText(), navButtons());
-      return searchAndShow(db, chatId, p, text);
+      /* لا مستأجر بهذا الاسم وكتب جملة: غالبًا سؤال — يذهب للدعم بدل «لا نتائج» */
+      return searchAndShow(db, chatId, p, text, looksLikeQuestion(text) ? async () => {
+        await tgSend(chatId, "🛟 ما لقيت مستأجرًا بهذا الاسم، فحوّلت رسالتك للدعم الفني — نرد عليك هنا خلال لحظات.");
+        return supportInbound(db, asker, text, msg.message_id ? `tgin.${chatId}.${msg.message_id}` : null, bgSupport);
+      } : undefined);
     }
   }
 }
@@ -381,7 +393,13 @@ export async function POST(req: Request) {
   if (!update) return NextResponse.json({ ok: true });
 
   const db = admin();
+  /* (v130) أنواع التحديثات الجديدة (تليجرام للأعمال) تُضاف للربط تلقائيًّا أول مرة */
+  waitUntil(tgEnsureWebhookUpdates(process.env.TELEGRAM_WEBHOOK_SECRET!).catch((e) => Sentry.captureException(e, { tags: { job: "telegram-webhook-setup" } })));
   try {
+    /* (v130) حساب عبيد الشخصي المربوط بالبوت عبر «تليجرام للأعمال» */
+    if (update.business_connection) { await handleBusinessConnection(db, update.business_connection); return NextResponse.json({ ok: true }); }
+    if (update.business_message) { await handleBusinessMessage(db, update.business_message, (pr) => waitUntil(pr.catch((e) => Sentry.captureException(e, { tags: { job: "support-telegram-biz" } })))); return NextResponse.json({ ok: true }); }
+    if (update.edited_business_message || update.deleted_business_messages) return NextResponse.json({ ok: true });
     /* (v109) ردود عبيد على تصعيدات مكتب الدعم وزر «أرسل» — في الخلفية حتى لا ينتظر تليجرام صياغة الرد */
     if (update.message?.reply_to_message && String(update.message.chat?.id) === String(process.env.ADMIN_TELEGRAM_CHAT_ID || "")) {
       waitUntil(handleOwnerReply(db, update.message).then((used) => { if (!used) return handleMessage(db, update.message); }).catch((e) => Sentry.captureException(e, { tags: { job: "support-owner" } })));
@@ -466,9 +484,10 @@ async function showState(db: DB, chatId: number, messageId: number, p: any, key:
 
 /** بطاقة عقد واحد */
 /** نتائج البحث: بطاقة واحدة مباشرة، أو قائمة أزرار إن تعدّدت */
-async function searchAndShow(db: DB, chatId: number, p: any, q: string) {
+async function searchAndShow(db: DB, chatId: number, p: any, q: string, onNoResult?: () => Promise<unknown>) {
   if (q.length < 2) return tgSend(chatId, "اكتب حرفين على الأقل للبحث — أو /menu للقائمة.", navButtons());
   const { cards, total } = await searchTenants(db, p, q);
+  if (!total && onNoResult) return onNoResult();
   if (!total) {
     return tgSend(chatId, `لا نتائج لـ «${esc(q)}».\n\nابحث بالاسم أو الجوال أو رقم الوحدة أو رقم العقد.`, navButtons());
   }
