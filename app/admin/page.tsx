@@ -300,6 +300,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: { vie
           <Link href="/admin/subs" className="btn btn-ghost text-xs">💳 الاشتراكات</Link>
           <Link href="/admin/help" className="btn btn-ghost text-xs">🛟 مراقب المساعد</Link>
           <Link href="/admin/reports" className="btn btn-ghost text-xs">🐞 بلاغات المشاكل</Link>
+          <Link href="/admin/vapid" className="btn btn-ghost text-xs">🔔 مفاتيح الإشعارات</Link>
           <a href="https://sentry.io/" target="_blank" rel="noreferrer" className="btn btn-ghost text-xs">🐞 الأخطاء (Sentry)</a>
           <Link href="/dashboard" className="btn btn-ghost text-xs">← اللوحة</Link>
         </div>
