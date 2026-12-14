@@ -24,6 +24,7 @@ npx esbuild lib/contract-state.ts --bundle --format=cjs --platform=node --alias:
 npx esbuild lib/contract-state.ts lib/contracts.ts --bundle --format=cjs --platform=node --alias:@=. --outdir=/tmp/b
 npx esbuild lib/contracts.ts  --bundle --format=cjs --platform=node --outfile=/tmp/c.js    --alias:@=.
 npx esbuild lib/contracts.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/contracts.js
+npx esbuild lib/custody.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/custody.js
 npx esbuild lib/db-retry.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/db-retry.js
 npx esbuild lib/docEn.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/docEn.js
 npx esbuild lib/documents.ts  --bundle --format=cjs --platform=node --outfile=/tmp/docs.js --alias:@=.

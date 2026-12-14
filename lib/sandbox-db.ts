@@ -30,6 +30,9 @@ export type SandboxStore = {
   /** (v121) حساب المالك الجاري — تحويلات ورصيد افتتاحي؛ تُنشأ عند أول قيد في التجربة */
   owner_transfers?: Row[];
   owner_opening_balances?: Row[];
+  /** (v131) دفتر العهد — تُنشأ عند أول قيد */
+  custody_funds?: Row[];
+  custody_entries?: Row[];
 };
 
 /** شرط واحد من or(): eq/neq/gt/lt/gte/lte/ilike/like/is — والمجهول متحقق */
@@ -125,6 +128,24 @@ function table(store: SandboxStore, name: keyof SandboxStore) {
             x.buyer_address = pp.owner_address || [pp.address, pp.city].filter(Boolean).join("، ") || null; x.property_name = pp.name;
             x.invoice_kind = /^3\d{13}3$/.test(String(pp.owner_vat_number || "")) ? "standard" : "simplified";
             x.vat_enabled = x.vat_enabled === true; x.vat_inclusive = !!pp.fee_vat_inclusive; x.vat_rate = x.vat_rate || 15; x.payment_means = x.payment_means || "deduction";
+          }
+          /* (v131) قيود العهدة: نحاكي حارس القاعدة — رقم CU-، العكس ينسخ أصله سالبًا ومرة واحدة، والعهدة المقفلة لا تقبل جديدًا */
+          if (name === "custody_entries") for (const x of added as any[]) {
+            if (x.reverses) {
+              const o: any = rows.find((r) => r.id === x.reverses);
+              if (!o || o.reverses) throw new Error("القيد المعكوس غير موجود");
+              if (rows.some((r) => r.reverses === x.reverses)) throw new Error("custody_entries_one_reversal");
+              Object.assign(x, { fund_id: o.fund_id, kind: o.kind, amount: -Math.abs(Number(o.amount)), property_id: o.property_id ?? null,
+                unit: o.unit ?? null, category: o.category ?? null, vendor: o.vendor ?? null, invoice_no: o.invoice_no ?? null });
+            } else {
+              if (!(Number(x.amount) > 0)) throw new Error("custody_entries_sign");
+              const f: any = (store.custody_funds || []).find((q: any) => q.id === x.fund_id);
+              if (!f) throw new Error("العهدة غير موجودة");
+              if (f.closed_on) throw new Error("العهدة مقفلة — أعد فتحها أولًا");
+            }
+            if (x.kind !== "spend") Object.assign(x, { property_id: null, unit: null, category: null, invoice_no: null });
+            const n = [...rows, ...(added as any[])].filter((e) => e.voucher_no).length + 1;
+            x.voucher_no = `CU-${String(n).padStart(5, "0")}`;
           }
           /* (v121) تحويلات المالك: نحاكي حارس القاعدة — مفتاح مقلَّم، رقم OT-، والعكس ينسخ الأصل سالبًا ومرة واحدة */
           if (name === "owner_transfers") for (const x of added as any[]) {

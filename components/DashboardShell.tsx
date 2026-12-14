@@ -54,7 +54,7 @@ export default function DashboardShell({
   /* (v89) موظف مقيَّد بعقارات محددة: تُخفى صفحات المكتب كله (القاعدة تحجب بياناتها أصلًا) */
   const [allProps, setAllProps] = useState(true);
   useEffect(() => { getOffice(createClient()).then((o) => setAllProps(allProperties(o))).catch(() => {}); }, []);
-  const OFFICE_WIDE = ["/dashboard/property/ledger", "/dashboard/property/import"];
+  const OFFICE_WIDE = ["/dashboard/property/ledger", "/dashboard/property/custody", "/dashboard/property/import"];
   /* الفرد لا أتعاب له ولا معروضات للوساطة — الصفحتان تبقيان بروابطهما لمن يحتاجهما */
   const SELF_HIDDEN = ["/dashboard/property/ledger", "/dashboard/property/listings"];
 
@@ -83,6 +83,7 @@ export default function DashboardShell({
         { href: "/dashboard/property/overview", label: "🗂️ نظرة عامة" },
         { href: "/dashboard/property/maintenance", label: "🛠 الصيانة" },
         { href: "/dashboard/property/ledger", label: "📒 حسابات المكتب" },
+        { href: "/dashboard/property/custody", label: "🧰 العهد" },
         { href: "/dashboard/health", label: "🔍 فحص البيانات" },
         { href: "/dashboard/property/listings", label: "📋 المعروضات" },
         { href: "/dashboard/property/import", label: "📥 رفع Excel" },
