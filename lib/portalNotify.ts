@@ -62,3 +62,34 @@ export async function notifyPortalEvent(db: SupabaseClient, kind: "tenant" | "ho
   })().catch((e) => console.error("portal notify failed", e?.message || e));
   await Promise.race([work, new Promise((r) => setTimeout(r, 2500))]);
 }
+
+/**
+ * (v133) أنجز الفني الطلب من رابطه — تنبيه تليجرام وإشعار للمكتب.
+ * البيانات من watheq_tech_link_done نفسها (بعد التحقق من الرمز): محادثة المكتب والعقار والوحدة.
+ * لا يُسقط الإنجاز أبدًا: حُفظ قبل الاستدعاء، وأي فشل هنا يُسجَّل فقط.
+ */
+export type TechDoneInfo = { office_id?: string; property_id?: string | null; chat_id?: string | null; place?: string | null;
+  unit?: string | null; category?: string; location?: string; tech_name?: string | null };
+export function techDoneText(info: TechDoneInfo, note?: string | null): string {
+  const n = String(note || "").replace(/\s+/g, " ").trim();
+  const lines = [`✅ <b>أنجز الفني طلب الصيانة عبر الرابط</b>`, "",
+    `🏢 العقار: ${escT(info.place || "—")}`,
+    `🚪 الوحدة: ${escT(info.unit || "—")}`,
+    `🔧 النوع: ${escT(requestCatAr(info.category))} · ${escT(requestLocAr(info.location))}`];
+  if (info.tech_name) lines.push(`👷 الفني: ${escT(info.tech_name)}`);
+  if (n) lines.push(`📝 ملاحظته: ${escT(n.length > 300 ? n.slice(0, 300) + "…" : n)}`);
+  lines.push("", "راجع صور «بعد» وسجّل التكلفة من صفحة الصيانة.");
+  return lines.join("\n");
+}
+export async function notifyTechDone(db: SupabaseClient, info: TechDoneInfo, note?: string | null): Promise<void> {
+  const work = (async () => {
+    if (!info?.office_id) return;
+    const path = "/dashboard/property/maintenance";
+    const where = [info.place, info.unit ? `وحدة ${info.unit}` : null].filter(Boolean).join(" · ");
+    const push = pushToOffice(db, { officeId: info.office_id, propertyId: info.property_id || null, perm: "edit_tenants" },
+      { title: "✅ أنجز الفني طلب صيانة", body: where || "عبر رابط الفني", url: path, tag: "request" });
+    const tg = info.chat_id ? tgSend(info.chat_id, techDoneText(info, note), [[{ text: "افتح الصيانة", url: `https://app.watheqapp.com${path}` }]]) : Promise.resolve(null);
+    await Promise.all([push, tg]);
+  })().catch((e) => console.error("tech done notify failed", e?.message || e));
+  await Promise.race([work, new Promise((r) => setTimeout(r, 2500))]);
+}

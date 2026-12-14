@@ -31,6 +31,7 @@ export const OFFICE_TABLES: TableSpec[] = [
   { table: "property_notes", scope: "property", ar: "سجل العقار" },
   { table: "tenant_requests", scope: "user", ar: "طلبات الصيانة" },
   { table: "maintenance_vendors", scope: "user", ar: "دليل الفنيين" },
+  { table: "maintenance_tech_links", scope: "user", ar: "روابط الفنيين" },
   { table: "tenant_payment_claims", scope: "user", ar: "بلاغات الحوالات" },
   { table: "tenant_portal_audit", scope: "user", ar: "سجل روابط المستأجرين" },
   { table: "owner_links", scope: "user", ar: "روابط الملاك" },
