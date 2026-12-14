@@ -54,7 +54,8 @@ export async function POST(req: Request) {
        وتبقى صور المستأجرين والعقارات بعد «حذف الحساب». نمشي الشجرة كلها. */
     /* v79: صور الصيانة قبل/بعد في دلو مستقل بنفس الشجرة uid/<طلب>/… — نمشي الدلوين */
     /* v106: مستندات وصور ملف المستأجر — نفس الشجرة uid/<مستأجر>/… */
-    for (const bucketName of ["listing-photos", "maintenance-photos", "tenant-files"]) try {
+    /* v134: مستندات العقار — نفس الشجرة uid/<عقار>/… */
+    for (const bucketName of ["listing-photos", "maintenance-photos", "tenant-files", "property-docs"]) try {
       const bucket = db.storage.from(bucketName);
       const paths: string[] = [];
       const walk = async (dir: string, depth: number): Promise<void> => {
@@ -93,7 +94,7 @@ export async function POST(req: Request) {
     const assocIds = (assocs || []).map((a) => a.id);
 
     /* v70: بلاغات روابط المستأجرين وروابطهم وسجلها — صريحًا قبل الوحدات (تُحذف بالتسلسل أيضًا) */
-    for (const t of ["tenant_files", "tenant_payment_claims", "tenant_requests", "tenant_portal_links", "tenant_portal_audit"]) {
+    for (const t of ["tenant_files", "property_docs", "tenant_payment_claims", "tenant_requests", "tenant_portal_links", "tenant_portal_audit"]) {
       try { await db.from(t).delete().eq("user_id", uid); } catch { /* جدول غير منشأ */ }
     }
     if (propIds.length) {

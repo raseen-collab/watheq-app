@@ -32,7 +32,7 @@ const PERMS: { k: string; label: string; hint: string; def: Record<string, boole
   { group: "التحصيل اليومي", k: "add_notes",       label: "إضافة ملاحظات", hint: "سجل العقار", def: { manager: true, collector: true, viewer: false } },
   { group: "التحصيل اليومي", k: "view_activity",   label: "سجل العمليات", hint: "من سجّل ماذا ومتى", def: { manager: true, collector: true, viewer: true } },
 
-  { group: "العقود والوحدات", k: "edit_tenants",    label: "إضافة وتعديل الوحدات", hint: "العقود والرفع من Excel", def: { manager: true, collector: false, viewer: false } },
+  { group: "العقود والوحدات", k: "edit_tenants",    label: "إضافة وتعديل الوحدات", hint: "العقود والرفع من Excel ومستندات العقار والمستأجر", def: { manager: true, collector: false, viewer: false } },
   { group: "العقود والوحدات", k: "renew_contracts", label: "تجديد العقود", hint: "تمديد المدة وتعديل الإيجار", def: { manager: true, collector: false, viewer: false } },
   { group: "العقود والوحدات", k: "move_out",        label: "الإخلاء والمخالصة", hint: "إنهاء العقد وتسوية مبلغ الضمان", def: { manager: true, collector: false, viewer: false } },
 
