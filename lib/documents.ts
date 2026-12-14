@@ -12,6 +12,7 @@ import { moneySigned } from "./hoaMoney";
 import { metersCountLine, METER_TYPE_AR, type PropertyMeter } from "./meters";
 import { riyalsInWords } from "./tafqit";
 import { trustDocTitle, isTrustIn, isDepositKind, type TrustRow } from "./trust";
+import { summarize as custodySummarize, spendLabel as custodySpendLabel, METHOD_LABEL as CU_METHOD, type CustodyFund, type CustodyEntry } from "./custody";
 import { sellerOf, isTaxInvoice, isValidVatNo, zatcaTlvBase64, qrTimestamp, isStandardKind, PAYMENT_MEANS, PAYMENT_MEANS_EN, type Seller, type InvoiceSnap } from "./einvoice";
 import { feeInvoiceCalc, feeInvoiceExplain, feePeriodLabel, FEE_PAYMENT_MEANS, FEE_PAYMENT_MEANS_EN } from "./fee-invoice";
 import { enDate, methodEn, freqEn, unitWordEn, propertyTypeEn, usageEn, periodLabelEn, riyalsInWordsEn, receiptStatementEn, instalmentsEn } from "./docEn";
@@ -4595,4 +4596,90 @@ ${rows.length ? Object.entries(byProp).map(([name, items]) => `
  */
 export function startInEnglish(html: string): string {
   return html.includes('id="wq-en"') ? html.replace(/<html lang="ar" dir="rtl">/, '<html lang="ar" dir="rtl" data-start="en">') : html;
+}
+
+
+/* ═══════════════════ دفتر العهد (schema-v131) ═══════════════════ */
+/**
+ * تقرير عهدة واحدة — منفصل عن الإيجارات وتقرير المالك: المستلم · كل خدمة صُرفت منها · المُرجَع · الباقي.
+ * range اختياري (بلا فترة = كل العمر). propNames: معرّف العقار ← اسمه.
+ */
+export function custodyReportHTML(fund: CustodyFund, entries: CustodyEntry[], issuer: Issuer = {},
+  o: { from?: string | null; to?: string | null; label?: string | null; propNames?: Record<string, string> } = {}) {
+  const s = custodySummarize(entries, { from: o.from, to: o.to });
+  const f = scrub(fund); issuer = scrub(issuer);
+  const pn: Record<string, string> = scrub(o.propNames || {});
+  /* الإشارة تلتصق بالرقم في الاتجاه الصحيح داخل نص عربي */
+  const sgn = (v: number) => `<span dir="ltr">${v < 0 ? `−${sar(-v)}` : v > 0 ? `+${sar(v)}` : "0"}</span>`;
+  const rows = s.lines.map((l0) => {
+    const l = scrub(l0);
+    const rev = Number(l.amount) < 0;
+    const what = l.kind === "spend"
+      ? `${custodySpendLabel(l)}${l.property_id && pn[l.property_id] ? ` — ${pn[l.property_id]}` : ""}${l.vendor ? `<div style="font-size:.72rem;color:#5C6B67">${l.vendor}${l.invoice_no ? ` · فاتورة <span dir="ltr">${l.invoice_no}</span>` : ""}</div>` : l.invoice_no ? `<div style="font-size:.72rem;color:#5C6B67">فاتورة <span dir="ltr">${l.invoice_no}</span></div>` : ""}`
+      : l.kind === "in" ? `استلام${f.giver ? ` من ${f.giver}` : ""}${l.method ? ` · ${CU_METHOD[l.method] || ""}` : ""}${l.reference ? ` · مرجع ${l.reference}` : ""}${l.note ? ` · ${l.note}` : ""}`
+      : `إرجاع${f.giver ? ` إلى ${f.giver}` : ""}${l.method ? ` · ${CU_METHOD[l.method] || ""}` : ""}${l.note ? ` · ${l.note}` : ""}`;
+    return `<tr${rev || l0.reversed ? ' style="color:#8a8a8a"' : ""}><td>${arDate(l.entry_on)}</td><td>${rev ? "عكس: " : ""}${what}${l0.reversed ? ' <span style="font-size:.72rem">(معكوس)</span>' : ""}</td><td dir="ltr">${l.voucher_no || "—"}</td><td class="num">${sgn(l0.effect)}</td><td class="num"><span dir="ltr">${sar(l0.balance)}</span></td></tr>`;
+  }).join("");
+  const over = s.closing < 0;
+  const period = o.label || (o.from || o.to ? `${o.from ? arDate(o.from) : "البداية"} — ${o.to ? arDate(o.to) : "اليوم"}` : "منذ البداية");
+  const catRows = s.byCategory.map((c) => `<tr><td>${escH(c.label)}</td><td class="num">${sar(c.total)}</td></tr>`).join("");
+  const propRows = s.byProperty.length > 1 ? s.byProperty.map((p) => `<tr><td>${p.property_id ? (pn[p.property_id] || "عقار") : "بلا عقار محدد"}</td><td class="num">${sar(p.total)}</td></tr>`).join("") : "";
+  const body = `
+${header("تقرير عهدة", "", issuer, riyadhTodayISO())}
+<h1>تقرير عهدة: ${f.name}</h1>
+<div class="sub">${f.giver ? `سلّمها: ${f.giver} · ` : ""}${f.property_id && pn[f.property_id] ? `${pn[f.property_id]} · ` : ""}الفترة: ${escH(period)}${f.closed_on ? ` · مقفلة في ${arDate(f.closed_on)}` : ""}</div>
+<table style="margin-top:10px">
+  ${o.from ? `<tr><td>الباقي قبل الفترة</td><td class="num">${sar(s.before)} ريال</td></tr>` : ""}
+  <tr><td>المستلم</td><td class="num">${sgn(s.received)} ريال</td></tr>
+  <tr><td>المصروف منها</td><td class="num">${sgn(-s.spent)} ريال</td></tr>
+  ${s.returned ? `<tr><td>المُرجَع</td><td class="num">${sgn(-s.returned)} ريال</td></tr>` : ""}
+  <tr><td><b>${over ? "صُرف أكثر من العهدة بـ" : "الباقي من العهدة"}</b></td><td class="num"><b>${sar(Math.abs(s.closing))} ريال</b></td></tr>
+</table>
+${catRows ? `<h1 style="font-size:1rem">المصروف حسب النوع</h1><table>${catRows}</table>` : ""}
+${propRows ? `<h1 style="font-size:1rem">المصروف حسب العقار</h1><table>${propRows}</table>` : ""}
+<h1 style="font-size:1rem">الحركات</h1>
+${rows ? `<table><tr><th>التاريخ</th><th>البيان</th><th>السند</th><th>المبلغ</th><th>الباقي</th></tr>${rows}</table>` : `<p class="sub">لا حركات في هذه الفترة.</p>`}
+${f.note ? `<p class="sub" style="font-size:.8rem">ملاحظة: ${f.note}</p>` : ""}
+<p class="sub" style="font-size:.78rem">هذه العهدة منفصلة عن إيجارات العقارات وتقرير المالك: لا يُخصم منها شيء ولا تُضاف إليها.${over ? " الصرف تجاوز المستلم — الفرق دفعه المكتب ويُسوّى مع من سلّم العهدة." : ""} القيود لا تُعدَّل ولا تُحذف، والتصحيح بقيد عكس يظهر في السجل.</p>
+${footer(issuer)}`;
+  return SHELL(`تقرير عهدة — ${f.name}`, body, markOf(issuer));
+}
+
+/** سند قيد عهدة: استلام (قبض) · صرف خدمة · إرجاع — أو قيد عكس */
+export function custodyVoucherHTML(e: CustodyEntry, fund: CustodyFund, issuer: Issuer = {}, o: { propertyName?: string | null; balanceAfter?: number | null } = {}) {
+  e = scrub(e); const f = scrub(fund); issuer = scrub(issuer);
+  const propertyName = o.propertyName ? escH(o.propertyName) : "";
+  const who = issuerName(issuer) || "إدارة الأملاك";
+  const amount = Math.abs(Number(e.amount) || 0);
+  const reversal = (Number(e.amount) || 0) < 0;
+  const no = e.voucher_no || "—";
+  const title = reversal ? "قيد عكس — عهدة" : e.kind === "in" ? "سند استلام عهدة" : e.kind === "spend" ? "سند صرف من عهدة" : "سند إرجاع عهدة";
+  const issueTime = e.created_at ? riyadhTime(e.created_at) : "";
+  const body = `
+${header(title, no, issuer, e.entry_on)}
+<h1>${title}</h1>
+<div class="sub">العهدة: ${f.name}${f.giver ? ` · سلّمها ${f.giver}` : ""}</div>
+${reversal ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:center;font-weight:800;padding:8px;margin:10px 0;border-radius:10px">عكسٌ لقيد سابق — يُلغي أثره على باقي العهدة</div>` : ""}
+<div class="box" style="margin-top:10px">
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${no}</span></div>
+  <div class="r"><span>التاريخ</span><span>${arDateH(e.entry_on)}</span></div>
+  <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
+  <div class="r"><span>المبلغ بالحروف</span><span>${riyalsInWords(amount)}</span></div>
+  ${e.kind === "spend" ? `<div class="r"><span>الخدمة</span><span>${catLabel(e.category)}${e.unit ? ` · وحدة ${e.unit}` : ""}</span></div>` : ""}
+  ${e.kind === "spend" && propertyName ? `<div class="r"><span>العقار</span><span>${propertyName}</span></div>` : ""}
+  ${e.vendor ? `<div class="r"><span>${e.kind === "spend" ? "الفني / المورّد" : "الطرف"}</span><span>${e.vendor}</span></div>` : ""}
+  ${e.invoice_no ? `<div class="r"><span>رقم الفاتورة</span><span dir="ltr">${e.invoice_no}</span></div>` : ""}
+  ${e.method ? `<div class="r"><span>الطريقة</span><span>${CU_METHOD[e.method] || "—"}</span></div>` : ""}
+  ${e.reference ? `<div class="r"><span>المرجع</span><span dir="ltr">${e.reference}</span></div>` : ""}
+  ${e.note ? `<div class="r"><span>البيان</span><span style="overflow-wrap:anywhere;white-space:pre-line">${e.note}</span></div>` : ""}
+  ${typeof o.balanceAfter === "number" ? `<div class="r"><span>باقي العهدة بعد القيد</span><span>${sar(o.balanceAfter)} ريال</span></div>` : ""}
+</div>
+<div class="note">${e.kind === "in" ? `استلم ${who} هذا المبلغ عهدةً${f.giver ? ` من ${f.giver}` : ""} للصرف منها، ويُقدَّم بها تقرير مستقل.` : e.kind === "spend" ? `صُرف من العهدة للغرض المذكور — لا يُخصم من إيجارات العقار ولا من تقرير المالك.` : `أُرجع من باقي العهدة${f.giver ? ` إلى ${f.giver}` : ""}.`} ليس فاتورة ضريبية.</div>
+<div class="sign">
+  <div>${e.kind === "in" ? "المُسلِّم" : e.kind === "return" ? "المستلم" : "المستلم (الفني/المورّد)"}: ________________<br><br>التوقيع: ________________</div>
+  <div>عن ${who}<br><br>التوقيع والختم: ________________</div>
+</div>
+<div class="note" style="margin-top:6px">تاريخ التسجيل: ${arDate(e.created_at ? riyadhDate(e.created_at) : e.entry_on)}${issueTime ? ` — الساعة <span dir="ltr">${issueTime}</span>` : ""} · رقم السند: <span dir="ltr">${no}</span></div>
+${footer(issuer)}`;
+  return SHELL(`${title} ${e.voucher_no || ""} — ${f.name}`, body, markOf(issuer));
 }
