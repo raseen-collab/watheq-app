@@ -9,9 +9,21 @@
 import { isSignupSource } from "./signup-sources";
 
 export const FUNNEL_EVENTS = ["visit", "demo_open", "signup_view", "signup_submit"] as const;
-export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];
 
-export const FUNNEL_LABELS: Record<FunnelEvent, string> = {
+/**
+ * (14 ديسمبر 2026) محطات تشخيص التسجيل — خارج جدول الإعلانات عمدًا (أعمدته
+ * القمع الأربعة)، وتُقرأ في نبض المنصة اليومي:
+ *  - signup_google: ضغط «المتابعة بقوقل» (كان يُعدّ «ضغط إنشاء» فقط، فلا يُعرف
+ *    هل خرج إلى قوقل ولم يرجع، أم كتب بريده وفشل).
+ *  - signup_error: رفض إنشاء الحساب برسالة خطأ (بلا نص الخطأ — لا نص حر).
+ *  - onboard_view / onboard_done: وصل شاشة نوع الحساب / حفظه فعلًا. الفرق بينهما
+ *    هو من سجّل ثم وقف قبل أن يرى لوحته.
+ */
+export const SIGNUP_DIAG_EVENTS = ["signup_google", "signup_error", "onboard_view", "onboard_done"] as const;
+export type FunnelEvent = (typeof FUNNEL_EVENTS)[number] | (typeof SIGNUP_DIAG_EVENTS)[number];
+const ALL_EVENTS: readonly string[] = [...FUNNEL_EVENTS, ...SIGNUP_DIAG_EVENTS];
+
+export const FUNNEL_LABELS: Record<(typeof FUNNEL_EVENTS)[number], string> = {
   visit: "زار الموقع",
   demo_open: "فتح التجربة",
   signup_view: "وصل صفحة التسجيل",
@@ -41,7 +53,7 @@ export function parseFunnelBody(raw: string): FunnelRow | null {
   try { b = JSON.parse(raw); } catch { return null; }
   if (!b || typeof b !== "object") return null;
   const event = b.e;
-  if (!FUNNEL_EVENTS.includes(event)) return null;
+  if (!ALL_EVENTS.includes(event)) return null;
   if (!isSid(b.v)) return null;
   /* skip ليس قناة: هو «أفضّل عدم الذكر» في نموذج التسجيل */
   const src = isSignupSource(b.s) && b.s !== "skip" ? String(b.s) : null;
@@ -54,15 +66,52 @@ export function parseFunnelBody(raw: string): FunnelRow | null {
 
 /** عدّ القمع لفترة: لكل مصدر عدد الجلسات في كل محطة */
 export function summarizeFunnel(rows: { event: string; src: string | null; at: string }[], sinceMs: number) {
-  const by: Record<string, Record<FunnelEvent, number>> = {};
-  const total: Record<FunnelEvent, number> = { visit: 0, demo_open: 0, signup_view: 0, signup_submit: 0 };
+  type Step = (typeof FUNNEL_EVENTS)[number];
+  const by: Record<string, Record<Step, number>> = {};
+  const total: Record<Step, number> = { visit: 0, demo_open: 0, signup_view: 0, signup_submit: 0 };
   for (const r of rows) {
     if (Date.parse(r.at) < sinceMs) continue;
-    if (!FUNNEL_EVENTS.includes(r.event as FunnelEvent)) continue;
+    if (!(FUNNEL_EVENTS as readonly string[]).includes(r.event)) continue;
     const k = r.src || "";
     by[k] ||= { visit: 0, demo_open: 0, signup_view: 0, signup_submit: 0 };
-    by[k][r.event as FunnelEvent]++;
-    total[r.event as FunnelEvent]++;
+    by[k][r.event as Step]++;
+    total[r.event as Step]++;
   }
   return { by, total };
+}
+
+/**
+ * (14 ديسمبر 2026) صحة التسجيل — سطور نبض المنصة اليومي.
+ *
+ * السبب: توقف إنشاء الحسابات من 4 ديسمبر ولم يكن في أي مكان ما يفرّق بين
+ * «لا أحد يحاول» و«يحاولون ويفشلون». الأرقام جلسات مميّزة (sid) لا ضغطات.
+ *  - events: محطات الفترة (أي نوع).
+ *  - created: الحسابات التي أُنشئت في الفترة نفسها (بلا الموظفين).
+ *  - stuck: حسابات أُنشئت ولم تحفظ نوع الحساب بعد (اسم للعرض فقط).
+ */
+export function signupHealthLines(
+  events: { event: string; sid: string }[],
+  created: number,
+  stuck: { name: string | null }[],
+  days: number,
+): string[] {
+  const sids = (e: string) => new Set(events.filter((r) => r.event === e).map((r) => r.sid));
+  const view = sids("signup_view"), submit = sids("signup_submit"), google = sids("signup_google"),
+    err = sids("signup_error"), obView = sids("onboard_view"), obDone = sids("onboard_done");
+  const email = [...submit].filter((s) => !google.has(s)).length;
+  const L: string[] = [];
+  L.push(`🧭 <b>التسجيل آخر ${days} أيام</b>: وصل صفحة التسجيل ${view.size} · أنشأ بالبريد ${email} · بقوقل ${google.size}`
+    + (err.size ? ` · رُفض ${err.size}` : "") + ` · حسابات أُنشئت <b>${created}</b>`
+    + (obView.size || obDone.size ? ` · وصل شاشة نوع الحساب ${obView.size} وأكملها ${obDone.size}` : ""));
+  const tries = email + google.size;
+  if (tries >= 2 && created === 0) {
+    L.push(`⚠️ <b>${tries} محاولات إنشاء حساب بلا أي حساب جديد</b> — افحص التسجيل الآن.`);
+  } else if (err.size >= 2) {
+    L.push(`⚠️ رُفض إنشاء الحساب ${err.size} مرات — راجع رسائل الخطأ في Sentry.`);
+  }
+  if (stuck.length) {
+    const names = stuck.slice(0, 5).map((s) => (s.name || "بلا اسم").replace(/[<>&]/g, "")).join("، ");
+    L.push(`⏸ سجّلوا ولم يختاروا نوع الحساب: <b>${stuck.length}</b> (${names}${stuck.length > 5 ? "…" : ""}) — بريدهم في لوحة الإدارة.`);
+  }
+  return L;
 }

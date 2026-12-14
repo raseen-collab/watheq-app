@@ -6,6 +6,7 @@ import { subsDigest, type SubAccount } from "@/lib/subs-ops";
 import { splitDemo } from "@/lib/real-data";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { noStoreFetch } from "@/lib/no-store-fetch";
+import { signupHealthLines } from "@/lib/funnel";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -116,6 +117,36 @@ async function handle(req: Request) {
   } else {
     L.push("لا تسجيلات جديدة منذ أمس.", "");
   }
+
+  /* (14 ديسمبر 2026) صحة التسجيل: «لا تسجيلات» وحدها لا تفرّق بين قلة الزوار وعطل في
+     التسجيل — توقف إنشاء الحسابات أسبوعًا كاملًا ولم يُعرف السبب. آخر 7 أيام. */
+  try {
+    const since7 = new Date(Date.now() - 7 * 86400000).toISOString();
+    const since14 = new Date(Date.now() - 14 * 86400000).toISOString();
+    const [ev, recent] = await Promise.all([
+      db.from("site_events").select("event,sid").gte("at", since7).limit(5000),
+      db.from("profiles").select("id,full_name,account_type,created_at").gte("created_at", since14),
+    ]);
+    if (ev.error || recent.error) throw ev.error || recent.error;
+    const mine = ((recent.data || []) as any[]).filter((p: any) => !memberIds.has(p.id) && !own.includes(p.id));
+    const created7 = mine.filter((p: any) => p.created_at >= since7).length;
+    const stuck = mine.filter((p: any) => !p.account_type).map((p: any) => ({ name: p.full_name }));
+    L.push(...signupHealthLines((ev.data || []) as any[], created7, stuck, 7), "");
+  } catch (e) {
+    L.push("🧭 تعذّر فحص التسجيل هذه المرة.", "");
+    Sentry.captureException(e, { tags: { job: "pulse-signup" } });
+  }
+
+  /* (14 ديسمبر 2026) «نرفع بياناتك عنك» — وعد 24 ساعة: المفتوح والمتأخر كل صباح */
+  try {
+    const { data: open, error: oerr } = await db.from("setup_requests")
+      .select("id,user_id,due_at,status").in("status", ["new", "in_progress"]).limit(200);
+    if (oerr) throw oerr;
+    if ((open || []).length) {
+      const late = (open || []).filter((r: any) => Date.parse(r.due_at) < Date.now()).length;
+      L.push(`📥 طلبات «نرفع بياناتك عنك» مفتوحة: <b>${(open || []).length}</b>${late ? ` · ⚠️ متأخرة عن 24 ساعة: <b>${late}</b>` : ""}`, "");
+    }
+  } catch { /* الجدول قبل v132 — لا سطر */ }
 
   if (dayPays.length) L.push(`💰 دفعات سُجّلت منذ أمس: <b>${dayPays.length}</b> بمبلغ <b>${sar(dayTotal)}</b> ﷼`, "");
 

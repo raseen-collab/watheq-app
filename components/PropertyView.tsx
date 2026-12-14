@@ -44,6 +44,10 @@ import OwnerLinkModal from "@/components/OwnerLinkModal";
 import { TenantLinkModal, TenantPortalInbox, type TenantClaim } from "@/components/TenantPortal";
 import { FEE_PERIODS, feeAt, loadFeeHistory, type ExpenseRow } from "@/lib/expenses";
 import DateField from "@/components/DateField";
+import FirstSteps from "@/components/FirstSteps";
+import SetupRequestModal from "@/components/SetupRequestModal";
+import EjarNumbersModal from "@/components/EjarNumbersModal";
+import { missingContractNos, normContractNo, sameContractNo } from "@/lib/ejar";
 
 /** تحويل كل دورة إلى مكافئ شهري لحساب الدخل التقريبي */
 const PERIODS_PER_MONTH = new Proxy({} as Record<Frequency, number>, {
@@ -1364,7 +1368,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       })(),
       // المرافق: رقما حساب الكهرباء والماء ثابتان للوحدة ويبقيان مع تغيّر المستأجر؛
       // وقراءتا التسليم تُثبتان في مخالصة الإخلاء لاحقًا
-      contract_no: (d.contract_no || "").trim() || null,
+      contract_no: normContractNo(d.contract_no),   // (14 ديسمبر) أرقام عربية ← لاتينية
       calendar: d.calendar === "hijri" ? "hijri" : "gregorian",  // _calAuto واجهة فقط
       vat_mode: ["on", "off"].includes(String(d.vat_mode)) ? d.vat_mode : "auto",
       carried_debt: Math.max(0, Number(d.carried_debt) || 0),
@@ -1816,6 +1820,20 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
   const [stmtOpen, setStmtOpen] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  /* (14 ديسمبر 2026) «نرفع بياناتك عنك» و«أرقام عقود إيجار» */
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [ejarOpen, setEjarOpen] = useState(false);
+  /* «لاحقًا» لسطر أرقام إيجار: لكل عقار 30 يومًا، في هذا المتصفح فقط */
+  const [ejarLater, setEjarLater] = useState<Record<string, number>>({});
+  useEffect(() => { try { setEjarLater(JSON.parse(localStorage.getItem("wq_ejar_later") || "{}") || {}); } catch { /* */ } }, []);
+  function snoozeEjar(pid: string, on: boolean) {
+    setEjarLater((m) => {
+      const n = { ...m };
+      if (on) n[pid] = Date.now() + 30 * 86400000; else delete n[pid];
+      try { localStorage.setItem("wq_ejar_later", JSON.stringify(n)); } catch { /* */ }
+      return n;
+    });
+  }
   const [debtOpen, setDebtOpen] = useState(false);
   /* سجلّ فواتير الوحدة: الجدول كان يُكتب فيه ولا يُقرأ — فالمكتب يُصدر
      ثلاث فواتير لوحدة ولا يستطيع رؤيتها ولا إعادة طباعة واحدة طلبها المستأجر. */
@@ -2295,12 +2313,17 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           التجريبية: 5 عقارات و80 وحدة بحالات حقيقية تتجوّل فيها، وتنحذف بضغطة أو تلقائيًّا حين تضيف عقارك.
         </p>
 
-        {/* أقوى عرض عندنا — وكان غائبًا عن أهم شاشة في المنتج */}
+        {/* أقوى عرض عندنا — وكان غائبًا عن أهم شاشة في المنتج.
+            (14 ديسمبر 2026) صار طلبًا داخل التطبيق بموعد 24 ساعة، وواتساب بقي بديلًا */}
         <div className="bg-paper border border-line rounded-xl p-3 mt-5 text-sm text-right">
-          <b className="text-deep">ما عندك وقت للإدخال؟</b> أرسل لنا بياناتك بأي شكل (ملف إكسل، صورة دفتر، أو حتى رسالة) ونجهّز حسابك كاملًا خلال يوم — بلا أي التزام.
-          <a href={waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")} target="_blank" rel="noreferrer"
-             className="btn btn-wa text-xs mt-2" onClick={(e) => { e.preventDefault(); openExternal(waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")); }}>💬 أرسل بياناتك على واتساب</a>
+          <b className="text-deep">ما عندك وقت للإدخال؟</b> أرسل ملفاتك كما هي (إكسل، صور العقود، صورة الدفتر) ونُدخلها في حسابك خلال 24 ساعة.
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button type="button" className="btn btn-gold text-xs min-h-[44px]" onClick={() => (demo ? demoJoin() : setSetupOpen(true))}>📥 نرفع بياناتك عنك</button>
+            <a href={waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")} target="_blank" rel="noreferrer"
+               className="btn btn-wa text-xs min-h-[44px]" onClick={(e) => { e.preventDefault(); openExternal(waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")); }}>💬 أو على واتساب</a>
+          </div>
         </div>
+        {setupOpen && <SetupRequestModal db={db} demo={demo} defaultPhone={issuer?.billing_phone || null} onClose={() => setSetupOpen(false)} />}
         <PropertyModal selfMode={selfMode} open={modal?.kind === "newProp"} orgName={orgName} officeVat={issuer?.vat_number || null} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       </div>
     );
@@ -2434,6 +2457,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           <button className="btn btn-gold text-xs" onClick={() => clearDemo()}>🗑 احذفها وابدأ ببياناتي</button>
         </div>
       )}
+
+      {/* (14 ديسمبر 2026) خطوات البداية: من أول عقار حتى أول دفعة، ثم تختفي */}
+      <FirstSteps props={items as any} supabase={supabase} demo={demo} unitWord={unitLabel(active?.property_type)}
+        canTenant={may("edit_tenants")} canPay={may("record_payments")}
+        onAddTenant={() => setModal({ kind: "tenant" })}
+        onPay={() => {
+          const t = (active?.tenants || []).find((x) => String(x.name || "").trim() && !isVacant(x) && !x.covered_by);
+          if (t) setPaying(t); else document.getElementById("units-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+        onSetupHelp={() => setSetupOpen(true)} notify={notify} />
 
       <TenantPortalInbox db={supabase} enabled={!demo} reloadKey={inboxKey} notify={notify}
         propertyName={(id) => items.find((x) => x.id === id)?.name || "—"}
@@ -2613,6 +2646,20 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                     <span className="block text-xs opacity-80 truncate">{dueTasks.slice(0, 2).map((n) => n.text).join(" · ")}</span>
                   </Row>
                 )}
+                {/* (14 ديسمبر 2026) عقود قائمة بلا رقم عقد إيجار — سطر مهمة لا تحذير: «أكملها» أو «لاحقًا» (مع تراجع) */}
+                {(() => {
+                  if (demo || !may("edit_tenants") || (ejarLater[p.id] || 0) > Date.now()) return null;
+                  const n = missingContractNos(tenants).length;
+                  return n > 0 ? (
+                    <Row tone="plain" icon="📄" actions={<>
+                      <button type="button" className={act} onClick={() => setEjarOpen(true)}>أكملها</button>
+                      <button type="button" className={act} onClick={() => { snoozeEjar(p.id, true); notify("ok", "أُخفي التذكير 30 يومًا لهذا العقار", () => snoozeEjar(p.id, false)); }}>لاحقًا</button>
+                    </>}>
+                      {plural(n, "عقد واحد", "عقدان", "عقود", "عقدًا")} بلا رقم عقد إيجار
+                      <span className="block text-xs opacity-80">الرقم يُطبع في السندات والكشوف، وتبحث به عن المستأجر</span>
+                    </Row>
+                  ) : null;
+                })()}
                 {/* (24 نوفمبر — التقييم الثاني) طلب نقل العداد كان تحذيرًا برتقاليًّا في كل بطاقة (21 من 24) —
                     مهمة واحدة لا تحذير لكل صف: سطر هنا، ونقطة صغيرة في البطاقة */}
                 {(() => {
@@ -2796,6 +2843,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) }] : []),
                   { sep: "البيانات" },
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
+                ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
                 ...(may("view_activity") ? [{ label: "سجل الحركات المالية", run: () => setLogOpen(true) }] : []),
                 ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
@@ -2827,6 +2875,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               <MenuBtn label={<><span aria-hidden className="me-1">🗃️</span>البيانات</>} items={[
                 ...(!may("view_financials") && may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
+                ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
                 ...(may("view_activity") ? [{ label: "سجل الحركات المالية", run: () => setLogOpen(true) }] : []),
                 ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
@@ -3412,6 +3461,15 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       {modal?.kind === "editProp" && active && (
         <PropertyModal selfMode={selfMode} open initial={{ ...active, vat_enabled: (active as any).vat_enabled_setting ?? active.vat_enabled } as Property} orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
           onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} onArchive={demo ? undefined : archiveProperty} />
+      )}
+      {setupOpen && <SetupRequestModal db={db} demo={demo} defaultPhone={issuer?.billing_phone || null} onClose={() => setSetupOpen(false)} />}
+      {ejarOpen && active && (
+        <EjarNumbersModal propertyName={active.name} unitWord={ul} supabase={supabase}
+          tenants={missingContractNos(active.tenants || []) as any}
+          allTenants={items.flatMap((x) => x.tenants || []) as any}
+          notify={notify}
+          onSaved={(id, no) => setItems((prev) => prev.map((x) => ({ ...x, tenants: (x.tenants || []).map((t) => (t.id === id ? { ...t, contract_no: no } : t)) })))}
+          onClose={() => setEjarOpen(false)} />
       )}
       {modal?.kind === "afterProp" && active && active.id === modal.id && (
         <AfterPropModal propertyName={active.name} unitWord={ul} demo={demo}
@@ -5437,9 +5495,19 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
             عشرين حقلًا دفعة واحدة. تنفتح وحدها إن كان فيها بيانات، فلا يُخفى شيء. */}
         <details open={extraOpen} className="mt-3 border border-line rounded-xl p-3 bg-paper">
           <summary className="cursor-pointer text-sm font-semibold text-deep">تفاصيل إضافية
-            <span className="text-xs text-muted font-normal"> — اختيارية: رقم العقد، الهوية، جوال إضافي، دين سابق{vatEnabled ? "، الضريبة" : ""}، الكهرباء والماء</span></summary>
+            <span className="text-xs text-muted font-normal"> — اختيارية: رقم عقد إيجار، الهوية، جوال إضافي، دين سابق{vatEnabled ? "، الضريبة" : ""}، الكهرباء والماء</span></summary>
           <div className="space-y-3 mt-3">
-          <Field label="رقم العقد" hint="رقمه لديكم أو في «إيجار» — يظهر في كشوف الحساب والخطابات"><input className="fld" dir="ltr" value={d.contract_no || ""} onChange={(e) => setD({ ...d, contract_no: e.target.value })} /></Field>
+          {/* (14 ديسمبر 2026) «رقم عقد إيجار» صراحةً، مع تنبيه — بلا منع — إن تكرر في وحدة قائمة أخرى */}
+          {(() => {
+            const dup = sameContractNo((property?.tenants || []) as any[], d.contract_no, (initial as any)?.id);
+            return (
+              <Field label="رقم عقد إيجار" hint={dup.length
+                ? `الرقم نفسه على ${dup.slice(0, 2).map((x: any) => x.unit || x.name).join("، ")} — صحيح إن كان عقدًا واحدًا لأكثر من وحدة`
+                : "من منصة إيجار (أو رقم عقدكم الورقي) — يُطبع في السندات والكشوف والخطابات، وتبحث به"}>
+                <input className="fld" dir="ltr" maxLength={60} value={d.contract_no || ""} onChange={(e) => setD({ ...d, contract_no: e.target.value })} />
+              </Field>
+            );
+          })()}
           <Field label="رقم الهوية / السجل" hint="اختياري — أدخله فقط إن احتجته في الخطابات"><input className="fld" value={d.national_id || ""} onChange={(e) => setD({ ...d, national_id: e.target.value })} /></Field>
           {(vatEnabled || d.vat_number) && (
             <div className="grid sm:grid-cols-2 gap-3">
