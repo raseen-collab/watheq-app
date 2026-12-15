@@ -13,6 +13,7 @@ import { visiblePayments, brandInkOf, brandLogoOf } from "./documents";
 import { unitLabel, unitWordFor } from "./domain";
 import { waNumber } from "./utils";
 import { enDate, unitWordEn } from "./docEn";
+import { PHOTO_FORM_SCRIPT, PICK_CSS, TENANT_MAX_PHOTOS } from "./techLink";
 
 export type TenantPortalData = {
   tenant: Record<string, any> & { name: string; unit: string | null };
@@ -53,6 +54,10 @@ const T = {
       req_text: "اكتب وصف المشكلة (3 إلى 1000 حرف).",
       req_many: "لديك 5 طلبات مفتوحة — ينتظر بعضها الإنجاز قبل فتح طلب جديد.",
       req_err: "تعذّر إرسال الطلب الآن — أعد المحاولة بعد قليل.",
+      req_ok_photo: "وصل طلب الصيانة مع صوره للمكتب. تتابع حالته هنا.",
+      req_ok_somephoto: "وصل الطلب للمكتب، لكن بعض الصور لم تُرفع (الصيغ المقبولة JPG وPNG وWEBP حتى 4MB) — أرسلها للمكتب واتساب.",
+      req_ok_nophoto: "وصل الطلب للمكتب، لكن الصور لم تُرفع — أرسلها للمكتب واتساب.",
+      req_photo_big: "الصور أكبر من المسموح — اختر صورًا أقل (حتى 3) ثم أعد إرسال الطلب.",
       inactive: "استقبال البلاغات من هذه الصفحة متوقف مؤقتًا — تواصل مع المكتب مباشرة.",
     } as Record<string, string>,
     inactiveNote: (ph: string) => `الصفحة للاطلاع فقط حاليًا — للحوالات والصيانة تواصل مع المكتب مباشرة${ph ? ` على <span dir="ltr">${ph}</span>` : ""}.`,
@@ -78,6 +83,7 @@ const T = {
     newReq: "+ طلب صيانة جديد", rCat: "نوع المشكلة", rWhere: "مكانها", rIn: (ul: string) => `داخل ${ul}`, rCommon: "الأجزاء المشتركة",
     rDesc: "الوصف", rDescPh: "مثال: تسريب مياه تحت مغسلة المطبخ",
     urgent: `<b style="color:#A5322C">عاجل</b> — تسريب ماء، انقطاع كهرباء، مصعد متوقف، باب لا يُقفل`, reqBtn: "أرسل الطلب",
+    rPhotos: "صور المشكلة", rPhotosOpt: `اختياري — حتى ${TENANT_MAX_PHOTOS} صور`, rPhotosPick: "📷 أضف صورًا", sending: "جارٍ الإرسال…",
     reqH: "طلبات الصيانة", noReqs: "لا طلبات بعد. أبلغ عن أي عطل من هنا.",
     foot: (org: string, ph: string) => `هذه الصفحة خاصة بك وحدك — لا تشارك رابطها.<br>أي ملاحظة على الأرقام؟ تواصل مع ${org || "المكتب"}${ph ? ` (<span dir="ltr">${ph}</span>)` : ""}.<br>عبر منصة وثيق`,
     pageTitle: (prop: string) => `${prop} — صفحة المستأجر`, badge: "صفحة المستأجر", switchTo: "English", switchLang: "en",
@@ -99,6 +105,10 @@ const T = {
       req_text: "Describe the problem (3 to 1000 characters).",
       req_many: "You have 5 open requests — some need to be completed before opening a new one.",
       req_err: "Couldn't send the request right now — please try again shortly.",
+      req_ok_photo: "Your maintenance request and photos reached the office. You can follow its status here.",
+      req_ok_somephoto: "Your request reached the office, but some photos were not uploaded (JPG, PNG or WEBP up to 4MB) — please send them to the office on WhatsApp.",
+      req_ok_nophoto: "Your request reached the office, but the photos were not uploaded — please send them to the office on WhatsApp.",
+      req_photo_big: "The photos are too large — choose fewer photos (up to 3) and send the request again.",
       inactive: "Notices from this page are paused for now — please contact the office directly.",
     } as Record<string, string>,
     inactiveNote: (ph: string) => `This page is view-only for now — for transfers and maintenance, contact the office directly${ph ? ` at <span dir="ltr">${ph}</span>` : ""}.`,
@@ -124,6 +134,7 @@ const T = {
     newReq: "+ New maintenance request", rCat: "Problem type", rWhere: "Location", rIn: (_ul: string) => "Inside the unit", rCommon: "Common areas",
     rDesc: "Description", rDescPh: "e.g. Water leak under the kitchen sink",
     urgent: `<b style="color:#A5322C">Urgent</b> — water leak, power cut, lift stopped, door won't lock`, reqBtn: "Send request",
+    rPhotos: "Photos of the problem", rPhotosOpt: `optional — up to ${TENANT_MAX_PHOTOS} photos`, rPhotosPick: "📷 Add photos", sending: "Sending…",
     reqH: "Maintenance requests", noReqs: "No requests yet. Report any issue from here.",
     foot: (org: string, ph: string) => `This page is private to you — please do not share its link.<br>Any question about the figures? Contact ${org || "the office"}${ph ? ` (<span dir="ltr">${ph}</span>)` : ""}.<br>Powered by Watheq`,
     pageTitle: (prop: string) => `${prop} — Tenant page`, badge: "Tenant page", switchTo: "العربية", switchLang: "ar",
@@ -138,6 +149,7 @@ const T = {
 const FLASH_TONE: Record<string, string> = {
   claim_ok: "f-ok", claim_amount: "f-err", claim_date: "f-err", claim_ref: "f-err", claim_many: "f-warn", claim_norent: "f-warn", claim_err: "f-err",
   req_ok: "f-ok", req_bad: "f-err", req_text: "f-err", req_many: "f-warn", req_err: "f-err", inactive: "f-warn",
+  req_ok_photo: "f-ok", req_ok_somephoto: "f-warn", req_ok_nophoto: "f-warn", req_photo_big: "f-err",
 };
 export const TENANT_FLASH_CODES = new Set(Object.keys(FLASH_TONE));
 
@@ -296,7 +308,7 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
   const openReqs = reqs.filter((r) => r.status === "new" || r.status === "in_progress").length;
   const reqForm = !d.active ? "" : openReqs >= 5 ? `<div class="flash f-warn">${L.reqMany}</div>` : `
   <details class="more noprint"${reqs.length ? "" : " open"} style="margin-top:10px"><summary>${L.newReq}</summary>
-  <form method="post" action="${base}/request" data-once="1">
+  <form method="post" action="${base}/request" enctype="multipart/form-data" data-photos="1">
     <label class="f" for="rc">${L.rCat}</label>
     <select class="fld" id="rc" name="category" required>${L.cats.map((c) => `<option value="${esc(c.v)}">${esc(c.l)}</option>`).join("")}</select>
     <div class="f">${L.rWhere}</div>
@@ -304,7 +316,11 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
     <label class="f" for="rd">${L.rDesc}</label>
     <textarea class="fld" id="rd" name="description" rows="3" required minlength="3" maxlength="1000" placeholder="${L.rDescPh}"></textarea>
     <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:14px"><input type="checkbox" name="urgent" value="1" style="margin-top:5px"> <span>${L.urgent}</span></label>
-    <button class="btn b-deep" type="submit" style="width:100%;margin-top:12px">${L.reqBtn}</button>
+    <div class="f">${L.rPhotos} <span class="muted" style="font-weight:400">— ${L.rPhotosOpt}</span></div>
+    <label class="pick" style="position:relative;margin-top:0">${L.rPhotosPick}
+      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/*" multiple data-max="${TENANT_MAX_PHOTOS}" data-out="rp-out"></label>
+    <div class="muted" id="rp-out" aria-live="polite" style="min-height:1.2em"></div>
+    <button class="btn b-deep" type="submit" style="width:100%;margin-top:8px" data-busy="${L.sending}">${L.reqBtn}</button>
   </form></details>`;
   const reqBox = !d.active && !reqs.length ? "" : `
 <section class="card" id="req"><h2>${L.reqH}</h2>
@@ -322,9 +338,9 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
 
   const html = frame(L.pageTitle(p.name),
     topBar(org || null, p.name, `${esc(t.name)}${t.unit ? ` · ${esc(ul)} ${esc(t.unit)}` : ""}`, L.badge),
-    switcher + flash + inactive + status + contract + claimBox + pays + reqBox + foot, opts.nonce,
-    /* منع الإرسال المزدوج — السكربت الوحيد ويحمل nonce الاستجابة */
-    `(function(){document.querySelectorAll('form[data-once]').forEach(function(f){f.addEventListener('submit',function(e){if(f.dataset.s){e.preventDefault();return;}f.dataset.s='1';setTimeout(function(){f.querySelectorAll('button').forEach(function(x){x.disabled=true;});},0);});});})();`);
+    PICK_CSS + switcher + flash + inactive + status + contract + claimBox + pays + reqBox + foot, opts.nonce,
+    /* منع الإرسال المزدوج + (v133) ضغط صور الطلب قبل الإرسال — السكربت الوحيد ويحمل nonce الاستجابة */
+    PHOTO_FORM_SCRIPT);
   return lang === "en" ? html.replace('<html lang="ar" dir="rtl">', '<html lang="en" dir="ltr">') : html;
 }
 
