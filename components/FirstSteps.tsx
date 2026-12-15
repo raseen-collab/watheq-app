@@ -8,22 +8,9 @@
  * «أخفها» تُحفظ في هذا المتصفح فقط، مع تراجع.
  */
 import { useEffect, useMemo, useState } from "react";
-import { isVacant } from "@/lib/contracts";
 
-type T = { id: string; name?: string | null; status?: string | null; covered_by?: string | null; move_out_date?: string | null };
-type P = { id: string; is_demo?: boolean | null; tenants: T[] };
-
-export function firstStepsState(props: P[], payments: number | null) {
-  const real = props.filter((p) => !p.is_demo);
-  const occupied = real.flatMap((p) => p.tenants || []).filter((t) => String(t.name || "").trim() && !isVacant(t as any));
-  return {
-    show: real.length > 0 && payments === 0,
-    hasProp: real.length > 0,
-    hasTenant: occupied.length > 0,
-    hasPayment: (payments || 0) > 0,
-    realIds: real.map((p) => p.id),
-  };
-}
+import { firstStepsState, type FSProp as P } from "@/lib/first-steps";
+export { firstStepsState };
 
 const KEY = "wq_first_steps_hidden";
 
