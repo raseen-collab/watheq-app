@@ -14,6 +14,7 @@ import { arDate, openDoc, expenseVoucherHTML, type ExpenseVoucher } from "@/lib/
 import { EXPENSE_CATS, catIcon, catLabel, sumExpenses, PAID_BY, type ExpenseRow, type ExpenseCategory, type ExpenseTemplate } from "@/lib/expenses";
 import DateField from "@/components/DateField";
 import { systemGap } from "@/lib/friendlyError";
+import { expensePatch, revertOf, touchesVoucher } from "@/lib/expense-edit";
 
 const AR_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
 const ymLabel = (ym: string) => /^\d{4}-\d{2}$/.test(ym) ? `${AR_MONTHS[Number(ym.slice(5, 7)) - 1] || ym} ${ym.slice(0, 4)}` : ym;
@@ -39,7 +40,11 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
   const [tplOpen, setTplOpen] = useState(false);
   const [tplAdding, setTplAdding] = useState(false);
 
-  function flash(k: "ok" | "err", m: string) { setMsg({ k, m }); setTimeout(() => setMsg(null), 3500); }
+  function flash(k: "ok" | "err", m: string) {
+    setMsg({ k, m });
+    /* رسالة التعديل تبقى أطول ومعها «تراجع» */
+    setTimeout(() => { setMsg((cur) => (cur && cur.m === m ? null : cur)); setUndoEdit(null); }, 8000);
+  }
 
   async function loadTemplates() {
     const { data, error } = await supabase.from("expense_templates").select("*").eq("property_id", propertyId).order("created_at", { ascending: true });
@@ -108,8 +113,72 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
       .gte("spent_on", from).lte("spent_on", to)
       .order("spent_on", { ascending: false }).limit(500);
     if (error) { flash("err", friendly(error)); setRows([]); }
-    else setRows((data || []) as Row[]);
+    else { setRows((data || []) as Row[]); void loadVoids(((data || []) as Row[]).map((r) => r.id)); }
   }
+
+  /* (v137) تعديل المصروف + السندات الملغاة بالتعديل */
+  const [editRow, setEditRow] = useState<Row | null>(null);
+  type Void = { expense_id: string; voucher_no: string; replaced_by: string | null; reason: string; voided_at: string };
+  const [voids, setVoids] = useState<Record<string, Void[]>>({});
+  async function loadVoids(ids: string[]) {
+    if (!ids.length) { setVoids({}); return; }
+    const { data, error } = await supabase.from("expense_voucher_voids")
+      .select("expense_id,voucher_no,replaced_by,reason,voided_at").in("expense_id", ids).order("voided_at", { ascending: true });
+    if (error) return;   // قبل v137: لا سجل — بلا خطأ
+    const m: Record<string, Void[]> = {};
+    ((data || []) as Void[]).forEach((v) => { (m[v.expense_id] ||= []).push(v); });
+    setVoids(m);
+  }
+  function editFriendly(e: any) {
+    const t = String(e?.message || e);
+    if (/watheq_expense_edit_voucher|expense_voucher_voids/.test(t) && /(does not exist|schema cache|could not find)/i.test(t)) return systemGap("ExpensesModal:edit");
+    if (e?.code === "42501" || /permission|not authorized/i.test(t)) return "تعديل مصروف صدر له سند لصاحب المكتب أو المدير.";
+    return friendly(e);
+  }
+  /** يكتب التعديل: مباشرة، أو عبر إعادة إصدار السند إن مسّ المبلغ/التاريخ/المستلم */
+  async function writeEdit(x: Row, patch: Partial<Row>, reason?: string): Promise<Row> {
+    if (reason) {
+      const { data, error } = await supabase.rpc("watheq_expense_edit_voucher", { p_id: x.id, p_patch: patch, p_reason: reason });
+      if (error) throw error;
+      return data as Row;
+    }
+    const { data, error } = await supabase.from("expenses").update(patch).eq("id", x.id).select("*");
+    if (error) throw error;
+    const row = (data || [])[0] as Row | undefined;
+    if (!row) throw new Error("هذا الإجراء يحتاج صلاحية تسجيل المصروفات — اطلبه من صاحب المكتب.");
+    return row;
+  }
+  async function saveEdit(x: Row, d: Partial<Row>, reason?: string) {
+    const patch = expensePatch(x as any, d as any);
+    if (!Object.keys(patch).length) { setEditRow(null); return; }
+    /* سند صادر + تغيّر مبلغه أو تاريخه أو مستلمه = إعادة إصدار بسبب (النموذج يطلبه) */
+    if (touchesVoucher(x as any, patch) && !reason) { flash("err", "اكتب سبب التعديل — السند الحالي سيُلغى"); return; }
+    if (!touchesVoucher(x as any, patch)) reason = undefined;
+    const before = revertOf(x as any, patch);
+    setBusy(true);
+    try {
+      const row = await writeEdit(x, patch as Partial<Row>, reason);
+      const stay = String(row.spent_on || "").startsWith(ym);
+      setRows((rows || []).flatMap((r) => (r.id === row.id ? (stay ? [row] : []) : [r])));
+      setEditRow(null);
+      if (reason) void loadVoids((rows || []).map((r) => r.id));
+      const undo = async () => {
+        try {
+          /* التراجع عن إعادة إصدار يصدر سندًا ثالثًا: السند لا يعود برقمه — هذا ثمن عدم إعادة استعمال الأرقام */
+          const back = await writeEdit(row, before as Partial<Row>, reason ? `تراجع عن تعديل: ${reason}`.slice(0, 300) : undefined);
+          setRows((cur) => (cur || []).map((r) => (r.id === back.id ? back : r)));
+          if (reason) void loadVoids((rows || []).map((r) => r.id));
+          flash("ok", "رجع المصروف كما كان");
+        } catch (e) { flash("err", editFriendly(e)); }
+      };
+      setUndoEdit(() => undo);
+      flash("ok", reason
+        ? `عُدّل المصروف · أُلغي السند ${x.voucher_no}${row.voucher_no ? ` وصدر ${row.voucher_no}` : ""}`
+        : row.voucher_no && !x.voucher_no ? `حُفظ التعديل · صدر سند الصرف ${row.voucher_no}` : (stay ? "حُفظ التعديل" : "حُفظ التعديل — انتقل المصروف لشهر آخر"));
+      if (row.voucher_no && row.voucher_no !== x.voucher_no) printVoucher(row);
+    } catch (e) { flash("err", editFriendly(e)); } finally { setBusy(false); }
+  }
+  const [undoEdit, setUndoEdit] = useState<null | (() => Promise<void>)>(null);
   useEffect(() => { void load(ym); /* إعادة التحميل عند تغيير الشهر */ // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ym]);
   /* عند الفتح: ترحيل ما حلّ موعده ثم قوالب العقار — مرة واحدة */
@@ -193,6 +262,10 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
           <div className={`mt-3 rounded-lg border px-3 py-2 text-sm font-semibold ${
             msg.k === "ok" ? "bg-[#E6F4EC] border-[#B7DFC7] text-[#137a50]" : "bg-[#FBE9E7] border-[#F5C6C2] text-[#8f2b26]"}`}>
             {msg.m}
+            {msg.k === "ok" && undoEdit && (
+              <button type="button" className="underline underline-offset-4 ms-2 min-h-[44px] sm:min-h-0" disabled={busy}
+                onClick={async () => { const u = undoEdit; setUndoEdit(null); if (u) await u(); }}>تراجع</button>
+            )}
           </div>
         )}
 
@@ -272,8 +345,18 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                   {x.voucher_no
                     ? <button className="btn btn-ghost text-xs shrink-0" onClick={() => printVoucher(x)}>🧾 سند الصرف</button>
                     : <button className="btn btn-ghost text-xs shrink-0" onClick={() => setIssuing({ id: x.id, name: "", ref: "" })}>🧾 إصدار سند</button>}
+                  <button className="btn btn-ghost text-xs shrink-0" onClick={() => { setEditRow(x); setAdding(false); }}>✎ تعديل</button>
                   <button className="btn btn-ghost text-xs text-late shrink-0" onClick={() => remove(x)}>حذف</button>
                 </div>
+                {(voids[x.id] || []).map((v) => (
+                  <div key={v.voucher_no} className="text-[11px] text-muted mt-1">
+                    🚫 سند ملغى <span dir="ltr" className="font-mono">{v.voucher_no}</span>{v.replaced_by ? <> ← حلّ محله <span dir="ltr" className="font-mono">{v.replaced_by}</span></> : null} · {v.reason} · {arDate(String(v.voided_at).slice(0, 10))}
+                  </div>
+                ))}
+                {editRow?.id === x.id && (
+                  <ExpenseForm key={x.id} initial={x} selfMode={!!issuer?.self_managed} unitWord={unitWord} busy={busy} payeeHints={payeeHints || []}
+                    onCancel={() => setEditRow(null)} onSave={(d, reason) => saveEdit(x, d as Partial<Row>, reason)} />
+                )}
                 {issuing?.id === x.id && (
                   <div className="mt-2 grid sm:grid-cols-[1fr_180px_auto] gap-2 items-end border-t border-line pt-2">
                     <label className="block"><span className="block text-xs font-semibold mb-1">اسم المستلم</span>
@@ -284,7 +367,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                       <button className="btn btn-gold text-xs" disabled={busy || !issuing.name.trim()} onClick={issueVoucher}>إصدار</button>
                       <button className="btn btn-ghost text-xs" onClick={() => setIssuing(null)}>إلغاء</button>
                     </div>
-                    <p className="sm:col-span-3 text-[11px] text-muted">بعد الإصدار لا يُعدَّل المبلغ ولا التاريخ ولا المستلم — التصحيح بحذف المصروف وتسجيله من جديد.</p>
+                    <p className="sm:col-span-3 text-[11px] text-muted">بعد الإصدار يبقى السند كما هو؛ تعديل المبلغ أو التاريخ أو المستلم لاحقًا من «✎ تعديل» يلغيه ويصدر سندًا جديدًا.</p>
                   </div>
                 )}
               </div>
@@ -296,15 +379,31 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
   );
 }
 
-function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = false }: {
-  unitWord: string; busy: boolean; onSave: (d: Partial<ExpenseVoucher>) => void; onCancel: () => void; payeeHints: string[];
+function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = false, initial }: {
+  unitWord: string; busy: boolean; onSave: (d: Partial<ExpenseVoucher>, reason?: string) => void; onCancel: () => void; payeeHints: string[];
   /** (v128) «أدير أملاكي بنفسي»: لا مكتب يتحمّل أو يسترد — الحقلان بقيمتهما الافتراضية */
   selfMode?: boolean;
+  /** (v137) تعديل مصروف قائم: النموذج نفسه بقيمه */
+  initial?: Row | null;
 }) {
-  const [d, setD] = useState<any>({ category: "maintenance", amount: "", spent_on: today(), unit: "", note: "",
+  const editing = !!initial;
+  const hadVoucher = !!initial?.voucher_no;
+  const [d, setD] = useState<any>(initial ? {
+    category: initial.category || "maintenance", amount: String(initial.amount ?? ""), spent_on: initial.spent_on || today(),
+    unit: initial.unit || "", note: initial.note || "", billable: initial.billable !== false, paid_by: initial.paid_by || "collections",
+    status: initial.status === "due" ? "due" : "paid", vendor: initial.vendor || "", invoice_no: initial.invoice_no || "",
+    voucher: hadVoucher || !!initial.payee_name, payee_name: initial.payee_name || "", payee_ref: initial.payee_ref || "",
+  } : { category: "maintenance", amount: "", spent_on: today(), unit: "", note: "",
     billable: true, paid_by: "collections", status: "paid", vendor: "", invoice_no: "",
     voucher: false, payee_name: "", payee_ref: "" });
-  const ready = Number(d.amount) > 0 && !!d.spent_on && (!d.voucher || !!String(d.payee_name || "").trim());
+  const [reason, setReason] = useState("");
+  /* (v137) مصروف له سند: تغيير المبلغ أو التاريخ أو المستلم يلغي السند ويصدر جديدًا — بسبب مكتوب */
+  const coreChanged = hadVoucher && (
+    Math.abs(Number(d.amount) - Number(initial!.amount)) >= 0.005 || d.spent_on !== initial!.spent_on
+    || String(d.payee_name || "").trim() !== String(initial!.payee_name || "").trim()
+    || String(d.payee_ref || "").trim() !== String(initial!.payee_ref || "").trim());
+  const ready = Number(d.amount) > 0 && !!d.spent_on && (!d.voucher || !!String(d.payee_name || "").trim())
+    && (!coreChanged || reason.trim().length >= 3);
   return (
     <div className="mt-4 border border-line rounded-xl p-4 bg-paper space-y-3">
       <div>
@@ -367,7 +466,7 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
       {/* أمر صرف مع سند (v74): المبلغ يُسلَّم لشخص يُكتب اسمه يدويًا، ويصدر سند مرقّم للتوقيع */}
       <div className={`rounded-lg border p-3 ${d.voucher ? "border-gold bg-[#FBF1DF]" : "border-line bg-white"}`}>
         <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
-          <input type="checkbox" className="w-4 h-4" checked={!!d.voucher} onChange={(e) => setD({ ...d, voucher: e.target.checked, status: e.target.checked ? "paid" : d.status })} />
+          <input type="checkbox" className="w-4 h-4" checked={!!d.voucher} disabled={hadVoucher} onChange={(e) => setD({ ...d, voucher: e.target.checked, status: e.target.checked ? "paid" : d.status })} />
           🧾 إصدار سند صرف <span className="text-[11px] text-muted font-normal">— المبلغ سُلِّم لشخص ويوقّع على استلامه</span>
         </label>
         {d.voucher && (
@@ -381,6 +480,20 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
           </div>
         )}
       </div>
+      {hadVoucher && (
+        <div className={`rounded-lg border p-3 text-sm ${coreChanged ? "border-[#F5C6C2] bg-[#FBE9E7]" : "border-line bg-white"}`}>
+          <p className="leading-relaxed">
+            🧾 لهذا المصروف سند <b dir="ltr" className="font-mono">{initial!.voucher_no}</b>.{" "}
+            {coreChanged
+              ? <>تغيير المبلغ أو التاريخ أو المستلم <b>يلغي هذا السند</b> ويصدر سندًا جديدًا برقم جديد، ويبقى الملغى مسجّلًا بسببه. (لصاحب المكتب أو المدير)</>
+              : <>الملاحظة والتصنيف والمورّد تُعدَّل بلا مساس بالسند.</>}
+          </p>
+          {coreChanged && (
+            <label className="block mt-2"><span className="block text-xs font-semibold mb-1">سبب التعديل <span className="font-normal text-muted">— يُحفظ مع السند الملغى</span></span>
+              <input className="fld" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: كُتب اسم المستلم خطأ" /></label>
+          )}
+        </div>
+      )}
       <div className="flex gap-2 justify-end">
         <button className="btn btn-ghost text-sm" onClick={onCancel} disabled={busy}>إلغاء</button>
         <button className="btn btn-gold text-sm" disabled={!ready || busy}
@@ -393,8 +506,8 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
             paid_by: d.paid_by || "collections",
             status: d.voucher ? "paid" : d.status === "due" ? "due" : "paid",
             ...(d.voucher ? { payee_name: String(d.payee_name || "").trim(), payee_ref: String(d.payee_ref || "").trim() || null } : {}),
-          })}>
-          {busy ? "…" : d.voucher ? "تسجيل وإصدار السند" : "تسجيل"}
+          }, coreChanged ? reason.trim() : undefined)}>
+          {busy ? "…" : editing ? (coreChanged ? "حفظ وإصدار سند جديد" : (!hadVoucher && d.voucher ? "حفظ وإصدار السند" : "حفظ التعديل")) : d.voucher ? "تسجيل وإصدار السند" : "تسجيل"}
         </button>
       </div>
     </div>
