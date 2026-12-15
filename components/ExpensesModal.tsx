@@ -118,12 +118,13 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
 
   /* (v137) تعديل المصروف + السندات الملغاة بالتعديل */
   const [editRow, setEditRow] = useState<Row | null>(null);
-  type Void = { expense_id: string; voucher_no: string; replaced_by: string | null; reason: string; voided_at: string };
+  /* (v138) السجل نفسه: replaced_by = نفس الرقم ⇒ تعديل بنفس الرقم؛ غيره ⇒ إلغاء قديم (v137) */
+  type Void = { expense_id: string; voucher_no: string; replaced_by: string | null; rev?: number | null; reason: string; voided_at: string; prev_values?: Record<string, any> | null };
   const [voids, setVoids] = useState<Record<string, Void[]>>({});
   async function loadVoids(ids: string[]) {
     if (!ids.length) { setVoids({}); return; }
     const { data, error } = await supabase.from("expense_voucher_voids")
-      .select("expense_id,voucher_no,replaced_by,reason,voided_at").in("expense_id", ids).order("voided_at", { ascending: true });
+      .select("*").in("expense_id", ids).order("voided_at", { ascending: true });
     if (error) return;   // قبل v137: لا سجل — بلا خطأ
     const m: Record<string, Void[]> = {};
     ((data || []) as Void[]).forEach((v) => { (m[v.expense_id] ||= []).push(v); });
@@ -152,7 +153,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
     const patch = expensePatch(x as any, d as any);
     if (!Object.keys(patch).length) { setEditRow(null); return; }
     /* سند صادر + تغيّر مبلغه أو تاريخه أو مستلمه = إعادة إصدار بسبب (النموذج يطلبه) */
-    if (touchesVoucher(x as any, patch) && !reason) { flash("err", "اكتب سبب التعديل — السند الحالي سيُلغى"); return; }
+    if (touchesVoucher(x as any, patch) && !reason) { flash("err", "اكتب سبب تعديل السند"); return; }
     if (!touchesVoucher(x as any, patch)) reason = undefined;
     const before = revertOf(x as any, patch);
     setBusy(true);
@@ -164,7 +165,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
       if (reason) void loadVoids((rows || []).map((r) => r.id));
       const undo = async () => {
         try {
-          /* التراجع عن إعادة إصدار يصدر سندًا ثالثًا: السند لا يعود برقمه — هذا ثمن عدم إعادة استعمال الأرقام */
+          /* (v138) التراجع عن تعديل السند تعديلٌ ثانٍ بنفس الرقم — يبقى أثره في سجل السند */
           const back = await writeEdit(row, before as Partial<Row>, reason ? `تراجع عن تعديل: ${reason}`.slice(0, 300) : undefined);
           setRows((cur) => (cur || []).map((r) => (r.id === back.id ? back : r)));
           if (reason) void loadVoids((rows || []).map((r) => r.id));
@@ -173,9 +174,9 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
       };
       setUndoEdit(() => undo);
       flash("ok", reason
-        ? `عُدّل المصروف · أُلغي السند ${x.voucher_no}${row.voucher_no ? ` وصدر ${row.voucher_no}` : ""}`
+        ? (row.voucher_no === x.voucher_no ? `عُدّل السند ${x.voucher_no} بنفس رقمه · معدّل` : `عُدّل المصروف · أُلغي السند ${x.voucher_no}${row.voucher_no ? ` وصدر ${row.voucher_no}` : ""}`)
         : row.voucher_no && !x.voucher_no ? `حُفظ التعديل · صدر سند الصرف ${row.voucher_no}` : (stay ? "حُفظ التعديل" : "حُفظ التعديل — انتقل المصروف لشهر آخر"));
-      if (row.voucher_no && row.voucher_no !== x.voucher_no) printVoucher(row);
+      if (row.voucher_no && (row.voucher_no !== x.voucher_no || reason)) printVoucher(row);
     } catch (e) { flash("err", editFriendly(e)); } finally { setBusy(false); }
   }
   const [undoEdit, setUndoEdit] = useState<null | (() => Promise<void>)>(null);
@@ -338,7 +339,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                     <div className="text-sm font-semibold">{catLabel(x.category)}{x.unit ? ` — ${unitWord} ${x.unit}` : ""}</div>
                     <div className="text-xs text-muted">{arDate(x.spent_on)}{x.note ? ` · ${x.note}` : ""}{(x as any).recurring_id ? " · 🔁 شهري" : ""}{x.status === "due" ? " · مستحقة لم تُدفع" : ""}</div>
                     {x.voucher_no && (
-                      <div className="text-xs text-deep mt-0.5">🧾 سند <span dir="ltr" className="font-mono">{x.voucher_no}</span> · المستلم: <b>{x.payee_name}</b></div>
+                      <div className="text-xs text-deep mt-0.5">🧾 سند <span dir="ltr" className="font-mono">{x.voucher_no}</span>{Number((x as any).voucher_rev) > 0 ? <span className="text-late"> (معدّل)</span> : null} · المستلم: <b>{x.payee_name}</b></div>
                     )}
                   </div>
                   <div className="font-bold text-sm shrink-0">{sar(Number(x.amount))}</div>
@@ -348,9 +349,12 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                   <button className="btn btn-ghost text-xs shrink-0" onClick={() => { setEditRow(x); setAdding(false); }}>✎ تعديل</button>
                   <button className="btn btn-ghost text-xs text-late shrink-0" onClick={() => remove(x)}>حذف</button>
                 </div>
-                {(voids[x.id] || []).map((v) => (
-                  <div key={v.voucher_no} className="text-[11px] text-muted mt-1">
-                    🚫 سند ملغى <span dir="ltr" className="font-mono">{v.voucher_no}</span>{v.replaced_by ? <> ← حلّ محله <span dir="ltr" className="font-mono">{v.replaced_by}</span></> : null} · {v.reason} · {arDate(String(v.voided_at).slice(0, 10))}
+                {(voids[x.id] || []).map((v, i) => (
+                  <div key={`${v.voucher_no}-${i}`} className="text-[11px] text-muted mt-1">
+                    {v.replaced_by && v.replaced_by === v.voucher_no
+                      ? <>✎ عُدّل السند <span dir="ltr" className="font-mono">{v.voucher_no}</span>{v.prev_values ? <> · كان: {sar(Number(v.prev_values.amount))}{v.prev_values.payee_name ? `، المستلم ${v.prev_values.payee_name}` : ""}{v.prev_values.spent_on ? `، بتاريخ ${arDate(String(v.prev_values.spent_on))}` : ""}{v.prev_values.temp_no ? <> · الرقم المؤقت <span dir="ltr" className="font-mono">{v.prev_values.temp_no}</span> أُلغي</> : null}</> : null}</>
+                      : <>🚫 سند ملغى <span dir="ltr" className="font-mono">{v.voucher_no}</span>{v.replaced_by ? <> ← حلّ محله <span dir="ltr" className="font-mono">{v.replaced_by}</span></> : null}</>}
+                    {" "}· {v.reason} · {arDate(new Date(v.voided_at).toLocaleDateString("en-CA", { timeZone: "Asia/Riyadh" }))}
                   </div>
                 ))}
                 {editRow?.id === x.id && (
@@ -367,7 +371,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                       <button className="btn btn-gold text-xs" disabled={busy || !issuing.name.trim()} onClick={issueVoucher}>إصدار</button>
                       <button className="btn btn-ghost text-xs" onClick={() => setIssuing(null)}>إلغاء</button>
                     </div>
-                    <p className="sm:col-span-3 text-[11px] text-muted">بعد الإصدار يبقى السند كما هو؛ تعديل المبلغ أو التاريخ أو المستلم لاحقًا من «✎ تعديل» يلغيه ويصدر سندًا جديدًا.</p>
+                    <p className="sm:col-span-3 text-[11px] text-muted">بعد الإصدار يمكن تعديل المبلغ أو التاريخ أو المستلم من «✎ تعديل» بسبب مكتوب — يبقى نفس رقم السند ويُعلَّم «معدّل».</p>
                   </div>
                 )}
               </div>
@@ -485,11 +489,11 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
           <p className="leading-relaxed">
             🧾 لهذا المصروف سند <b dir="ltr" className="font-mono">{initial!.voucher_no}</b>.{" "}
             {coreChanged
-              ? <>تغيير المبلغ أو التاريخ أو المستلم <b>يلغي هذا السند</b> ويصدر سندًا جديدًا برقم جديد، ويبقى الملغى مسجّلًا بسببه. (لصاحب المكتب أو المدير)</>
+              ? <>تغيير المبلغ أو التاريخ أو المستلم <b>يُعدّل هذا السند بنفس رقمه</b>، ويُطبع عليه «معدّل» مع التاريخ، وتبقى القيم السابقة والسبب في سجل السند. (لصاحب المكتب أو المدير)</>
               : <>الملاحظة والتصنيف والمورّد تُعدَّل بلا مساس بالسند.</>}
           </p>
           {coreChanged && (
-            <label className="block mt-2"><span className="block text-xs font-semibold mb-1">سبب التعديل <span className="font-normal text-muted">— يُحفظ مع السند الملغى</span></span>
+            <label className="block mt-2"><span className="block text-xs font-semibold mb-1">سبب التعديل <span className="font-normal text-muted">— يُحفظ في سجل السند</span></span>
               <input className="fld" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: كُتب اسم المستلم خطأ" /></label>
           )}
         </div>
@@ -507,7 +511,7 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
             status: d.voucher ? "paid" : d.status === "due" ? "due" : "paid",
             ...(d.voucher ? { payee_name: String(d.payee_name || "").trim(), payee_ref: String(d.payee_ref || "").trim() || null } : {}),
           }, coreChanged ? reason.trim() : undefined)}>
-          {busy ? "…" : editing ? (coreChanged ? "حفظ وإصدار سند جديد" : (!hadVoucher && d.voucher ? "حفظ وإصدار السند" : "حفظ التعديل")) : d.voucher ? "تسجيل وإصدار السند" : "تسجيل"}
+          {busy ? "…" : editing ? (coreChanged ? "حفظ وتعديل السند" : (!hadVoucher && d.voucher ? "حفظ وإصدار السند" : "حفظ التعديل")) : d.voucher ? "تسجيل وإصدار السند" : "تسجيل"}
         </button>
       </div>
     </div>
