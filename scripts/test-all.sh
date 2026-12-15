@@ -81,6 +81,7 @@ npx esbuild lib/tenantPortal.ts --bundle --format=cjs --platform=node --alias:@=
 npx esbuild lib/trust.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/trust.js
 npx esbuild lib/accounting-export.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/acctExport.js
 npx esbuild lib/integrity.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/integrity.js
+npx esbuild lib/monthly-review.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/monthly-review.js
 npx esbuild lib/hoaMoney.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/hoaMoney.js
 npx esbuild lib/hoaPortal.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/hoaPortal.js
 npx esbuild lib/hijri.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/hijri.js

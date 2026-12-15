@@ -85,6 +85,8 @@ export default function DashboardShell({
         { href: "/dashboard/property/ledger", label: "📒 حسابات المكتب" },
         { href: "/dashboard/property/custody", label: "🧰 العهد" },
         { href: "/dashboard/health", label: "🔍 فحص البيانات" },
+        /* (v136) مراجعة الشهر: ما يحتاج نظرة في شهر + ملخّص حساباته — بجوار فحص البيانات */
+        { href: "/dashboard/review", label: "🗓️ مراجعة الشهر" },
         { href: "/dashboard/property/listings", label: "📋 المعروضات" },
         { href: "/dashboard/property/import", label: "📥 رفع Excel" },
         { href: "/dashboard/property/advisor", label: "🧠 المستشار" },
