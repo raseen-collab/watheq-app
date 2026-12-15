@@ -35,6 +35,6 @@ t("zip UTF-8 flag set (bit 11)", (flags & 0x800) !== 0);
 
 t("audit subject payment", auditSubject({ new_row: { property_id: "p1", receipt_no: "RC-00012", amount: 1200 } }, { p1: "برج النخيل" }) === "برج النخيل — RC-00012 — 1,200 ريال");
 t("audit subject tenant update merges old", auditSubject({ old_row: { property_id: "p1", unit: "12", name: "محمد", phone: "05" }, new_row: { phone: "06" } }, { p1: "ع" }) === "ع — وحدة 12 — محمد");
-t("audit tables arabic", AUDIT_TABLE_AR.payments === "الدفعات" && Object.keys(AUDIT_TABLE_AR).length === 26);
+t("audit tables arabic", AUDIT_TABLE_AR.payments === "الدفعات" && Object.keys(AUDIT_TABLE_AR).length === 27 && AUDIT_TABLE_AR.property_docs === "مستندات العقار");
 console.log(`${ok} ✓ · ${bad} ✗`);
 process.exit(bad ? 1 : 0);

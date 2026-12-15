@@ -166,17 +166,21 @@ export async function tgSetCommands() {
       { command: "summary", description: "ملخّص شامل" },
       { command: "menu", description: "القائمة الرئيسية" },
       { command: "help", description: "المساعدة" },
+      { command: "support", description: "🛟 الدعم الفني" },
     ],
   });
 }
 
+/** (v130) أنواع التحديثات: رسائل البوت + «تليجرام للأعمال» (رسائل الحساب الشخصي المربوط بالبوت) */
+export const TG_UPDATES = ["message", "callback_query", "business_connection", "business_message"];
+
 /** ربط الـ webhook بالسيرفر (يُستدعى مرة واحدة من /api/telegram/setup) */
-export async function tgSetWebhook(url: string, secret: string) {
+export async function tgSetWebhook(url: string, secret: string, dropPending = true) {
   return call("setWebhook", {
     url,
     secret_token: secret,
-    allowed_updates: ["message", "callback_query"],
-    drop_pending_updates: true,
+    allowed_updates: TG_UPDATES,
+    drop_pending_updates: dropPending,
   });
 }
 
@@ -215,4 +219,43 @@ export const navButtons = (): TgKeyboard => [
     { text: "⚠️ المتأخرات", callback_data: "cmd:late" },
   ],
   [{ text: "📊 ملخّص شامل", callback_data: "cmd:summary" }],
+  [{ text: "🛟 الدعم الفني", callback_data: "cs:start" }],
 ];
+
+
+/* ======================= (v130) تليجرام للأعمال =======================
+   عبيد يربط بوت وثيق بحسابه الشخصي (الإعدادات ← تليجرام للأعمال ← روبوتات المحادثة)،
+   فتصل رسائل عملائه للبوت ويرد عنه موظف الدعم الآلي. */
+
+/** رد من الحساب الشخصي عبر اتصال الأعمال — نص عادي بلا HTML */
+export async function tgSendBusiness(connectionId: string, chatId: string | number, text: string) {
+  const parts = splitTelegram(text);
+  let last: any = null;
+  for (const part of parts) {
+    last = await call("sendMessage", { business_connection_id: connectionId, chat_id: chatId, text: part, disable_web_page_preview: true });
+    if (!last?.ok) return last;
+  }
+  return last;
+}
+
+/** صاحب اتصال الأعمال وصلاحياته */
+export async function tgGetBusinessConnection(connectionId: string) {
+  return call("getBusinessConnection", { business_connection_id: connectionId });
+}
+
+/**
+ * ربط تلقائي لأنواع التحديثات الجديدة: الـ webhook كان مضبوطًا على الرسائل والأزرار فقط،
+ * فرسائل «تليجرام للأعمال» لا تصل. أول تحديث بعد النشر يفحص ويصلح — بلا إسقاط المعلّق.
+ */
+let webhookChecked = false;
+export async function tgEnsureWebhookUpdates(secret: string) {
+  if (webhookChecked) return;
+  webhookChecked = true;
+  const info: any = await call("getWebhookInfo", {});
+  const url = info?.result?.url;
+  const have: string[] = info?.result?.allowed_updates || [];
+  if (!info?.ok || !url) return;
+  if (TG_UPDATES.every((u) => have.includes(u))) return;
+  await tgSetWebhook(url, secret, false);
+  await tgSetCommands();
+}
