@@ -33,6 +33,8 @@ export type SandboxStore = {
   /** (v131) دفتر العهد — تُنشأ عند أول قيد */
   custody_funds?: Row[];
   custody_entries?: Row[];
+  /** (v134) مستندات العقار — صفوف فقط (لا تخزين في التجربة) */
+  property_docs?: Row[];
 };
 
 /** شرط واحد من or(): eq/neq/gt/lt/gte/lte/ilike/like/is — والمجهول متحقق */

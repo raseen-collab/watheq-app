@@ -25,6 +25,7 @@ npx esbuild lib/contract-state.ts lib/contracts.ts --bundle --format=cjs --platf
 npx esbuild lib/contracts.ts  --bundle --format=cjs --platform=node --outfile=/tmp/c.js    --alias:@=.
 npx esbuild lib/contracts.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/contracts.js
 npx esbuild lib/custody.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/custody.js
+npx esbuild lib/property-docs.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/propertyDocs.js
 npx esbuild lib/setup-request.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/setupRequest.js
 npx esbuild lib/ejar.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/ejar.js
 npx esbuild lib/first-steps.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/firstSteps.js

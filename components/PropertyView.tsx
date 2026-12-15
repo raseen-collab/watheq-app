@@ -37,6 +37,7 @@ import DemoGuide from "@/components/DemoGuide";
 import DebtFollowUp from "@/components/DebtFollowUp";
 import UnitInvoicesModal from "@/components/UnitInvoicesModal";
 import TenantFilesModal from "@/components/TenantFilesModal";
+import PropertyDocsModal from "@/components/PropertyDocsModal";
 import CollectionStatementModal from "@/components/CollectionStatementModal";
 import DueListModal from "@/components/DueListModal";
 import ExpensesModal from "@/components/ExpensesModal";
@@ -1870,6 +1871,25 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const [invoicesFor, setInvoicesFor] = useState<Tenant | null>(null);
   /* (v106) مستندات وصور ملف المستأجر */
   const [filesFor, setFilesFor] = useState<Tenant | null>(null);
+  /* (v134) 📁 مستندات العقار — لكل عقار: الصك والمخططات والرخص… وعددها في رأس العقار */
+  const [docsOpen, setDocsOpen] = useState(false);
+  const [docCounts, setDocCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const pid = activeId;
+    if (!pid || docCounts[pid] !== undefined) return;
+    let off = false;
+    (async () => {
+      try {
+        const { count, data, error } = await supabase.from("property_docs").select("id", { count: "exact", head: true })
+          .eq("property_id", pid).is("archived_at", null);
+        if (error || off) return;   // قبل ترحيل v134 لا جدول — لا شارة، بلا خطأ
+        setDocCounts((m) => ({ ...m, [pid]: typeof count === "number" ? count : (data || []).length }));
+      } catch { /* الشارة ثانوية */ }
+    })();
+    return () => { off = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, supabase]);
+  const docCount = activeId ? docCounts[activeId] || 0 : 0;
   const [collOpen, setCollOpen] = useState(false);
   const [dueOpen, setDueOpen] = useState(false);
   /* خطأ الحفظ يُعرض داخل النموذج لا إشعارًا عائمًا في أعلى الصفحة: على
@@ -2579,6 +2599,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={refreshNow} disabled={refreshing}
           aria-label={`تحديث البيانات${syncedAt ? ` — آخر تحديث ${syncedAt}` : ""}`} title={`تحديث البيانات من السيرفر (بعد تسجيل دفعة من البوت أو من موظف آخر)${syncedAt ? ` · آخر تحديث ${syncedAt}` : ""}`}>{refreshing ? "…" : "↻"}{syncedAt && <span className="max-sm:hidden ms-1.5 text-[11px] text-muted font-normal">{syncedAt}</span>}</button>
         {isManager && <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span></button>}
+        {/* (v134) مستندات العقار — أيقونة بشارة العدد على الجوال */}
+        <button type="button" className="btn btn-ghost text-sm px-3 relative max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={() => setDocsOpen(true)}
+          title="مستندات العقار: الصك، المخططات، الرخص، التأمين…" aria-label={`مستندات العقار${docCount ? ` (${docCount})` : ""}`}>📁<span className="max-sm:hidden"> مستندات العقار</span>
+          {docCount > 0 && <span aria-hidden className="max-sm:absolute max-sm:-top-1.5 max-sm:-start-1.5 sm:ms-1 min-w-[1.25rem] h-5 px-1 rounded-full bg-deep text-goldSoft text-[11px] font-bold leading-5 text-center tabular-nums">{docCount}</span>}
+        </button>
         {/* التجربة العامة بلا جلسة: الروابط إلى صفحات اللوحة تنتهي في /login —
             نفتح دعوة التسجيل بدلها كبقية الأفعال المحجوبة في التجربة (30 سبتمبر 2026) */}
         {items.length > 1 && <Link href="/dashboard/property/overview" className="btn btn-ghost text-sm max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" title="كل العقارات في صفحة واحدة" aria-label="نظرة عامة على كل العقارات"
@@ -2892,6 +2917,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               <div className="sm:hidden">
                 <MenuBtn label={<><span aria-hidden className="me-1">🧰</span>أدوات</>} items={[
                   { sep: "مستندات" },
+                { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
                 { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
                 { label: "كشف المستحقات (للمحصّل)", run: () => setDueOpen(true) },
                 { label: "عرض سعر لمستأجر محتمل", run: () => setQuoteOpen(true) },
@@ -2919,6 +2945,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               </div>
               <div className="hidden sm:contents">
               <MenuBtn label={<><span aria-hidden className="me-1">📄</span>مستندات</>} items={[
+                { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
                 { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
                 { label: "كشف المستحقات (للمحصّل)", run: () => setDueOpen(true) },
                 { label: "عرض سعر لمستأجر محتمل", run: () => setQuoteOpen(true) },
@@ -3566,6 +3593,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} officeVat={officeVatNo} onClose={() => setDebtOpen(false)} />}
       {invoicesFor && active && <UnitInvoicesModal tenant={invoicesFor} property={active} issuer={issuer} db={db}
         canIssue={may("issue_invoices")} onClose={() => setInvoicesFor(null)} />}
+      {docsOpen && active && <PropertyDocsModal property={{ id: active.id, name: active.name }} canEdit={may("edit_tenants")} selfManaged={selfMode}
+        demo={demo || !!(active as any)?.is_demo} db={supabase} onClose={() => setDocsOpen(false)}
+        onCount={(n) => { const pid = active.id; setDocCounts((m) => (m[pid] === n ? m : { ...m, [pid]: n })); }} />}
       {filesFor && <TenantFilesModal tenant={filesFor} propertyName={active?.name} canEdit={may("edit_tenants")} demo={demo || !!(active as any)?.is_demo} onClose={() => setFilesFor(null)} />}
       {hasDemo && !demo && <DemoGuide onEvent={onGuideEvent} />}
       {stmtOpen && active && <PropertyStatementModal propertyName={active.name} onClose={() => setStmtOpen(false)} onIssue={openPropertyStatement} />}
