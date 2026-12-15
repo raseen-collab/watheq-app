@@ -55,6 +55,7 @@ export const AUDIT_TABLE_AR: Record<string, string> = {
   listings: "المعروضات", listing_shows: "عرض على", seeker_requests: "طلبات الباحثين",
   associations: "الجمعيات", owners: "ملاك الجمعيات", association_notes: "سجل الجمعيات", association_expenses: "مصروفات الجمعيات",
   association_budgets: "ميزانيات الجمعيات", hoa_documents: "مستندات الجمعيات", hoa_requests: "طلبات الملاك", hoa_payment_claims: "بلاغات حوالات الملاك",
+  property_docs: "مستندات العقار",
 };
 
 /** وصف قصير للسطر المتأثر: «برج النخيل — شقة 12 — محمد» أو «سند RC-00012 — 1,200» */

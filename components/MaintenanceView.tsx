@@ -24,16 +24,20 @@ import {
   expenseNote, photoDir, PHOTO_BUCKET, MAX_PHOTOS_PER_SIDE,
   type Vendor, VENDOR_SPECIALTY, vendorsFor, cleanVendor,
 } from "@/lib/maintenance";
+import { type TechLinkRow, techLinkState, techLinkText, techLinkUrl, photoWho, TECH_LINK_DAYS } from "@/lib/techLink";
+import { unitWordFor } from "@/lib/domain";
 
 type Prop = { id: string; name: string };
 type Tenant = { id: string; property_id: string; name: string; unit: string | null; phone: string | null; status?: string | null };
 type LogRow = { action: string; detail: any; created_at: string };
+type Notify = (k: "ok" | "err", m: string, act?: { l: string; run: () => void }) => void;
+const TECH_COLS = "id,request_id,token,expires_at,revoked_at,used_at,show_tenant_phone,tech_note,views,last_seen_at,created_at";
 
 const NEEDS = /does not exist|schema cache|Could not find/i;
 function friendly(e: any): string {
   const m = String(e?.message || e || "");
   if (/not authorized|row-level security|violates/i.test(m)) return "هذا الإجراء يحتاج صلاحية أعلى — اطلبه من صاحب المكتب.";
-  if (/watheq_tenant_request_(create|update|link_expense)|maintenance-photos|bucket/i.test(m) && /not.*found|does not exist|Could not find/i.test(m))
+  if (/watheq_tenant_request_(create|update|link_expense)|watheq_tech_link|maintenance_tech_links|maintenance-photos|bucket/i.test(m) && /not.*found|does not exist|Could not find/i.test(m))
     return systemGap("MaintenanceView:35");
   if (NEEDS.test(m) && /tenant_requests|tenant_portal/i.test(m)) return systemGap("MaintenanceView:36");
   return m || "حدث خطأ — أعد المحاولة";
@@ -68,7 +72,9 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [finishing, setFinishing] = useState<MaintRequest | null>(null);
-  const [toast, setToast] = useState<{ k: "ok" | "err"; m: string } | null>(null);
+  const [toast, setToast] = useState<{ k: "ok" | "err"; m: string; act?: { l: string; run: () => void } } | null>(null);
+  /* (v133) روابط الفنيين — آخر رابط لكل طلب. null = الجدول غير موجود بعد (لا يظهر شيء) */
+  const [techLinks, setTechLinks] = useState<Record<string, TechLinkRow> | null>(null);
   /* (v94) دليل الفنيين — null = الجدول غير موجود بعد (لا يظهر شيء) */
   const [vendors, setVendors] = useState<Vendor[] | null>(null);
   const [vendorsOpen, setVendorsOpen] = useState(false);
@@ -78,7 +84,12 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
   const canWork = may("edit_tenants") || may("record_payments");   // «edit_units» ليست مفتاحًا في الصلاحيات
   const canExpense = may("manage_expenses");
 
-  function notify(k: "ok" | "err", m: string) { setToast({ k, m }); setTimeout(() => setToast(null), 4500); }
+  const notify: Notify = (k, m, act) => {
+    const t = { k, m, act };
+    setToast(t);
+    /* إشعار فيه «تراجع» يبقى أطول — ويُغلق فقط إن كان هو نفسه الظاهر */
+    setTimeout(() => setToast((cur) => (cur === t ? null : cur)), act ? 9000 : 4500);
+  };
 
   async function load() {
     setLoadErr(null);
@@ -102,7 +113,16 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
     if (r.error) { setLoadErr(friendly(r.error)); setRows([]); return; }
     setRows((r.data || []) as MaintRequest[]);
     void loadVendors(o.officeId);
+    void loadTechLinks(o.officeId);
   }
+  async function loadTechLinks(oid: string) {
+    const q = await db.from("maintenance_tech_links").select(TECH_COLS).eq("user_id", oid).order("created_at", { ascending: true }).limit(2000);
+    if (q.error) { setTechLinks(null); return; }
+    const m: Record<string, TechLinkRow> = {};
+    for (const l of (q.data || []) as TechLinkRow[]) m[l.request_id] = l;   // الأحدث يغلب
+    setTechLinks(m);
+  }
+  function setTechLink(l: TechLinkRow) { setTechLinks((cur) => ({ ...(cur || {}), [l.request_id]: l })); }
   async function loadVendors(oid: string) {
     const v = await db.from("maintenance_vendors").select("id,name,phone,specialty,notes,active").eq("user_id", oid).order("name");
     setVendors(v.error ? null : ((v.data || []) as Vendor[]));
@@ -232,7 +252,8 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
               open={openId === r.id} onToggle={() => setOpenId(openId === r.id ? null : r.id)}
               onStart={() => void quickStart(r)} onFinish={() => setFinishing(r)}
               onStatus={(s, n) => setStatus(r, s, n)} onPatch={(p) => patch(r.id, p)} db={db} notify={notify}
-              vendors={vendors} onManageVendors={() => setVendorsOpen(true)} />
+              vendors={vendors} onManageVendors={() => setVendorsOpen(true)}
+              techLink={techLinks ? techLinks[r.id] || null : undefined} onTechLink={setTechLink} />
           ))}
         </div>
       )}
@@ -253,8 +274,12 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
       )}
 
       {toast && (
-        <div role="status" className={`fixed bottom-4 inset-x-4 sm:inset-x-auto sm:start-1/2 sm:-translate-x-1/2 z-[60] rounded-xl px-4 py-3 text-sm font-semibold shadow-lg ${toast.k === "ok" ? "bg-deep text-white" : "bg-late text-white"}`}>
-          {toast.m}
+        <div role="status" className={`fixed bottom-4 inset-x-4 sm:inset-x-auto sm:start-1/2 sm:-translate-x-1/2 z-[60] rounded-xl px-4 py-3 text-sm font-semibold shadow-lg flex items-center gap-3 ${toast.k === "ok" ? "bg-deep text-white" : "bg-late text-white"}`}>
+          <span className="flex-1">{toast.m}</span>
+          {toast.act && (
+            <button className="shrink-0 rounded-lg bg-white/15 hover:bg-white/25 px-3 min-h-[36px] underline underline-offset-2"
+              onClick={() => { const a = toast.act!; setToast(null); a.run(); }}>{toast.act.l}</button>
+          )}
         </div>
       )}
     </div>
@@ -262,12 +287,14 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
 }
 
 // ─── البطاقة ─────────────────────────────────────────────────────
-function ReqCard({ r, today, office, v79, canWork, canExpense, property, tenant, org, open, onToggle, onStart, onFinish, onStatus, onPatch, db, notify, vendors, onManageVendors }: {
+function ReqCard({ r, today, office, v79, canWork, canExpense, property, tenant, org, open, onToggle, onStart, onFinish, onStatus, onPatch, db, notify, vendors, onManageVendors, techLink, onTechLink }: {
   r: MaintRequest; today: string; office: string | null; v79: boolean; canWork: boolean; canExpense: boolean;
   property: string; tenant: Tenant | null; org: string | null; open: boolean; onToggle: () => void;
   onStart: () => void; onFinish: () => void; onStatus: (s: MaintStatus, note?: string | null) => Promise<boolean>;
-  onPatch: (p: Partial<MaintRequest>) => void; db: any; notify: (k: "ok" | "err", m: string) => void;
+  onPatch: (p: Partial<MaintRequest>) => void; db: any; notify: Notify;
   vendors: Vendor[] | null; onManageVendors: () => void;
+  /** undefined = الميزة غير مفعّلة (قبل v133) · null = لا رابط لهذا الطلب */
+  techLink?: TechLinkRow | null; onTechLink: (l: TechLinkRow) => void;
 }) {
   const meta = STATUS_META[r.status] || STATUS_META.new;
   const ci = catIcon(r.category);
@@ -302,6 +329,8 @@ function ReqCard({ r, today, office, v79, canWork, canExpense, property, tenant,
           </span>
           {r.source === "office" && <span className="text-[11.5px] rounded-md bg-paper2 text-muted px-2 py-0.5">سجّله المكتب</span>}
           {r.tech_name && <span className="text-[11.5px] rounded-md bg-[#E6F0FA] text-[#1F4F80] px-2 py-0.5">👷 {r.tech_name}</span>}
+          {techLink && techLinkState(techLink, r.status) === "ok" && <span className="text-[11.5px] rounded-md bg-[#EEE9F8] text-[#4B3A8A] px-2 py-0.5">🔗 أُرسل رابط للفني</span>}
+          {techLink?.used_at && <span className="text-[11.5px] rounded-md bg-[#E3F4EA] text-paid px-2 py-0.5">✅ أنجزه الفني عبر الرابط</span>}
           {r.visit_date && <span className="text-[11.5px] rounded-md bg-[#E6F0FA] text-[#1F4F80] px-2 py-0.5 inline-flex items-center gap-1"><Icon name="calendar" size={12} /> {shortDate(r.visit_date)}</span>}
           {r.cost != null && <span className="text-[11.5px] rounded-md bg-[#E3F4EA] text-paid px-2 py-0.5 tabular-nums">💰 {sar(Number(r.cost))} ريال</span>}
         </div>
@@ -326,6 +355,7 @@ function ReqCard({ r, today, office, v79, canWork, canExpense, property, tenant,
       {open && (
         <div className="border-t border-line bg-paper/60 p-4 ps-5 grid gap-4 lg:grid-cols-2">
           {v79 && <TechPanel r={r} canWork={canWork} property={property} tenant={tenant} org={org} db={db} notify={notify} onPatch={onPatch} vendors={vendors} onManageVendors={onManageVendors} />}
+          {v79 && techLink !== undefined && <TechLinkPanel r={r} link={techLink} canWork={canWork} property={property} org={org} db={db} notify={notify} onLink={onTechLink} />}
           {v79 && office && <PhotosPanel r={r} office={office} canWork={canWork} db={db} />}
           {canWork && <StatusPanel r={r} onStatus={onStatus} notify={notify} />}
           {v79 && <CostPanel r={r} canWork={canWork} canExpense={canExpense} onFinish={onFinish} />}
@@ -341,7 +371,7 @@ const panelH = "text-sm font-bold text-deep mb-2.5 inline-flex items-center gap-
 
 function TechPanel({ r, canWork, property, tenant, org, db, notify, onPatch, vendors, onManageVendors }: {
   r: MaintRequest; canWork: boolean; property: string; tenant: Tenant | null; org: string | null; db: any;
-  notify: (k: "ok" | "err", m: string) => void; onPatch: (p: Partial<MaintRequest>) => void;
+  notify: Notify; onPatch: (p: Partial<MaintRequest>) => void;
   vendors: Vendor[] | null; onManageVendors: () => void;
 }) {
   const [d, setD] = useState({ priority: r.priority || "normal", tech_name: r.tech_name || "", tech_phone: r.tech_phone || "", visit_date: r.visit_date || "" });
@@ -402,7 +432,103 @@ function TechPanel({ r, canWork, property, tenant, org, db, notify, onPatch, ven
   );
 }
 
-type Shot = { path: string; url: string; side: "before" | "after" };
+/* ============================================================
+ * (14 ديسمبر 2026) «رابط الفني» — schema-v133
+ * صفحة بلا حساب للفني لهذا الطلب وحده: يرفع صور قبل/بعد ويضغط «تم الإنجاز»
+ * فيُغلق الطلب بالانتقال نفسه الذي هنا. رابط نشط واحد · ينتهي بعد 14 يومًا أو بإغلاق الطلب.
+ * الإلغاء فوري مع «تراجع» في الإشعار (يعود الرابط نفسه فلا يحتاج الفني رسالة جديدة).
+ * ============================================================ */
+function TechLinkPanel({ r, link, canWork, property, org, db, notify, onLink }: {
+  r: MaintRequest; link: TechLinkRow | null; canWork: boolean; property: string; org: string | null; db: any;
+  notify: Notify; onLink: (l: TechLinkRow) => void;
+}) {
+  const [showPhone, setShowPhone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const st = link ? techLinkState(link, r.status) : null;
+  const url = link && st === "ok" ? techLinkUrl(origin, link.token || "") : "";
+  const open = r.status === "new" || r.status === "in_progress";
+  const unitWord = unitWordFor(null, null);
+  const waText = url ? techLinkText(r, { property, url, org, unitWord }) : "";
+
+  async function create() {
+    setBusy(true);
+    const { data, error } = await db.rpc("watheq_tech_link_create", { p_request: r.id, p_show_tenant_phone: showPhone, p_days: TECH_LINK_DAYS });
+    setBusy(false);
+    if (error || !data?.token) return notify("err", friendly(error || "تعذّر إنشاء الرابط"));
+    onLink({ id: data.id, request_id: r.id, token: data.token, expires_at: data.expires_at, revoked_at: null, used_at: null,
+      show_tenant_phone: !!data.show_tenant_phone, views: 0, last_seen_at: null, created_at: new Date().toISOString() });
+    notify("ok", "جاهز ✓ — انسخ الرابط أو أرسله للفني واتساب.");
+  }
+  async function restore(l: TechLinkRow) {
+    const { data, error } = await db.rpc("watheq_tech_link_restore", { p_link: l.id });
+    if (error) return notify("err", friendly(error));
+    onLink({ ...l, revoked_at: null, token: data?.token || l.token });
+    notify("ok", "أُعيد الرابط — يعمل عند الفني كما كان.");
+  }
+  async function revoke() {
+    if (!link) return;
+    setBusy(true);
+    const { data, error } = await db.rpc("watheq_tech_link_revoke", { p_link: link.id });
+    setBusy(false);
+    if (error) return notify("err", friendly(error));
+    const before = link;
+    onLink({ ...link, revoked_at: data?.revoked_at || new Date().toISOString() });
+    notify("ok", "أُلغي رابط الفني — لم يعد يفتح.", { l: "تراجع", run: () => void restore(before) });
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch { window.prompt("انسخ الرابط:", url); }
+  }
+
+  return (
+    <section className={panel} data-testid="tech-link">
+      <h4 className={panelH}><Icon name="link" size={16} /> رابط الفني</h4>
+      {link?.used_at ? (
+        <div className="rounded-lg border border-[#BFE3CD] bg-[#E3F4EA] text-paid px-3 py-2 text-sm">
+          <b>✅ أنجزه الفني عبر الرابط</b> <span className="text-[12px]">· {shortDate(riyadhDate(link.used_at))}</span>
+          {link.tech_note && <div className="text-ink text-[13px] mt-1 break-words">ملاحظته: {link.tech_note}</div>}
+        </div>
+      ) : url ? (
+        <div className="space-y-2">
+          <div dir="ltr" className="text-[12px] font-mono break-all text-deep bg-paper2 border border-line rounded-lg p-2 select-all">{url}</div>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn btn-ghost text-sm" onClick={() => void copy()}>{copied ? "نُسخ ✓" : "📋 نسخ"}</button>
+            <button className="btn btn-ghost text-sm" onClick={() => openExternal(waLink(r.tech_phone || "", waText))}
+              title={r.tech_phone ? `إلى ${r.tech_name || r.tech_phone}` : "اختر الفني من واتساب"}>
+              <Icon name="whatsapp" size={15} /> {r.tech_phone ? "أرسل للفني" : "أرسل واتساب"}
+            </button>
+            <a className="btn btn-ghost text-sm" href={url} target="_blank" rel="noreferrer">معاينة</a>
+          </div>
+          <p className="text-[11.5px] text-muted leading-relaxed">
+            صالح حتى {shortDate(riyadhDate(link!.expires_at))} أو حتى يُغلق الطلب · {link!.last_seen_at ? `فتحه الفني آخر مرة ${shortDate(riyadhDate(link!.last_seen_at))}` : "لم يُفتح بعد"}
+            {" · "}{link!.show_tenant_phone ? "يرى جوال المستأجر" : "لا يرى جوال المستأجر"}
+          </p>
+          {canWork && <button className="btn btn-ghost text-xs text-late" disabled={busy} onClick={() => void revoke()}>{busy ? "…" : "إلغاء الرابط"}</button>}
+        </div>
+      ) : !open ? (
+        <p className="text-[12.5px] text-muted leading-relaxed">الطلب مغلق — أعد فتحه من «الحالة» إن احتجت إرسال رابط للفني.</p>
+      ) : canWork ? (
+        <div className="space-y-2">
+          <p className="text-[12.5px] text-muted leading-relaxed">
+            {st === "expired" ? "انتهت مدة الرابط السابق. " : st === "revoked" ? "أُلغي الرابط السابق. " : ""}
+            صفحة بلا حساب يرى فيها الفني المشكلة والمكان وجوال مكتبك، ويرفع صور قبل وبعد ثم يضغط «تم الإنجاز». لا يرى الإيجار ولا الدفعات ولا هوية المستأجر.
+          </p>
+          <label className="flex items-start gap-2 text-sm cursor-pointer rounded-lg border border-line px-3 py-2">
+            <input type="checkbox" className="mt-1" checked={showPhone} onChange={(e) => setShowPhone(e.target.checked)} />
+            <span>أظهر جوال المستأجر للفني <span className="text-[11.5px] text-muted block">ليتفق معه على الموعد مباشرة — مخفي إن لم تختره.</span></span>
+          </label>
+          <button className="btn btn-primary text-sm" disabled={busy} onClick={() => void create()}>{busy ? "…" : "🔗 أنشئ رابط الفني"}</button>
+        </div>
+      ) : (
+        <p className="text-[12.5px] text-muted">إنشاء رابط الفني يحتاج صلاحية الصيانة — اطلبها من صاحب المكتب.</p>
+      )}
+    </section>
+  );
+}
+
+type Shot = { path: string; url: string; side: "before" | "after"; who?: "tech" | "tenant" | null };
 function PhotosPanel({ r, office, canWork, db }: { r: MaintRequest; office: string; canWork: boolean; db: any }) {
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -417,7 +543,7 @@ function PhotosPanel({ r, office, canWork, db }: { r: MaintRequest; office: stri
     const paths = names.map((n: string) => `${dir}/${n}`);
     const { data: signed, error: e2 } = await db.storage.from(PHOTO_BUCKET).createSignedUrls(paths, 3600);
     if (e2) { setErr(friendly(e2)); setShots([]); return; }
-    setShots((signed || []).map((s: any, i: number) => ({ path: paths[i], url: s.signedUrl, side: names[i].startsWith("after-") ? "after" : "before" }))
+    setShots((signed || []).map((s: any, i: number) => ({ path: paths[i], url: s.signedUrl, side: names[i].startsWith("after-") ? "after" : "before", who: photoWho(names[i]) }))
       .filter((s: Shot) => s.url));
   }
   useEffect(() => { if (shots === null) void load(); // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -477,6 +603,7 @@ function PhotosPanel({ r, office, canWork, db }: { r: MaintRequest; office: stri
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={s.url} alt={side === "before" ? "قبل الصيانة" : "بعد الصيانة"} className="w-full h-full object-cover" loading="lazy" />
                       </a>
+                      {s.who && <span className="absolute bottom-1 end-1 bg-black/60 text-white rounded-md text-[10px] px-1.5 py-0.5">{s.who === "tech" ? "الفني" : "المستأجر"}</span>}
                       {canWork && (
                         <button className="absolute top-1 start-1 bg-black/60 text-white rounded-md text-[10px] px-1.5 py-0.5 hover:bg-late"
                           onClick={() => void remove(s)} disabled={busy === s.path} aria-label="حذف الصورة">{busy === s.path ? "…" : "✕"}</button>
@@ -489,12 +616,12 @@ function PhotosPanel({ r, office, canWork, db }: { r: MaintRequest; office: stri
           );
         })}
       </div>
-      <p className="text-[11.5px] text-muted mt-2 leading-relaxed">تُضغط تلقائيًّا قبل الرفع، ويراها المستأجر في صفحته مع حالة طلبه.</p>
+      <p className="text-[11.5px] text-muted mt-2 leading-relaxed">تُضغط تلقائيًّا قبل الرفع، ويراها المستأجر في صفحته مع حالة طلبه. صور المستأجر (مع بلاغه) والفني (من رابطه) تظهر هنا بشارة.</p>
     </section>
   );
 }
 
-function StatusPanel({ r, onStatus, notify }: { r: MaintRequest; onStatus: (s: MaintStatus, n?: string | null) => Promise<boolean>; notify: (k: "ok" | "err", m: string) => void }) {
+function StatusPanel({ r, onStatus, notify }: { r: MaintRequest; onStatus: (s: MaintStatus, n?: string | null) => Promise<boolean>; notify: Notify }) {
   const [s, setS] = useState<MaintStatus>(r.status);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -546,7 +673,7 @@ function HistoryPanel({ r, db }: { r: MaintRequest; db: any }) {
   useEffect(() => {
     void (async () => {
       const { data } = await db.from("tenant_portal_audit").select("action,detail,created_at")
-        .in("action", ["request_status", "request_create", "request_edit", "request_expense"])
+        .in("action", ["request_status", "request_create", "request_edit", "request_expense", "request_tech_link"])
         .eq("detail->>request_id", r.id).order("id", { ascending: true }).limit(60);
       setLog((data || []) as LogRow[]);
     })();
@@ -554,7 +681,13 @@ function HistoryPanel({ r, db }: { r: MaintRequest; db: any }) {
   const line = (x: LogRow): { t: string; tone: string } => {
     const d = x.detail || {};
     if (x.action === "request_create") return { t: "سجّله المكتب", tone: "bg-deep" };
+    if (x.action === "request_status" && d.via === "tech_link")
+      return { t: d.op === "undo" ? "تراجع الفني عن الإنجاز — عاد «قيد التنفيذ»"
+        : `${STATUS_META[d.to as MaintStatus]?.label || d.to} — الفني عبر الرابط${d.tech_note ? `: ${d.tech_note}` : ""}`,
+        tone: STATUS_META[d.to as MaintStatus]?.bar || "bg-muted" };
     if (x.action === "request_status") return { t: `${STATUS_META[d.to as MaintStatus]?.label || d.to}${d.note ? ` — ${d.note}` : ""}`, tone: STATUS_META[d.to as MaintStatus]?.bar || "bg-muted" };
+    if (x.action === "request_tech_link")
+      return { t: d.op === "revoke" ? "أُلغي رابط الفني" : d.op === "restore" ? "أُعيد رابط الفني (تراجع)" : `أُنشئ رابط للفني${d.tenant_phone ? " (مع جوال المستأجر)" : ""}`, tone: "bg-[#6B5BB5]" };
     if (x.action === "request_edit") return { t: [d.priority === "urgent" ? "عاجل" : null, d.tech_name ? `الفني: ${d.tech_name}` : null, d.visit_date ? `الموعد: ${shortDate(d.visit_date)}` : null].filter(Boolean).join(" · ") || "تعديل التفاصيل", tone: "bg-[#2F6FB0]" };
     return { t: `سُجّلت التكلفة: ${sar(Number(d.amount))} ريال`, tone: "bg-paid" };
   };
@@ -781,7 +914,7 @@ function FinishModal({ r, db, canExpense, today, onClose, onDone, setStatus }: {
  * ============================================================ */
 function VendorsModal({ db, office, vendors, canEdit, notify, onChange, onClose }: {
   db: any; office: string; vendors: Vendor[]; canEdit: boolean;
-  notify: (k: "ok" | "err", m: string) => void; onChange: () => void; onClose: () => void;
+  notify: Notify; onChange: () => void; onClose: () => void;
 }) {
   const empty = { id: "", name: "", phone: "", specialty: "general", notes: "" };
   const [d, setD] = useState(empty);

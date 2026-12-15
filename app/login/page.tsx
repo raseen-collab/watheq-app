@@ -130,7 +130,8 @@ function LoginInner() {
    */
   async function signInWithGoogle() {
     setError(null); setInfo(null); setGoogleLoading(true);
-    if (mode === "signup") track("signup_submit");
+    /* signup_submit يبقى كما كان (أعمدة الإعلانات)، وsignup_google يفرّقه عن البريد */
+    if (mode === "signup") { track("signup_submit"); track("signup_google"); }
     try {
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithOAuth({
@@ -151,6 +152,7 @@ function LoginInner() {
       if (error) throw error;
       setLeaving(true);
     } catch (e: any) {
+      if (mode === "signup") track("signup_error");
       setError(String(e?.message || e));
       setGoogleLoading(false);
     }
@@ -227,6 +229,8 @@ function LoginInner() {
          يُفقد الثقة. نترجم الحالات الشائعة، وما عداها رسالة عربية مع
          وسيلة تواصل — والنص الأصلي في سجل المتصفح للتشخيص. */
       console.error("Watheq auth error:", msg);
+      /* (14 ديسمبر) رفض إنشاء حساب يُعدّ في نبض المنصة — بلا نص الخطأ */
+      if (mode === "signup") track("signup_error");
       setError(authErrorAr(msg));
     } finally {
       setLoading(false);   // leaving يبقي الزر معطّلًا حتى تُغادر الصفحة

@@ -13,7 +13,7 @@ import { officeId, getOffice, ROLE_LABEL, OWNER_PERMS } from "@/lib/office";
 import { arDate, termRentPaidOf, pastVatOf , startInEnglish } from "@/lib/documents";
 import { sellerOf, taxInvoiceGaps, isValidVatNo, cleanVatNo } from "@/lib/einvoice";
 import { annualRentRoll } from "@/lib/income";
-import { unitStatus, unitStatusLabel, arrearsOf, firstDueOutOfRange, dateDistanceAr, contractRemaining, excessOverRemaining, nearDuplicatePayment, renewalTooEarly, gregorianAr, recentCovers, vatInclusiveSlip, renewalDue } from "@/lib/contract-state";
+import { unitStatus, unitStatusLabel, arrearsOf, firstDueOutOfRange, dateDistanceAr, contractRemaining, excessOverRemaining, nearDuplicatePayment, renewalTooEarly, gregorianAr, recentCovers, vatInclusiveSlip, renewalDue, nearMissAmount } from "@/lib/contract-state";
 import type { ComplianceItem } from "@/lib/compliance";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { hijriShort, hijriText, parseHijriInput } from "@/lib/hijri";
@@ -26,6 +26,7 @@ import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FRE
   vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
+import { whyAmount } from "@/lib/why-amount";
 import { feeInvoiceCalc, feeInvoiceGaps, feeInvoiceExplain, feePeriodLabel } from "@/lib/fee-invoice";
 import OwnerStatementModal from "@/components/OwnerStatementModal";
 import ActivityLog from "@/components/ActivityLog";
@@ -36,6 +37,7 @@ import DemoGuide from "@/components/DemoGuide";
 import DebtFollowUp from "@/components/DebtFollowUp";
 import UnitInvoicesModal from "@/components/UnitInvoicesModal";
 import TenantFilesModal from "@/components/TenantFilesModal";
+import PropertyDocsModal from "@/components/PropertyDocsModal";
 import CollectionStatementModal from "@/components/CollectionStatementModal";
 import DueListModal from "@/components/DueListModal";
 import ExpensesModal from "@/components/ExpensesModal";
@@ -44,6 +46,10 @@ import OwnerLinkModal from "@/components/OwnerLinkModal";
 import { TenantLinkModal, TenantPortalInbox, type TenantClaim } from "@/components/TenantPortal";
 import { FEE_PERIODS, feeAt, loadFeeHistory, type ExpenseRow } from "@/lib/expenses";
 import DateField from "@/components/DateField";
+import FirstSteps from "@/components/FirstSteps";
+import SetupRequestModal from "@/components/SetupRequestModal";
+import EjarNumbersModal from "@/components/EjarNumbersModal";
+import { missingContractNos, normContractNo, sameContractNo } from "@/lib/ejar";
 
 /** تحويل كل دورة إلى مكافئ شهري لحساب الدخل التقريبي */
 const PERIODS_PER_MONTH = new Proxy({} as Record<Frequency, number>, {
@@ -317,6 +323,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   );
   useEffect(() => {
     if (!activeId) return;
+    let alive = true;
+    const d = new Date(today() + "T12:00:00"); d.setDate(d.getDate() - 90);
+    supabase.from("payments").select("tenant_id").eq("property_id", activeId).gte("paid_on", d.toISOString().slice(0, 10)).gt("amount", 0).limit(5000)
+      .then(({ data, error }: any) => { if (alive) setPaidRecently(error ? null : new Set((data || []).map((x: any) => String(x.tenant_id)))); },
+        () => { if (alive) setPaidRecently(null); });
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, items]);
+  useEffect(() => {
+    if (!activeId) return;
     /* حدود الشهر بتوقيت الرياض — لا بساعة الجهاز */
     const to = today(), from = `${to.slice(0, 7)}-01`;
     let alive = true;
@@ -412,6 +428,25 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /* (v87) الأمانات: تأمين + حصص عداد مشترك — null مغلقة، tenantId لفتحها على وحدة */
   const [trustFor, setTrustFor] = useState<null | { tenantId: string | null }>(null);
   const [schedule, setSchedule] = useState<Tenant | null>(null);
+  /* (12 ديسمبر) «ليش هذا المبلغ؟» — شرح رقم المتأخر بخطوات يتحقق منها المكتب */
+  const [why, setWhy] = useState<Tenant | null>(null);
+  /* (13 ديسمبر) مراجعة «متأخر بلا أي دفعة مسجّلة منذ 3 أشهر» — حادثة حسام: 6,300 متأخر
+     وكل ما عليه رصيد افتتاحي؛ المكتب يستلم ولا يسجّل. مَن دُفع له خلال 90 يومًا لا يُسأل عنه. */
+  const [paidRecently, setPaidRecently] = useState<Set<string> | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [snooze, setSnooze] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem("wq-review-snooze") || "{}") || {}; } catch { return {}; }
+  });
+  function snoozeTenant(id: string, until: string | null) {
+    setSnooze((m) => {
+      const next = { ...m };
+      if (until) next[id] = until; else delete next[id];
+      const t0 = today();
+      for (const k of Object.keys(next)) if (next[k] <= t0) delete next[k];
+      try { localStorage.setItem("wq-review-snooze", JSON.stringify(next)); } catch { /* المتصفح يمنع التخزين: يبقى للجلسة */ }
+      return next;
+    });
+  }
   const [renewing, setRenewing] = useState<Tenant | null>(null);
   const [enforcing, setEnforcing] = useState<Tenant | null>(null);
   const [paying, setPaying0] = useState<Tenant | null>(null);
@@ -1369,7 +1404,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       })(),
       // المرافق: رقما حساب الكهرباء والماء ثابتان للوحدة ويبقيان مع تغيّر المستأجر؛
       // وقراءتا التسليم تُثبتان في مخالصة الإخلاء لاحقًا
-      contract_no: (d.contract_no || "").trim() || null,
+      contract_no: normContractNo(d.contract_no),   // (14 ديسمبر) أرقام عربية ← لاتينية
       calendar: d.calendar === "hijri" ? "hijri" : "gregorian",  // _calAuto واجهة فقط
       vat_mode: ["on", "off"].includes(String(d.vat_mode)) ? d.vat_mode : "auto",
       carried_debt: Math.max(0, Number(d.carried_debt) || 0),
@@ -1821,12 +1856,45 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
   const [stmtOpen, setStmtOpen] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  /* (14 ديسمبر 2026) «نرفع بياناتك عنك» و«أرقام عقود إيجار» */
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [ejarOpen, setEjarOpen] = useState(false);
+  /* «لاحقًا» لسطر أرقام إيجار: لكل عقار 30 يومًا، في هذا المتصفح فقط */
+  const [ejarLater, setEjarLater] = useState<Record<string, number>>({});
+  useEffect(() => { try { setEjarLater(JSON.parse(localStorage.getItem("wq_ejar_later") || "{}") || {}); } catch { /* */ } }, []);
+  function snoozeEjar(pid: string, on: boolean) {
+    setEjarLater((m) => {
+      const n = { ...m };
+      if (on) n[pid] = Date.now() + 30 * 86400000; else delete n[pid];
+      try { localStorage.setItem("wq_ejar_later", JSON.stringify(n)); } catch { /* */ }
+      return n;
+    });
+  }
   const [debtOpen, setDebtOpen] = useState(false);
   /* سجلّ فواتير الوحدة: الجدول كان يُكتب فيه ولا يُقرأ — فالمكتب يُصدر
      ثلاث فواتير لوحدة ولا يستطيع رؤيتها ولا إعادة طباعة واحدة طلبها المستأجر. */
   const [invoicesFor, setInvoicesFor] = useState<Tenant | null>(null);
   /* (v106) مستندات وصور ملف المستأجر */
   const [filesFor, setFilesFor] = useState<Tenant | null>(null);
+  /* (v134) 📁 مستندات العقار — لكل عقار: الصك والمخططات والرخص… وعددها في رأس العقار */
+  const [docsOpen, setDocsOpen] = useState(false);
+  const [docCounts, setDocCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const pid = activeId;
+    if (!pid || docCounts[pid] !== undefined) return;
+    let off = false;
+    (async () => {
+      try {
+        const { count, data, error } = await supabase.from("property_docs").select("id", { count: "exact", head: true })
+          .eq("property_id", pid).is("archived_at", null);
+        if (error || off) return;   // قبل ترحيل v134 لا جدول — لا شارة، بلا خطأ
+        setDocCounts((m) => ({ ...m, [pid]: typeof count === "number" ? count : (data || []).length }));
+      } catch { /* الشارة ثانوية */ }
+    })();
+    return () => { off = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, supabase]);
+  const docCount = activeId ? docCounts[activeId] || 0 : 0;
   const [collOpen, setCollOpen] = useState(false);
   const [dueOpen, setDueOpen] = useState(false);
   /* خطأ الحفظ يُعرض داخل النموذج لا إشعارًا عائمًا في أعلى الصفحة: على
@@ -2300,12 +2368,17 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           التجريبية: 5 عقارات و80 وحدة بحالات حقيقية تتجوّل فيها، وتنحذف بضغطة أو تلقائيًّا حين تضيف عقارك.
         </p>
 
-        {/* أقوى عرض عندنا — وكان غائبًا عن أهم شاشة في المنتج */}
+        {/* أقوى عرض عندنا — وكان غائبًا عن أهم شاشة في المنتج.
+            (14 ديسمبر 2026) صار طلبًا داخل التطبيق بموعد 24 ساعة، وواتساب بقي بديلًا */}
         <div className="bg-paper border border-line rounded-xl p-3 mt-5 text-sm text-right">
-          <b className="text-deep">ما عندك وقت للإدخال؟</b> أرسل لنا بياناتك بأي شكل (ملف إكسل، صورة دفتر، أو حتى رسالة) ونجهّز حسابك كاملًا خلال يوم — بلا أي التزام.
-          <a href={waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")} target="_blank" rel="noreferrer"
-             className="btn btn-wa text-xs mt-2" onClick={(e) => { e.preventDefault(); openExternal(waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")); }}>💬 أرسل بياناتك على واتساب</a>
+          <b className="text-deep">ما عندك وقت للإدخال؟</b> أرسل ملفاتك كما هي (إكسل، صور العقود، صورة الدفتر) ونُدخلها في حسابك خلال 24 ساعة.
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button type="button" className="btn btn-gold text-xs min-h-[44px]" onClick={() => (demo ? demoJoin() : setSetupOpen(true))}>📥 نرفع بياناتك عنك</button>
+            <a href={waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")} target="_blank" rel="noreferrer"
+               className="btn btn-wa text-xs min-h-[44px]" onClick={(e) => { e.preventDefault(); openExternal(waLink(WATHEQ_WA, "السلام عليكم، أبغى أجهّز حسابي في وثيق وعندي بيانات عقاراتي.")); }}>💬 أو على واتساب</a>
+          </div>
         </div>
+        {setupOpen && <SetupRequestModal db={db} demo={demo} defaultPhone={issuer?.billing_phone || null} onClose={() => setSetupOpen(false)} />}
         <PropertyModal selfMode={selfMode} open={modal?.kind === "newProp"} orgName={orgName} officeVat={issuer?.vat_number || null} onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d)} />
       </div>
     );
@@ -2440,6 +2513,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         </div>
       )}
 
+      {/* (14 ديسمبر 2026) خطوات البداية: من أول عقار حتى أول دفعة، ثم تختفي */}
+      <FirstSteps props={items as any} supabase={supabase} demo={demo} unitWord={unitLabel(active?.property_type)}
+        canTenant={may("edit_tenants")} canPay={may("record_payments")}
+        onAddTenant={() => setModal({ kind: "tenant" })}
+        onPay={() => {
+          const t = (active?.tenants || []).find((x) => String(x.name || "").trim() && !isVacant(x) && !x.covered_by);
+          if (t) setPaying(t); else document.getElementById("units-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+        onSetupHelp={() => setSetupOpen(true)} notify={notify} />
+
       <TenantPortalInbox db={supabase} enabled={!demo} reloadKey={inboxKey} notify={notify}
         propertyName={(id) => items.find((x) => x.id === id)?.name || "—"}
         canDecide={may("record_payments")} canEditReq={may("edit_units") || may("record_payments")}
@@ -2521,6 +2604,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={refreshNow} disabled={refreshing}
           aria-label={`تحديث البيانات${syncedAt ? ` — آخر تحديث ${syncedAt}` : ""}`} title={`تحديث البيانات من السيرفر (بعد تسجيل دفعة من البوت أو من موظف آخر)${syncedAt ? ` · آخر تحديث ${syncedAt}` : ""}`}>{refreshing ? "…" : "↻"}{syncedAt && <span className="max-sm:hidden ms-1.5 text-[11px] text-muted font-normal">{syncedAt}</span>}</button>
         {canEditProps && <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span></button>}
+        {/* (v134) مستندات العقار — أيقونة بشارة العدد على الجوال */}
+        <button type="button" className="btn btn-ghost text-sm px-3 relative max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={() => setDocsOpen(true)}
+          title="مستندات العقار: الصك، المخططات، الرخص، التأمين…" aria-label={`مستندات العقار${docCount ? ` (${docCount})` : ""}`}>📁<span className="max-sm:hidden"> مستندات العقار</span>
+          {docCount > 0 && <span aria-hidden className="max-sm:absolute max-sm:-top-1.5 max-sm:-start-1.5 sm:ms-1 min-w-[1.25rem] h-5 px-1 rounded-full bg-deep text-goldSoft text-[11px] font-bold leading-5 text-center tabular-nums">{docCount}</span>}
+        </button>
         {/* التجربة العامة بلا جلسة: الروابط إلى صفحات اللوحة تنتهي في /login —
             نفتح دعوة التسجيل بدلها كبقية الأفعال المحجوبة في التجربة (30 سبتمبر 2026) */}
         {items.length > 1 && <Link href="/dashboard/property/overview" className="btn btn-ghost text-sm max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" title="كل العقارات في صفحة واحدة" aria-label="نظرة عامة على كل العقارات"
@@ -2539,7 +2627,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         const lateTasks = dueTasks.filter((n) => (n.due_date || "") < t0).length;
         const soonN = (counts.due || 0) + (counts.soon || 0);
         const expN = counts.expiring || 0;
-        const any = overdue > 0 || lateCount > 0 || arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0 || soonN > 0 || expN > 0 || !!expiringSoon || dueTasks.length > 0;
+        /* متأخر بلا أي دفعة مسجّلة منذ 3 أشهر، وفي وثيق منذ 3 أشهر على الأقل */
+        const since90 = (() => { const d = new Date(t0 + "T12:00:00"); d.setDate(d.getDate() - 90); return d.toISOString().slice(0, 10); })();
+        const stale = paidRecently ? allRows.filter(({ t, st }) => st.amountDue > 0 && st.unpaid >= 1 && !isVacant(t) && !t.covered_by && !t.litigation
+          && String((t as any).created_at || "").slice(0, 10) !== "" && String((t as any).created_at).slice(0, 10) <= since90
+          && !paidRecently.has(String(t.id)) && !(snooze[t.id] && snooze[t.id] > t0)) : [];
+        const any = overdue > 0 || lateCount > 0 || arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0 || soonN > 0 || expN > 0 || !!expiringSoon || dueTasks.length > 0 || stale.length > 0;
         if (!tenants.length && !dueTasks.length) return null;
         const goList = (f: any) => { setFilter(f); setTimeout(() => document.getElementById("units-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 30); };
         const Row = ({ tone, icon, children, actions }: { tone: "red" | "amber" | "plain" | "slate"; icon: string; children: React.ReactNode; actions?: React.ReactNode }) => (
@@ -2606,6 +2699,37 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                       : <>ينتهي خلال <b>{plural(expiringSoon.st.daysToEnd ?? 0, "يوم واحد", "يومين", "أيام", "يومًا")}</b> (<span className="whitespace-nowrap">{arDate(expiringSoon.st.endDate)}</span>). جهّز التجديد أو الإخلاء.</>}
                   </Row>
                 )}
+                {stale.length > 0 && (
+                  <Row tone="amber" icon="🔎" actions={<button type="button" className={act} onClick={() => setReviewOpen(true)}>راجعها</button>}>
+                    {plural(stale.length, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")} عليها متأخر ولم تُسجَّل لها أي دفعة منذ 3 أشهر — فعلًا لم يدفع، أم استلمت ولم تسجّل؟
+                  </Row>
+                )}
+                {reviewOpen && (
+                  <Shell onClose={() => setReviewOpen(false)}>
+                    <h3 className="font-display font-bold text-deep text-lg mb-1">🔎 متأخر بلا دفعات منذ 3 أشهر</h3>
+                    <p className="text-sm text-muted mb-3 leading-relaxed">هذه الوحدات لم تُسجَّل لها أي دفعة منذ 90 يومًا. إن كان المستأجر يدفع ولم تُسجَّل، فالمتأخر والتقارير وكشف المالك كلها غلط.</p>
+                    {stale.length === 0 ? <p className="text-sm text-[#137a50] font-semibold">راجعتها كلها ✓</p> : (
+                      <ul className="space-y-2.5">
+                        {stale.map(({ t, st }) => (
+                          <li key={t.id} className="rounded-xl border border-line p-3">
+                            <div className="flex justify-between gap-2 text-sm"><b className="text-deep">{t.name}</b><span className="text-muted">{ul} {t.unit || "—"}</span></div>
+                            <div className="text-xs text-late mt-0.5">متأخر <b className="tabular-nums">{sar(st.amountDue)}</b> ريال · {plural(st.unpaid, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}</div>
+                            <div className="flex flex-wrap gap-2 mt-2">
+                              {canCollect && <button type="button" className="btn btn-gold text-xs min-h-[40px]" onClick={() => { setReviewOpen(false); setPaying(t); }}>💰 استلمت — سجّلها</button>}
+                              <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => { setReviewOpen(false); setWhy(t); }}>ليش هذا المبلغ؟</button>
+                              <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => {
+                                const d = new Date(t0 + "T12:00:00"); d.setDate(d.getDate() + 30);
+                                snoozeTenant(t.id, d.toISOString().slice(0, 10));
+                                notify("ok", `تمام — ${t.name} لم يدفع فعلًا. نسألك عنه بعد شهر.`, () => snoozeTenant(t.id, null));
+                              }}>✅ صحيح، لم يدفع</button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <button type="button" className="btn btn-ghost w-full justify-center mt-4" onClick={() => setReviewOpen(false)}>إغلاق</button>
+                  </Shell>
+                )}
                 {soonN > 0 && (
                   <Row tone="plain" icon="🗓" actions={<button type="button" className={act} onClick={() => goList("soon")}>عرضها</button>}>
                     تستحق خلال {plural(windowsOf(active).soonDays, "يوم واحد", "يومين", "أيام", "يومًا")}: <b>{plural(soonN, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}</b>
@@ -2618,6 +2742,20 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                     <span className="block text-xs opacity-80 truncate">{dueTasks.slice(0, 2).map((n) => n.text).join(" · ")}</span>
                   </Row>
                 )}
+                {/* (14 ديسمبر 2026) عقود قائمة بلا رقم عقد إيجار — سطر مهمة لا تحذير: «أكملها» أو «لاحقًا» (مع تراجع) */}
+                {(() => {
+                  if (demo || !may("edit_tenants") || (ejarLater[p.id] || 0) > Date.now()) return null;
+                  const n = missingContractNos(tenants).length;
+                  return n > 0 ? (
+                    <Row tone="plain" icon="📄" actions={<>
+                      <button type="button" className={act} onClick={() => setEjarOpen(true)}>أكملها</button>
+                      <button type="button" className={act} onClick={() => { snoozeEjar(p.id, true); notify("ok", "أُخفي التذكير 30 يومًا لهذا العقار", () => snoozeEjar(p.id, false)); }}>لاحقًا</button>
+                    </>}>
+                      {plural(n, "عقد واحد", "عقدان", "عقود", "عقدًا")} بلا رقم عقد إيجار
+                      <span className="block text-xs opacity-80">الرقم يُطبع في السندات والكشوف، وتبحث به عن المستأجر</span>
+                    </Row>
+                  ) : null;
+                })()}
                 {/* (24 نوفمبر — التقييم الثاني) طلب نقل العداد كان تحذيرًا برتقاليًّا في كل بطاقة (21 من 24) —
                     مهمة واحدة لا تحذير لكل صف: سطر هنا، ونقطة صغيرة في البطاقة */}
                 {(() => {
@@ -2784,6 +2922,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               <div className="sm:hidden">
                 <MenuBtn label={<><span aria-hidden className="me-1">🧰</span>أدوات</>} items={[
                   { sep: "مستندات" },
+                { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
                 { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
                 { label: "كشف المستحقات (للمحصّل)", run: () => setDueOpen(true) },
                 { label: "عرض سعر لمستأجر محتمل", run: () => setQuoteOpen(true) },
@@ -2801,6 +2940,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) }] : []),
                   { sep: "البيانات" },
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
+                ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
                 ...(may("view_activity") ? [{ label: "سجل الحركات المالية", run: () => setLogOpen(true) }] : []),
                 ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
@@ -2810,6 +2950,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               </div>
               <div className="hidden sm:contents">
               <MenuBtn label={<><span aria-hidden className="me-1">📄</span>مستندات</>} items={[
+                { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
                 { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
                 { label: "كشف المستحقات (للمحصّل)", run: () => setDueOpen(true) },
                 { label: "عرض سعر لمستأجر محتمل", run: () => setQuoteOpen(true) },
@@ -2832,6 +2973,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               <MenuBtn label={<><span aria-hidden className="me-1">🗃️</span>البيانات</>} items={[
                 ...(!may("view_financials") && may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
+                ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
                 ...(may("view_activity") ? [{ label: "سجل الحركات المالية", run: () => setLogOpen(true) }] : []),
                 ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
@@ -3041,6 +3183,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                             <td className={`px-3 ${cellY} text-left tabular-nums whitespace-nowrap ${st.totalOwed > 0 ? "font-bold text-late" : "text-muted"}`}>
                               {st.totalOwed > 0 ? (<>
                                 {sar(dueWithVat(st, t, active))}
+                                {st.amountDue > 0 && !t.covered_by && <button type="button" onClick={() => setWhy(t)} className="block text-[10px] font-normal text-muted underline decoration-dotted hover:text-deep">ليش هذا المبلغ؟</button>}
                                 {st.carriedDebt > 0 && <div className="text-[10px] font-normal text-[#9A4B00]">+ {sar(st.carriedDebt)} متأخرات سابقة</div>}
                                 {/* الوحدة فارغة والمبلغ على من سكنها قبل الإخلاء — تسميته «المستحق» توهم أن الشاغرة مدينة */}
                                 {key === "vacant" && <div className="text-[10px] font-normal text-muted">على المستأجر السابق</div>}
@@ -3179,6 +3322,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                         </span>
                       )}
                     </div>
+                    {(key === "late" || key === "partial") && st.amountDue > 0 && !t.covered_by && (
+                      <button type="button" onClick={() => setWhy(t)}
+                        className="text-[11px] text-muted underline decoration-dotted hover:text-deep min-h-[32px] sm:min-h-0">ليش هذا المبلغ؟</button>
+                    )}
                     {/* المتأخرات السابقة كان يظهر في الجدول وحده — البطاقة تُخفيه فيُطالَب المستأجر بأقل مما عليه (30 سبتمبر 2026) */}
                     {st.carriedDebt > 0 && (
                       <div className="text-[11px] font-semibold text-[#9A4B00] mt-0.5 tabular-nums">+ {sar(st.carriedDebt)} متأخرات سابقة</div>
@@ -3418,6 +3565,15 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         <PropertyModal selfMode={selfMode} open initial={{ ...active, vat_enabled: (active as any).vat_enabled_setting ?? active.vat_enabled } as Property} orgName={orgName} officeVat={issuer?.vat_number || null} ownerNames={ownerNames} officeSoon={officeSoon} officeImminent={officeImminent} officeExpiring={officeExpiring}
           onClose={() => setModal(null)} onSubmit={(d) => saveProperty(d, active.id)} onDelete={deleteProperty} onArchive={demo ? undefined : archiveProperty} />
       )}
+      {setupOpen && <SetupRequestModal db={db} demo={demo} defaultPhone={issuer?.billing_phone || null} onClose={() => setSetupOpen(false)} />}
+      {ejarOpen && active && (
+        <EjarNumbersModal propertyName={active.name} unitWord={ul} supabase={supabase}
+          tenants={missingContractNos(active.tenants || []) as any}
+          allTenants={items.flatMap((x) => x.tenants || []) as any}
+          notify={notify}
+          onSaved={(id, no) => setItems((prev) => prev.map((x) => ({ ...x, tenants: (x.tenants || []).map((t) => (t.id === id ? { ...t, contract_no: no } : t)) })))}
+          onClose={() => setEjarOpen(false)} />
+      )}
       {modal?.kind === "afterProp" && active && active.id === modal.id && (
         <AfterPropModal propertyName={active.name} unitWord={ul} demo={demo}
           onAddUnit={() => setModal({ kind: "tenant" })}
@@ -3442,6 +3598,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       {debtOpen && <DebtFollowUp properties={items.map((p) => ({ id: p.id, name: p.name }))} orgName={orgName} db={db} officeVat={officeVatNo} onClose={() => setDebtOpen(false)} />}
       {invoicesFor && active && <UnitInvoicesModal tenant={invoicesFor} property={active} issuer={issuer} db={db}
         canIssue={may("issue_invoices")} onClose={() => setInvoicesFor(null)} />}
+      {docsOpen && active && <PropertyDocsModal property={{ id: active.id, name: active.name }} canEdit={may("edit_tenants")} selfManaged={selfMode}
+        demo={demo || !!(active as any)?.is_demo} db={supabase} onClose={() => setDocsOpen(false)}
+        onCount={(n) => { const pid = active.id; setDocCounts((m) => (m[pid] === n ? m : { ...m, [pid]: n })); }} />}
       {filesFor && <TenantFilesModal tenant={filesFor} propertyName={active?.name} canEdit={may("edit_tenants")} demo={demo || !!(active as any)?.is_demo} onClose={() => setFilesFor(null)} />}
       {hasDemo && !demo && <DemoGuide onEvent={onGuideEvent} />}
       {stmtOpen && active && <PropertyStatementModal propertyName={active.name} onClose={() => setStmtOpen(false)} onIssue={openPropertyStatement} />}
@@ -3469,6 +3628,15 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       )}
 
       {schedule && <ScheduleModal tenant={schedule} unitWord={ul} onClose={() => setSchedule(null)} />}
+      {why && active && (() => { const st = contractState(why, { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) }); return (
+        <WhyAmountModal tenant={why} st={st} unitWord={ul} db={supabase} graceDays={Number(active.grace_days) || 0}
+          vatTotal={dueWithVat(st, why, active)} onClose={() => setWhy(null)}
+          onPay={canCollect && !isVacant(why) ? () => { setWhy(null); setPaying(why); } : undefined}
+          onHistory={() => { const x = why; setWhy(null); openHistory(x); }}
+          onEdit={may("edit_tenants") ? () => { const x = why; setWhy(null); setModal({ kind: "tenant", id: x.id }); } : undefined}
+          onRenew={needsRenewal(why) && may("renew_contracts") ? () => { const x = why; setWhy(null); askRenew(x); } : undefined}
+          onSchedule={() => { const x = why; setWhy(null); setSchedule(x); }} />
+      ); })()}
       {renewing && <RenewModal key={renewing.id} tenant={renewing} unitWord={ul} onClose={() => setRenewing(null)} onRenew={(o) => doRenew(renewing, o)} />}
       {enforcing && <EnforcementModal tenant={enforcing} unitWord={ul}
         onClose={() => setEnforcing(null)}
@@ -3633,8 +3801,8 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
   const [amount, setAmount] = useState<string>(init?.amount ? String(init.amount) : rem.remaining <= 0 ? "" : String(Math.min(remaining || rent, rem.remaining)));
   /* المبلغ المقترح عند الفتح — «الدين المرحَّل» يستبدله بالدين ما لم يكتب المكتب مبلغه بنفسه */
   const [suggested] = useState<string>(amount);
-  const [ask, setAsk] = useState<null | { kind: "excess" | "dup" | "early" | "future"; text: string }>(null);
-  const [acked, setAcked] = useState<{ excess?: string; dup?: string; early?: string; future?: string }>({});
+  const [ask, setAsk] = useState<null | { kind: "excess" | "dup" | "early" | "future" | "odd"; text: string; sug?: number }>(null);
+  const [acked, setAcked] = useState<{ excess?: string; dup?: string; early?: string; future?: string; odd?: string }>({});
   const [method, setMethod] = useState("transfer");
   /* (v107 — طلب مكتب الأولى 3 ديسمبر) المستأجر حوّل للمالك مباشرة: القسط مسدَّد، لكن المال لم يدخل المكتب */
   const [receivedBy, setReceivedBy] = useState<ReceivedBy>("office");
@@ -3670,7 +3838,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
     : entered > 10_000_000 ? "المبلغ أكبر من المعقول (الحد 10,000,000 ريال) — راجع الرقم."
     : /^\d{4}-\d{2}-\d{2}$/.test(String(paidOn)) && String(paidOn) > tomorrowIso ? `تاريخ السداد (${arDate(String(paidOn))}) بعد الغد — اكتب يوم وصول المال فعلًا؛ لا تُسجَّل دفعة بتاريخ لم يأتِ.`
     : "";
-  function submit(ok: { excess?: string; dup?: string; early?: string; future?: string }) {
+  function submit(ok: { excess?: string; dup?: string; early?: string; future?: string; odd?: string }) {
     if (!entered || !tgt || carriedOver || hardErr) return;
     const key = `${amt}|${paidOn}`;
     /* (20 أكتوبر 2026) تاريخ بعد اليوم: غالبًا خطأ إدخال (سنة أو شهر) — الدفعة تدخل محصَّل
@@ -3704,6 +3872,12 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
     const near = nearDuplicatePayment(amt, paidOn, recent || []);
     if (near && ok.dup !== key) {
       setAsk({ kind: "dup", text: `يشبه دفعة ${sar(Number(near.amount))} بتاريخ ${arDate(String(near.paid_on).slice(0, 10))} — دفعة جديدة فعلًا؟` });
+      return;
+    }
+    /* (13 ديسمبر 2026) مبلغ قريب من المتوقَّع وليس هو — «909» بدل «900» بقي شهرين فرقًا لا يفهمه المكتب */
+    const sug = tgt === "rent" ? nearMissAmount(amt, { installment: installmentAt(tenant as any, Number(tenant.paid_periods) || 0) || rent, partialPaid: already, vat }) : null;
+    if (sug !== null && ok.odd !== key) {
+      setAsk({ kind: "odd", sug, text: `المبلغ ${sar(amt)} قريب من ${sar(sug)} وليس مثله — ${amt > sug ? "زيادة" : "نقص"} ${sar(Math.abs(amt - sug))} ريال. خطأ في الكتابة؟` });
       return;
     }
     /* (F2) covered = قائمة الدفعات القريبة مكتملة لتاريخ هذا السداد: قُرئت بلا خطأ، وإمّا أقل من سقف
@@ -3843,10 +4017,12 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
         <div role="alertdialog" aria-labelledby="pay-ask" className="mt-5 rounded-xl border border-[#F5C6C2] bg-[#FBE9E7] p-3 text-[#8f2b26]">
           <div id="pay-ask" className="text-sm font-semibold leading-relaxed">⚠️ {ask.text}</div>
           <div className="flex gap-2 mt-3">
-            <button type="button" className="btn btn-ghost flex-1 justify-center" autoFocus onClick={() => setAsk(null)}>{ask.kind === "dup" || ask.kind === "early" || ask.kind === "future" ? "لا، سأراجع" : "مراجعة المبلغ"}</button>
+            {ask.kind === "odd" && ask.sug != null
+              ? <button type="button" className="btn btn-ghost flex-1 justify-center" autoFocus onClick={() => { setAmount(String(ask.sug)); setAsk(null); }}>صحّحه إلى {sar(ask.sug)}</button>
+              : <button type="button" className="btn btn-ghost flex-1 justify-center" autoFocus onClick={() => setAsk(null)}>{ask.kind === "dup" || ask.kind === "early" || ask.kind === "future" ? "لا، سأراجع" : "مراجعة المبلغ"}</button>}
             <button type="button" className="btn flex-1 justify-center bg-late text-white"
               onClick={() => { const key = `${amt}|${paidOn}`; const next = { ...acked, [ask.kind]: key }; setAcked(next); setAsk(null); submit(next); }}>
-              {ask.kind === "dup" ? "نعم، دفعة جديدة" : ask.kind === "early" || ask.kind === "future" ? "سجّلها على أي حال" : "نعم، سجّله"}</button>
+              {ask.kind === "dup" ? "نعم، دفعة جديدة" : ask.kind === "early" || ask.kind === "future" ? "سجّلها على أي حال" : ask.kind === "odd" ? `لا، ${sar(amt)} صحيح` : "نعم، سجّله"}</button>
           </div>
         </div>
       ) : (
@@ -5442,9 +5618,19 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
             عشرين حقلًا دفعة واحدة. تنفتح وحدها إن كان فيها بيانات، فلا يُخفى شيء. */}
         <details open={extraOpen} className="mt-3 border border-line rounded-xl p-3 bg-paper">
           <summary className="cursor-pointer text-sm font-semibold text-deep">تفاصيل إضافية
-            <span className="text-xs text-muted font-normal"> — اختيارية: رقم العقد، الهوية، جوال إضافي، دين سابق{vatEnabled ? "، الضريبة" : ""}، الكهرباء والماء</span></summary>
+            <span className="text-xs text-muted font-normal"> — اختيارية: رقم عقد إيجار، الهوية، جوال إضافي، دين سابق{vatEnabled ? "، الضريبة" : ""}، الكهرباء والماء</span></summary>
           <div className="space-y-3 mt-3">
-          <Field label="رقم العقد" hint="رقمه لديكم أو في «إيجار» — يظهر في كشوف الحساب والخطابات"><input className="fld" dir="ltr" value={d.contract_no || ""} onChange={(e) => setD({ ...d, contract_no: e.target.value })} /></Field>
+          {/* (14 ديسمبر 2026) «رقم عقد إيجار» صراحةً، مع تنبيه — بلا منع — إن تكرر في وحدة قائمة أخرى */}
+          {(() => {
+            const dup = sameContractNo((property?.tenants || []) as any[], d.contract_no, (initial as any)?.id);
+            return (
+              <Field label="رقم عقد إيجار" hint={dup.length
+                ? `الرقم نفسه على ${dup.slice(0, 2).map((x: any) => x.unit || x.name).join("، ")} — صحيح إن كان عقدًا واحدًا لأكثر من وحدة`
+                : "من منصة إيجار (أو رقم عقدكم الورقي) — يُطبع في السندات والكشوف والخطابات، وتبحث به"}>
+                <input className="fld" dir="ltr" maxLength={60} value={d.contract_no || ""} onChange={(e) => setD({ ...d, contract_no: e.target.value })} />
+              </Field>
+            );
+          })()}
           <Field label="رقم الهوية / السجل" hint="اختياري — أدخله فقط إن احتجته في الخطابات"><input className="fld" value={d.national_id || ""} onChange={(e) => setD({ ...d, national_id: e.target.value })} /></Field>
           {(vatEnabled || d.vat_number) && (
             <div className="grid sm:grid-cols-2 gap-3">
@@ -6093,6 +6279,85 @@ function QuoteModal({ property, unitWord, issuer, onClose }: {
           onClick={issue}>إصدار عرض السعر</button>
       </div>
       {!ready && <p className="text-xs text-late mt-3 text-center">اسم المستأجر ودفعة الإيجار وتاريخ البداية مطلوبة.</p>}
+    </Shell>
+  );
+}
+
+/**
+ * «ليش هذا المبلغ؟» (12 ديسمبر 2026) — مكتبان سألا الدعم في يوم واحد عن رقم
+ * المتأخر، والجواب كله في العدّاد. هنا يُشرح الرقم، وتُعرض آخر الدفعات المسجّلة
+ * (الخطأ الشائع: مبلغ كُتب غلطًا مثل 909 بدل 700)، ثم الإصلاح الصحيح لكل حالة.
+ */
+function WhyAmountModal({ tenant, st, unitWord, db, graceDays, vatTotal, onClose, onPay, onHistory, onEdit, onRenew, onSchedule }: {
+  tenant: Tenant; st: ReturnType<typeof contractState>; unitWord: string; db: any; graceDays: number; vatTotal: number;
+  onClose: () => void; onPay?: () => void; onHistory: () => void; onEdit?: () => void; onRenew?: () => void; onSchedule: () => void;
+}) {
+  const w = whyAmount(tenant as any, st as any, { fmtDate: (d) => arDate(d), graceDays, vatTotal });
+  const [pays, setPays] = useState<any[] | null | "err">(null);
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      try {
+        const { data, error } = await db.from("payments").select("id, paid_on, amount, applies_to, reverses, past_tenancy_id, created_at")
+          .eq("tenant_id", tenant.id).order("paid_on", { ascending: false }).order("created_at", { ascending: false }).limit(40);
+        if (off) return;
+        if (error) { setPays("err"); return; }
+        const rows = (data || []) as any[];
+        const undone = new Set(rows.filter((r) => r.reverses).map((r) => r.reverses));
+        setPays(rows.filter((r) => !r.reverses && !undone.has(r.id) && !r.past_tenancy_id && (!r.applies_to || r.applies_to === "rent")).slice(0, 5));
+      } catch { if (!off) setPays("err"); }
+    })();
+    return () => { off = true; };
+  }, [db, tenant.id]);
+  const total = vatTotal > 0 ? vatTotal : st.amountDue;
+  return (
+    <Shell onClose={onClose}>
+      <h3 className="font-display font-bold text-deep text-lg mb-0.5">ليش عليه {sar(total)} ريال؟</h3>
+      <p className="text-sm text-muted mb-3">{tenant.name} · {unitWord} {tenant.unit || "—"}</p>
+      <ol className="list-decimal pr-5 space-y-1.5 text-sm leading-relaxed">
+        {w.lines.map((l, i) => <li key={i}>{l}</li>)}
+      </ol>
+      <div className="mt-3 rounded-lg bg-paper border border-line px-3 py-2 text-sm font-semibold text-deep tabular-nums">{w.math}</div>
+      <div className="mt-3">
+        <div className="text-xs font-semibold text-muted mb-1">آخر الدفعات المسجّلة</div>
+        {pays === null ? <div className="text-xs text-muted">…</div>
+          : pays === "err" ? <div className="text-xs text-muted">تعذّر تحميل السجل الآن — افتحه من «سجل المدفوعات» أدناه.</div>
+          : pays.length === 0 ? <div className="text-xs text-muted">{st.paid > 0 || st.partial > 0 ? "لا دفعات مسجّلة لهذا العقد في السجل — المسدَّد أعلاه أُدخل رصيدًا افتتاحيًّا عند إضافة الوحدة." : "لا دفعات مسجّلة لهذا العقد."}</div>
+          : <ul className="text-xs space-y-0.5 tabular-nums">{pays.map((p) => (
+              <li key={p.id} className="flex justify-between gap-2 border-b border-line/60 py-1"><span>{arDate(String(p.paid_on).slice(0, 10))}</span><b>{sar(p.amount)} ريال</b></li>
+            ))}</ul>}
+      </div>
+      <div className="mt-4 border-t border-line pt-3">
+        <div className="text-sm font-semibold text-deep mb-2">الرقم لا يطابق ما تعرفه؟</div>
+        <div className="space-y-2 text-sm">
+          {onPay && (
+            <button type="button" onClick={onPay} className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+              <b>💰 استلمت مبلغًا ولم تسجّله</b>{w.hasPartial ? <span className="block text-xs text-muted">مثل باقي الدفعة الجزئية — سجّله بمبلغه فقط</span> : null}
+            </button>
+          )}
+          <button type="button" onClick={onHistory} className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+            <b>🧾 سجّلت مبلغًا خطأ</b><span className="block text-xs text-muted">افتح سجل المدفوعات ← «اعكسها» على الخاطئة ← سجّل المبلغ الصحيح</span>
+          </button>
+          {onRenew && w.ended && (
+            <button type="button" onClick={onRenew} className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+              <b>🔁 العقد انتهى وما زال ساكنًا</b><span className="block text-xs text-muted">جدّد العقد لتبدأ مدة جديدة</span>
+            </button>
+          )}
+          {onEdit && (
+            <button type="button" onClick={onEdit} className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+              <b>✏️ تاريخ بداية العقد أو مبلغ الإيجار خطأ</b><span className="block text-xs text-muted">صحّحه من «تعديل البيانات»</span>
+            </button>
+          )}
+          <button type="button" onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("watheq:help", { detail: { support: true, q: `رقم المتأخر على ${unitWord} ${tenant.unit || ""} (${tenant.name}) ${sar(total)} ريال ولا يطابق ما أعرفه` } })); }}
+            className="w-full text-right rounded-lg border border-line bg-white hover:border-goldSoft px-3 py-2 min-h-[44px]">
+            <b>❓ ما زال غير واضح</b><span className="block text-xs text-muted">اسأل الدعم الفني</span>
+          </button>
+        </div>
+      </div>
+      <div className="flex gap-2 mt-4">
+        <button type="button" className="btn btn-ghost flex-1 justify-center" onClick={onSchedule}>جدول الدفعات</button>
+        <button type="button" className="btn btn-ghost flex-1 justify-center" onClick={onClose}>إغلاق</button>
+      </div>
     </Shell>
   );
 }

@@ -34,7 +34,7 @@ const PERMS: { k: string; label: string; hint: string; def: Record<string, boole
 
   /* (v135) كانت إضافة العقار للمدير وحده — طلب مكتب التميز: لمحاسب بلا صلاحيات المدير */
   { group: "العقود والوحدات", k: "add_properties",  label: "إضافة العقارات وتعديل بياناتها", hint: "عقار جديد واسمه ومالكه وأتعابه — لمن عقاراته «كل العقارات»", def: { manager: true, collector: false, viewer: false } },
-  { group: "العقود والوحدات", k: "edit_tenants",    label: "إضافة وتعديل الوحدات", hint: "العقود والرفع من Excel", def: { manager: true, collector: false, viewer: false } },
+  { group: "العقود والوحدات", k: "edit_tenants",    label: "إضافة وتعديل الوحدات", hint: "العقود والرفع من Excel ومستندات العقار والمستأجر", def: { manager: true, collector: false, viewer: false } },
   { group: "العقود والوحدات", k: "renew_contracts", label: "تجديد العقود", hint: "تمديد المدة وتعديل الإيجار", def: { manager: true, collector: false, viewer: false } },
   { group: "العقود والوحدات", k: "move_out",        label: "الإخلاء والمخالصة", hint: "إنهاء العقد وتسوية مبلغ الضمان", def: { manager: true, collector: false, viewer: false } },
 

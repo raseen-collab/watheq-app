@@ -1,6 +1,7 @@
 "use client";
 import { friendlyError } from "@/lib/friendlyError";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { track } from "@/lib/track";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-client";
 import { ACCOUNT_TYPES, homePath, type AccountType } from "@/lib/roles";
@@ -63,6 +64,18 @@ export default function OnboardingPage() {
   const [selfManaged, setSelfManaged] = useState<boolean | null>(null);
   const asksWho = type === "landlord" || type === "both";
 
+  /* (14 ديسمبر 2026) وصل شاشة نوع الحساب — الفرق بينها وبين «أكملها» في نبض المنصة
+     هو من سجّل ثم وقف هنا. ثلاثة من آخر سبعة مسجّلين وقفوا في هذه الشاشة. */
+  useEffect(() => { track("onboard_view"); }, []);
+
+  /* على الجوال البطاقات الأربع أطول من الشاشة، فكان النموذج يظهر تحتها خارج النظر
+     بعد الاختيار ولا يتغيّر شيء أمام العين — ننزل إليه. */
+  const formRef = useRef<HTMLDivElement>(null);
+  function pick(v: AccountType) {
+    setType(v);
+    setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }
+
   /**
    * تطبيع رقم الجوال قبل التحقق: كثيرون يكتبونه بالأرقام العربية (05…)
    * أو بمسافات وشرطات أو بصيغة +966. كلها تُقبل وتُخزَّن بصيغة واحدة
@@ -78,6 +91,7 @@ export default function OnboardingPage() {
   }
   const phoneClean = normalizeSaPhone(phone);
   const phoneOk = /^05\d{8}$/.test(phoneClean);
+  const missing = !type ? "اختر نوع حسابك أولًا" : !phoneOk ? "بقي رقم جوالك (يبدأ بـ 05)" : "";
 
   async function save() {
     if (!type || !phoneOk) return;
@@ -135,6 +149,7 @@ export default function OnboardingPage() {
      * (وهي حينها إعادة توجيه إلى /onboarding) فتبدو الصفحة عالقة.
      */
     // تحويل مؤكَّد: الحساب صار له نوع محفوظ في القاعدة، فالتسجيل اكتمل
+    track("onboard_done");
     await trackSignUp();
 
     window.location.assign(homePath(type));   // المسوّق يفتح على المعروضات مباشرة
@@ -184,13 +199,14 @@ export default function OnboardingPage() {
             المتوسطة وأربعة على الكبيرة — ثلاثة كانت تترك بطاقة وحيدة في سطر */}
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {ACCOUNT_TYPES.map((a) => (
-            <button key={a.value} onClick={() => setType(a.value)}
+            <button key={a.value} onClick={() => pick(a.value)} aria-pressed={type === a.value}
               className={`text-right bg-white border-2 rounded-2xl p-5 transition-all flex flex-col ${
                 type === a.value ? "border-gold shadow-lg scale-[1.02]" : "border-line hover:border-goldSoft"}`}>
               <div className="text-3xl mb-3">{a.icon}</div>
               <div className="font-display font-bold text-deep">{a.label}</div>
               <div className="text-sm text-muted mb-3">{a.desc}</div>
-              <ul className="space-y-1.5 mt-auto">
+              {/* على الجوال تكفي السطر الوصفي — النقاط كانت تجعل البطاقات الأربع شاشتين */}
+              <ul className="space-y-1.5 mt-auto max-sm:hidden">
                 {a.points.map((p) => (
                   <li key={p} className="flex gap-2 text-xs text-[#33413d] leading-relaxed">
                     <span className="text-paid font-bold shrink-0">✓</span> {p}
@@ -202,7 +218,7 @@ export default function OnboardingPage() {
         </div>
 
         {type && (
-          <div className="mt-6 bg-white border border-line rounded-2xl p-5 max-w-xl mx-auto">
+          <div ref={formRef} className="mt-6 bg-white border border-line rounded-2xl p-5 max-w-xl mx-auto scroll-mt-4">
             {asksWho && (
               <fieldset className="mb-4">
                 <legend className="block text-sm font-semibold mb-2">من يدير العقارات؟</legend>
@@ -260,6 +276,8 @@ export default function OnboardingPage() {
             className="btn btn-gold w-full justify-center mt-6 disabled:opacity-40">
             {saving ? "جارٍ التجهيز…" : "ابدأ الآن ←"}
           </button>
+          {/* الزر المعطّل وحده لا يقول لماذا — يقف المستخدم أمامه */}
+          {missing && !saving && <p className="text-center text-sm text-goldInk font-semibold mt-2" role="status">{missing}</p>}
           <p className="text-center text-xs text-muted mt-4">يمكنك تغيير نوع حسابك ورقم جوالك لاحقًا من الإعدادات.</p>
         </div>
         </>)}
