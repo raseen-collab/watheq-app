@@ -35,6 +35,8 @@ export type SandboxStore = {
   custody_entries?: Row[];
   /** (v134) مستندات العقار — صفوف فقط (لا تخزين في التجربة) */
   property_docs?: Row[];
+  /** (v137) السندات الملغاة بعد تعديل المصروف */
+  expense_voucher_voids?: Row[];
 };
 
 /** شرط واحد من or(): eq/neq/gt/lt/gte/lte/ilike/like/is — والمجهول متحقق */
@@ -468,6 +470,24 @@ export function sandboxClient(store: SandboxStore) {
       if (fn === "watheq_my_office") return { data: [{ office: "demo-user", role: "owner", perms: {} }], error: null };
       /* (v102) نقل دفعة بين الأقساط والدين المرحَّل — عكس ثم تسجيل بنفس منطق القاعدة،
          ويُتحقق من الدين قبل العكس لأن التجربة بلا معاملات تتراجع */
+      /* (v137) تعديل مصروف له سند: يُلغى السند ويصدر رقم جديد — نحاكي القاعدة */
+      if (fn === "watheq_expense_edit_voucher") {
+        const x = store.expenses.find((e) => e.id === args.p_id);
+        if (!x || !x.voucher_no) return { data: null, error: { message: "المصروف أو سنده غير موجود" } };
+        const reason = String(args.p_reason || "").trim();
+        if (reason.length < 3) return { data: null, error: { message: "اكتب سبب التعديل" } };
+        const patch = args.p_patch || {};
+        if ("amount" in patch && !(Number(patch.amount) > 0)) return { data: null, error: { message: "المبلغ يجب أن يكون أكبر من صفر" } };
+        const prev: Row = {};
+        for (const k of Object.keys(patch)) prev[k] = x[k] ?? null;
+        const old = x.voucher_no;
+        Object.assign(x, patch);
+        const all = store.expenses.filter((e) => e.voucher_no).length + 1;
+        x.voucher_no = String(x.payee_name || "").trim() ? `PV-${String(all).padStart(5, "0")}` : null;
+        store.expense_voucher_voids = [{ id: `sb_void_${Math.random().toString(36).slice(2, 10)}`, expense_id: x.id, property_id: x.property_id,
+          voucher_no: old, replaced_by: x.voucher_no, reason, prev_values: prev, voided_at: new Date().toISOString() }, ...(store.expense_voucher_voids || [])];
+        return { data: { ...clone(x), voided_voucher: old }, error: null };
+      }
       if (fn === "watheq_reclassify_payment") {
         const pay = store.payments.find((x) => x.id === args.p_payment);
         if (!pay) return { data: null, error: { message: "الدفعة غير موجودة" } };
