@@ -391,6 +391,11 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const may = (k: string) => perms[k] !== false;           // صلاحية دقيقة
   const canTrust = may("view_financials") || may("record_payments") || may("manage_expenses");
   const isManager = role === null || role === "manager";   // المالك أو المدير
+  /* (15 ديسمبر 2026، طلب مكتب التميز) «إضافة العقارات» صلاحية تُعطى لغير المدير (محاسب مثلًا).
+     صريحة (=== true) لا «غير مطفأة»: الموظف قبل v135 لا يحمل المفتاح فلا يظهر له الزر.
+     الإضافة لمن صلاحيته «كل العقارات» فقط — العقار الجديد خارج أي قائمة محددة. */
+  const canEditProps = isManager || perms.add_properties === true;
+  const canAddProps = canEditProps && may("all_properties");
   const canCollect = may("record_payments");
   const ownerNames = Array.from(new Set(items.map((p) => (p.owner_name || "").trim()).filter(Boolean))).sort();
   const [reporting, setReporting] = useState(false);
@@ -2112,7 +2117,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     if (!active) return;
     if (!String(active.owner_phone || "").trim()) {
       notify("err", "أضف جوال المالك أولًا: «✎ تعديل» بجانب اسم العقار ← «جوال المالك»");
-      if (isManager) setModal({ kind: "editProp" });
+      if (canEditProps) setModal({ kind: "editProp" });
       return;
     }
     const st = contractState(t, { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) });
@@ -2507,7 +2512,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               <option key={x.id} value={x.id}>{typeIcon(x.property_type)} {x.name} · {x.tenants.length}</option>);
           })()}
           {/* (24 نوفمبر 2026) على الجوال «+ عقار» داخل القائمة نفسها — زرّ أقل فوق الوحدات */}
-          {isManager && may("all_properties") && <option value="__new">＋ إضافة عقار جديد…</option>}
+          {canAddProps && <option value="__new">＋ إضافة عقار جديد…</option>}
         </select>
 {/* شريط العقار صار للتنقّل وحده. كل الأدوات انتقلت إلى شريط الوحدات
             مجمَّعةً في ثلاث قوائم — كان الشريطان يعرضان 15 زرًّا معًا،
@@ -2515,12 +2520,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         {/* (28 نوفمبر — التقييم) ظاهر على الجوال أيضًا، ويؤكّد بإشعار «تم التحديث» */}
         <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={refreshNow} disabled={refreshing}
           aria-label={`تحديث البيانات${syncedAt ? ` — آخر تحديث ${syncedAt}` : ""}`} title={`تحديث البيانات من السيرفر (بعد تسجيل دفعة من البوت أو من موظف آخر)${syncedAt ? ` · آخر تحديث ${syncedAt}` : ""}`}>{refreshing ? "…" : "↻"}{syncedAt && <span className="max-sm:hidden ms-1.5 text-[11px] text-muted font-normal">{syncedAt}</span>}</button>
-        {isManager && <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span></button>}
+        {canEditProps && <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span></button>}
         {/* التجربة العامة بلا جلسة: الروابط إلى صفحات اللوحة تنتهي في /login —
             نفتح دعوة التسجيل بدلها كبقية الأفعال المحجوبة في التجربة (30 سبتمبر 2026) */}
         {items.length > 1 && <Link href="/dashboard/property/overview" className="btn btn-ghost text-sm max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" title="كل العقارات في صفحة واحدة" aria-label="نظرة عامة على كل العقارات"
           onClick={(e) => { if (demo) { e.preventDefault(); window.dispatchEvent(new CustomEvent("watheq:demo-overview")); } }}>🗂️<span className="max-sm:hidden"> نظرة عامة</span></Link>}
-        {isManager && may("all_properties") && <button className="btn btn-ghost text-sm max-sm:!hidden" onClick={openNewProperty}>+ عقار</button>}
+        {canAddProps && <button className="btn btn-ghost text-sm max-sm:!hidden" onClick={openNewProperty}>+ عقار</button>}
       </div>
 
       {/* (25 نوفمبر — التقييم الثالث) زرّا «الوحدات ↓» و«ابحث» على الجوال أُزيلا: كانا يعوّضان طول الصفحة،
@@ -2555,7 +2560,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           {vatNoSeller && (
             <div className="mb-3 rounded-xl px-3 py-2.5 border text-sm bg-[#FBE9E7] border-[#F5C6C2] text-[#8f2b26] flex flex-wrap items-center gap-2">
               <span className="flex-1 min-w-[12rem] leading-relaxed">⚠️ الضريبة مفعّلة في إعداد هذا العقار ولا رقم ضريبي صحيح {(p as any).rent_seller === "owner" ? "للمالك" : "للمكتب"} — فلا تُحتسب في الكشوف والتقارير والتذكير (من لم يسجّل لا يحصّلها). إن كنت مسجّلًا أضف الرقم، وإلا أطفئ الضريبة.</span>
-              {isManager && <span className="flex flex-wrap gap-2 ms-auto">
+              {canEditProps && <span className="flex flex-wrap gap-2 ms-auto">
                 {(p as any).rent_seller === "owner"
                   ? <button type="button" className="btn btn-ghost text-xs bg-white min-h-[36px]" onClick={() => setModal({ kind: "editProp" })}>أضف رقم المالك الضريبي</button>
                   : <Link href="/settings#billing" className="btn btn-ghost text-xs bg-white min-h-[36px]">{selfMode ? "أضف رقمك الضريبي" : "أضف رقم المكتب الضريبي"}</Link>}
@@ -2731,7 +2736,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
             <div className="text-sm font-semibold text-deep">
               ⚡ عدادات العقار الرئيسية <span className="text-xs text-muted font-normal">— {metersCountLine(active.meters)}</span>
             </div>
-            {isManager && <button type="button" className="text-xs text-muted hover:text-deep underline min-h-[44px] sm:min-h-0 inline-flex items-center" onClick={() => setModal({ kind: "editProp" })}>تعديل</button>}
+            {canEditProps && <button type="button" className="text-xs text-muted hover:text-deep underline min-h-[44px] sm:min-h-0 inline-flex items-center" onClick={() => setModal({ kind: "editProp" })}>تعديل</button>}
           </div>
           <div className="flex flex-wrap gap-2">
             {(active.meters || []).map((m, i) => (

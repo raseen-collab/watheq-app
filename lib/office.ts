@@ -30,7 +30,9 @@ export type Office = {
 /** المالك يملك كل شيء؛ والموظف بحسب ما ترجعه القاعدة */
 export const PERM_KEYS = ["record_payments", "issue_invoices", "send_reminders", "add_notes",
   "edit_tenants", "renew_contracts", "move_out", "manage_expenses", "manage_listings",
-  "manage_compliance", "view_financials", "owner_links", "export_data", "view_activity", "undo_actions"] as const;
+  "manage_compliance", "view_financials", "owner_links", "export_data", "view_activity", "undo_actions",
+  /* (v135، 15 ديسمبر 2026) إضافة العقارات وتعديل بياناتها — كانت للمدير وحده */
+  "add_properties"] as const;
 export const OWNER_PERMS: Record<string, boolean> = { ...Object.fromEntries(PERM_KEYS.map((k) => [k, true])), all_properties: true };
 /**
  * (v89) all_properties: false = الموظف مقيَّد بعقارات محددة (team_members.property_ids).
