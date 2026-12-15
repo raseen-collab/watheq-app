@@ -26,6 +26,9 @@ npx esbuild lib/contracts.ts  --bundle --format=cjs --platform=node --outfile=/t
 npx esbuild lib/contracts.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/contracts.js
 npx esbuild lib/custody.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/custody.js
 npx esbuild lib/property-docs.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/propertyDocs.js
+npx esbuild lib/setup-request.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/setupRequest.js
+npx esbuild lib/ejar.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/ejar.js
+npx esbuild lib/first-steps.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/firstSteps.js
 npx esbuild lib/db-retry.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/db-retry.js
 npx esbuild lib/docEn.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/docEn.js
 npx esbuild lib/documents.ts  --bundle --format=cjs --platform=node --outfile=/tmp/docs.js --alias:@=.
@@ -42,6 +45,7 @@ npx esbuild lib/tenant-messages.ts --bundle --format=cjs --platform=node --alias
 npx esbuild lib/tafqit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/tafqit.js
 npx esbuild lib/einvoice.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/einvoice.js
 npx esbuild lib/fee-invoice.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/fee-invoice.js
+npx esbuild lib/why-amount.ts lib/contracts.ts --bundle --format=cjs --platform=node --alias:@=. --outdir=/tmp/b/why
 npx esbuild lib/help-ai.ts lib/help-kb.ts --bundle --format=cjs --platform=node --alias:@=. --outdir=/tmp/b/helpai
 npx esbuild lib/support-weekly.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/support-weekly.js
 npx esbuild lib/analytics-scrub.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/analytics-scrub.js
@@ -82,6 +86,7 @@ npx esbuild lib/hijri.ts --bundle --format=cjs --platform=node --alias:@=. --out
 npx esbuild lib/support/core.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/supportCore.js
 npx esbuild lib/support/pipeline.ts --bundle --format=cjs --platform=node --alias:@=. --external:@sentry/nextjs --outfile=/tmp/b/supportPipeline.js
 npx esbuild lib/support/whatsapp.ts --bundle --format=cjs --platform=node --outfile=/tmp/b/supportWa.js
+npx esbuild lib/support/telegram-channel.ts --bundle --format=cjs --platform=node --alias:@=. --external:@sentry/nextjs --outfile=/tmp/b/supportTg.js
 BUILDS
 [ $build_fail -eq 0 ] || { echo "فشل بناء حزم الاختبار"; exit 1; }
 

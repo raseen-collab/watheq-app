@@ -64,18 +64,19 @@ function makeDb(seed) {
 }
 
 // ── fetch وهمي: Claude (سيناريو) + واتساب + تليجرام ──
-let claudeScript = [], sent = [], tg = [], claudeCalls = [];
+let claudeScript = [], sent = [], tg = [], claudeCalls = [], tgKb = [], tgBiz = [];
 global.fetch = async (url, init) => {
   const u = String(url);
   const body = init?.body && typeof init.body === "string" ? JSON.parse(init.body) : {};
   if (u.includes("api.anthropic.com")) {
-    claudeCalls.push({ model: body.model, tools: !!body.tools, msgs: body.messages });
+    claudeCalls.push({ model: body.model, tools: !!body.tools, toolNames: (body.tools || []).map((x) => x.name), msgs: body.messages });
     const next = claudeScript.shift();
     if (!next) throw new Error("لا رد Claude متبقٍ في السيناريو");
     return { ok: true, json: async () => next(body) };
   }
   if (u.includes("graph.facebook.com")) { sent.push(body.text?.body); return { ok: true, json: async () => ({ messages: [{ id: `wamid.${sent.length}` }] }) }; }
-  if (u.includes("api.telegram.org")) { tg.push(body.text); return { ok: true, json: async () => ({ ok: true, result: { message_id: 500 + tg.length } }) }; }
+  if (u.includes("api.telegram.org") && body.business_connection_id) { tgBiz.push(body); return { ok: true, json: async () => ({ ok: true, result: { message_id: 700 + tgBiz.length } }) }; }
+  if (u.includes("api.telegram.org")) { tg.push(body.text); tgKb.push(body.reply_markup || null); return { ok: true, json: async () => ({ ok: true, result: { message_id: 500 + tg.length } }) }; }
   throw new Error("fetch غير متوقع: " + u);
 };
 process.env.ANTHROPIC_API_KEY = "x"; process.env.WHATSAPP_TOKEN = "x"; process.env.WHATSAPP_PHONE_NUMBER_ID = "1"; process.env.TELEGRAM_BOT_TOKEN = "x"; process.env.ADMIN_TELEGRAM_CHAT_ID = "99";
@@ -99,7 +100,7 @@ const seed = () => ({
 let ok = 0, bad = 0;
 const t = (n, c) => { if (c) ok++; else { bad++; console.log("✗", n); } };
 const inbound = (db, body, extra = {}) => db.T.support_messages.push({ id: `m${db.T.support_messages.length + 1}`, thread_id: "th1", direction: "in", kind: "text", body, author: "customer", created_at: new Date().toISOString(), ...extra });
-const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; };
+const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; tgKb = []; tgBiz = []; };
 
 (async () => {
   // 1) سؤال استخدام: أداة ← مسودة ← موافقة ← إرسال
@@ -194,6 +195,95 @@ const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; }
     t("13 bug report gated by reviewer", db.T.support_events.filter((e) => e.type === "bug_review").length === 2);
     t("13 no token → owner told", tg.some((x) => /بلاغ خلل/.test(x)));
     t("13 customer told", sent.length === 1 && /التقني/.test(sent[0]));
+  }
+  // 14) (v130) قناة الموقع: الرد يُحفظ للعرض داخل وثيق — لا واتساب
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "web", contact: "u1", contact_name: "أبو سعد", user_id: "u1", status: "open" }; sd.push_subscriptions = [];
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("سعد عليه دفعات متأخرة — افتح «ليش هذا المبلغ؟»."), review("approve")];
+    await P.processThread(db, "th1");
+    t("14 web: no whatsapp send", sent.length === 0);
+    t("14 web: reply stored for the page", db.T.support_messages.some((m) => m.direction === "out" && /ليش هذا المبلغ/.test(m.body)));
+    t("14 web: tool scoped + explains amount", (() => { const r = JSON.stringify(claudeCalls[1].msgs); return r.includes("عمارة أ") && !r.includes("سعد الآخر") && r.includes("why_amount"); })());
+  }
+  // 15) (v130) موظف بصلاحية محدودة من الموقع: لا بيانات حساب
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "web", contact: "m9", contact_name: "موظف", user_id: null, status: "open" };
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("افتح «ليش هذا المبلغ؟» تحت مبلغ الوحدة."), review("approve")];
+    await P.processThread(db, "th1");
+    const r = JSON.stringify(claudeCalls[1].msgs);
+    t("15 limited member: no data", !r.includes("عمارة أ") && r.includes("صلاحيته على عقارات محددة"));
+  }
+  // 16) (v130) تصعيد من الموقع: لا يظهر معرّف الحساب كرقم جوال
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "web", contact: "u1", contact_name: "أبو سعد", user_id: "u1", status: "open" }; sd.push_subscriptions = [];
+    const db = makeDb(sd); inbound(db, "كم سعر الاشتراك؟");
+    claudeScript = [tool("escalate_to_owner", { category: "pricing", summary: "سعر", question_for_owner: "كم؟" }), text("وصل طلبك لعبيد."), review("approve")];
+    await P.processThread(db, "th1");
+    t("16 escalation says from site", tg.length === 1 && /من داخل الموقع/.test(tg[0]) && !/· u1 ·/.test(tg[0]));
+    t("16 web reply stored, no whatsapp", sent.length === 0 && db.T.support_messages.some((m) => m.direction === "out"));
+  }
+  // 17) (v130) قناة تليجرام: الرد عبر البوت نفسه (نص مهرَّب + زر الإنهاء) — لا واتساب
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram", contact: "777", contact_name: "مكتب الاختبار", user_id: "u1", status: "open" };
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("سعد عليه <دفعتان> — افتح «ليش هذا المبلغ؟»."), review("approve")];
+    await P.processThread(db, "th1");
+    t("17 telegram: no whatsapp", sent.length === 0);
+    t("17 telegram: reply via bot, escaped", tg.length === 1 && tg[0].includes("&lt;دفعتان&gt;") && !tg[0].includes("<دفعتان>"));
+    t("17 telegram: end button", JSON.stringify(tgKb[0] || {}).includes("cs:end"));
+    t("17 telegram: stored with provider id", db.T.support_messages.some((m) => m.direction === "out" && /^tg\.777\./.test(m.provider_msg_id || "")));
+    t("17 telegram: scoped to own account", (() => { const r = JSON.stringify(claudeCalls[1].msgs); return r.includes("عمارة أ") && !r.includes("سعد الآخر"); })());
+  }
+  // 18) (v130) تليجرام غير مربوط: لا بيانات حساب، وإرشاد للربط
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram", contact: "888", contact_name: "زائر", user_id: null, status: "open" };
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("اربط البوت من الإعدادات."), review("approve")];
+    await P.processThread(db, "th1");
+    const r = JSON.stringify(claudeCalls[1].msgs);
+    t("18 unlinked telegram: no data + link hint", !r.includes("عمارة أ") && r.includes("ربط تليجرام"));
+  }
+  // 19) (v130) تصعيد من تليجرام: يذكر القناة، ورد العميل عبر البوت
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram", contact: "777", contact_name: "مكتب الاختبار", user_id: "u1", status: "open" };
+    const db = makeDb(sd); inbound(db, "كم سعر الاشتراك؟");
+    claudeScript = [tool("escalate_to_owner", { category: "pricing", summary: "سعر", question_for_owner: "كم؟" }), text("وصل طلبك لعبيد."), review("approve")];
+    await P.processThread(db, "th1");
+    t("19 escalation names telegram", tg.some((x) => /يحتاج قرارك|كم؟/.test(x) && /تليجرام/.test(x)));
+    t("19 customer reply via bot", tg.some((x) => /وصل طلبك/.test(x)) && sent.length === 0);
+  }
+  // 20) (v130) حساب عبيد الشخصي: رسالة ليست عن وثيق ← سكوت تام (لا مراجع ولا رد ولا رد انتظار)
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram_biz", contact: "321", contact_name: "صديق", user_id: null, status: "open", business_connection_id: "bc1" };
+    const db = makeDb(sd); inbound(db, "هلا عبيد متى نطلع العشاء؟");
+    claudeScript = [tool("not_watheq", { reason: "شخصية" })];
+    await P.processThread(db, "th1");
+    t("20 biz personal: silent", tg.length === 0 && sent.length === 0 && claudeCalls.length === 1);
+    t("20 biz personal: tool offered", claudeCalls[0].toolNames.includes("not_watheq"));
+    t("20 biz personal: channel note", JSON.stringify(claudeCalls[0].msgs).includes("حساب تليجرام الشخصي لعبيد"));
+    t("20 biz personal: processed + logged", db.T.support_messages.every((m) => m.direction !== "in" || m.processed_at) && db.T.support_events.some((e) => e.type === "silent"));
+  }
+  // 21) (v130) حساب عبيد الشخصي: سؤال عن وثيق ← رد عبر اتصال الأعمال
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram_biz", contact: "321", contact_name: "مكتب الاختبار", user_id: "u1", status: "open", business_connection_id: "bc1" };
+    const db = makeDb(sd); inbound(db, "كم متأخر على سعد في وثيق؟");
+    claudeScript = [tool("find_tenants", { query: "سعد" }), text("سعد عليه دفعات متأخرة."), review("approve")];
+    await P.processThread(db, "th1");
+    t("21 biz: reply via business connection", tgBiz.length === 1 && tgBiz[0].business_connection_id === "bc1" && String(tgBiz[0].chat_id) === "321" && !tgBiz[0].parse_mode);
+    t("21 biz: scoped to sender office", (() => { const r = JSON.stringify(claudeCalls[1].msgs); return r.includes("عمارة أ") && !r.includes("سعد الآخر"); })());
+  }
+  // 22) (v130) عبيد رد بنفسه في المحادثة ← الموظف يسكت
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram_biz", contact: "321", contact_name: "x", user_id: null, status: "open", business_connection_id: "bc1", owner_active_until: new Date(Date.now() + 3600e3).toISOString() };
+    const db = makeDb(sd); inbound(db, "طيب شكرًا");
+    await P.processThread(db, "th1");
+    t("22 biz: silent while owner active", claudeCalls.length === 0 && tgBiz.length === 0);
+  }
+  // 23) (v130) عطل النموذج في الحساب الشخصي ← لا رد انتظار للعميل (قد لا تكون عن وثيق)
+  { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram_biz", contact: "321", contact_name: "x", user_id: null, status: "open", business_connection_id: "bc1" };
+    const db = makeDb(sd); inbound(db, "سؤال");
+    claudeScript = [];
+    await P.processThread(db, "th1");
+    t("23 biz error: no holding reply", tgBiz.length === 0 && tg.some((x) => /خطأ أثناء معالجة/.test(x)));
+  }
+  // 24) (v130) قناة واتساب لا ترى not_watheq
+  { reset(); const db = makeDb(seed()); inbound(db, "كيف أسجل دفعة؟");
+    claudeScript = [text("من «تسجيل دفعة»."), review("approve")];
+    await P.processThread(db, "th1");
+    t("24 not_watheq hidden elsewhere", claudeCalls[0].toolNames.length > 0 && !claudeCalls[0].toolNames.includes("not_watheq"));
   }
   console.log(`support-pipeline: ${ok} ✓  ${bad} ✗`);
   process.exit(bad ? 1 : 0);
