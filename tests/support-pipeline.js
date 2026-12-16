@@ -285,6 +285,47 @@ const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; t
     await P.processThread(db, "th1");
     t("24 not_watheq hidden elsewhere", claudeCalls[0].toolNames.length > 0 && !claudeCalls[0].toolNames.includes("not_watheq"));
   }
+  // 25) (16 ديسمبر) «مين المتأخرين؟» ← late_tenants: متأخرو حساب المرسل فقط بحكم اللوحة نفسه
+  { reset(); const db = makeDb(seed()); inbound(db, "مين المتأخرين عندي؟");
+    claudeScript = [tool("late_tenants", {}), text("سعد في عمارة أ متأخر."), review("approve")];
+    await P.processThread(db, "th1");
+    const res = JSON.stringify(claudeCalls[1].msgs);
+    t("25 late list has own late tenant", res.includes("سعد") && res.includes("عمارة أ") && res.includes("amount_due"));
+    t("25 late list excludes other account", !res.includes("سعد الآخر") && !res.includes("عمارة غيره"));
+    t("25 sent", sent.length === 1);
+  }
+  // 26) late_tenants لعقار غير موجود في حساب المرسل ← لا شيء
+  { reset(); const db = makeDb(seed()); inbound(db, "متأخرين عمارة غيره");
+    claudeScript = [tool("late_tenants", { property: "عمارة غيره" }), text("ما لقيت العقار."), review("approve")];
+    await P.processThread(db, "th1");
+    t("26 other account property not found", JSON.stringify(claudeCalls[1].msgs).includes("لا عقار باسم"));
+  }
+  // 27) سقف الأدوات: 14 استعلامًا في جولة واحدة ← بعد 12 يُطلب الرد بما عنده
+  { reset(); const db = makeDb(seed()); inbound(db, "مين المتأخرين؟");
+    const many = () => ({ content: Array.from({ length: 14 }, (_, i) => ({ type: "tool_use", id: `tu${i}`, name: "find_tenants", input: { query: String(i) } })), stop_reason: "tool_use" });
+    claudeScript = [many, text("أرسل لي اسم العقار."), review("approve")];
+    await P.processThread(db, "th1");
+    const res = JSON.stringify(claudeCalls[1].msgs);
+    t("27 tool cap message after 12", (res.match(/تجاوزت حد الاستعلامات/g) || []).length === 2);
+    t("27 still replies", sent.length === 1);
+  }
+  // 28) محادثة فيها رد سابق ← الرسالة الجديدة معلَّمة «أجب عنها هي فقط»
+  { reset(); const db = makeDb(seed()); inbound(db, "كيف أعدل سند صرف", { processed_at: "2026-12-16T10:00:05Z", created_at: "2026-12-16T10:00:00Z" });
+    db.T.support_messages.push({ id: "o1", thread_id: "th1", direction: "out", kind: "text", body: "رفعت سؤالك لعبيد.", author: "agent", created_at: "2026-12-16T10:00:10Z" });
+    inbound(db, "كم موظف أقدر أضيف؟", { created_at: "2026-12-16T10:05:00Z" });
+    claudeScript = [text("ما فيه حد."), review("approve")];
+    await P.processThread(db, "th1");
+    const last = claudeCalls[0].msgs[claudeCalls[0].msgs.length - 1];
+    t("28 newest message marked", /أجب عنها هي فقط/.test(JSON.stringify(last)) && /كم موظف/.test(JSON.stringify(last)));
+    t("28 old question not marked", !/أجب عنها هي فقط[^"]*كيف أعدل/.test(JSON.stringify(claudeCalls[0].msgs)));
+  }
+  // 29) تليجرام: **عريض** يصل <b>عريض</b> لا نجومًا
+  { reset(); const db = makeDb(seed()); db.T.support_threads[0].channel = "telegram"; db.T.support_threads[0].contact = "777"; inbound(db, "كيف أسجل دفعة؟");
+    claudeScript = [text("**الخطوات:**\n1. «💰 تسجيل دفعة»"), review("approve")];
+    await P.processThread(db, "th1");
+    t("29 telegram bold html", tg.some((x) => String(x).includes("<b>الخطوات:</b>")) && !tg.some((x) => String(x).includes("**")));
+    t("29 stored plain", db.T.support_messages.some((m) => m.direction === "out" && m.body.startsWith("الخطوات:")));
+  }
   console.log(`support-pipeline: ${ok} ✓  ${bad} ✗`);
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

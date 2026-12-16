@@ -25,6 +25,7 @@ export const TOOLS = [
   { name: "account_overview", description: "ملخص حساب المرسل: اسم المكتب، الباقة وتاريخ انتهاء الاشتراك، عدد العقارات والوحدات، ربط تليجرام، آخر بلاغات المشكلة. استعملها أول المحادثة إذا كان السؤال عن حسابه.", input_schema: { type: "object", properties: {} } },
   { name: "list_properties", description: "عقارات المرسل: الاسم، عدد الوحدات، مهلة السماح، نسبة أتعاب الإدارة.", input_schema: { type: "object", properties: {} } },
   { name: "find_tenants", description: "ابحث في وحدات ومستأجري حساب المرسل فقط بالاسم أو رقم الوحدة أو الجوال. يعيد حالة كل عقد كما يحسبها البرنامج (متأخر/مسدد/المبلغ المستحق).", input_schema: { type: "object", properties: { query: { type: "string", description: "اسم أو رقم وحدة أو جوال" } }, required: ["query"] } },
+  { name: "late_tenants", description: "كل المتأخرين في حساب المرسل دفعة واحدة (أو في عقار واحد إن ذُكر اسمه): الوحدة، المستأجر، المبلغ المتأخر، عدد الدفعات المتأخرة — الأكبر أولًا، مع الإجمالي. استعملها لأسئلة «مين المتأخرين؟» و«كم المتأخرات؟» بدل البحث مستأجرًا مستأجرًا.", input_schema: { type: "object", properties: { property: { type: "string", description: "اسم العقار أو جزء منه — اختياري" } } } },
   { name: "tenant_payments", description: "آخر 15 دفعة لعقد معيّن (tenant_id من find_tenants): التاريخ، المبلغ، الطريقة، رقم السند، هل هي عكس لدفعة.", input_schema: { type: "object", properties: { tenant_id: { type: "string" } }, required: ["tenant_id"] } },
   { name: "escalate_to_owner", description: "حوّل لعبيد (صاحب وثيق) ما يحتاج قراره: الأسعار والخصومات والفواتير والاسترجاع، طلب ميزة جديدة، أي تعديل على بيانات مالية أو حسابات، شكوى، أو ما لا تعرف جوابه يقينًا. بعدها أخبر العميل باختصار أنك رفعت طلبه وسيُرد عليه.", input_schema: { type: "object", properties: { category: { type: "string", enum: ["pricing", "billing_refund", "feature_request", "money_or_data_change", "complaint", "unknown", "other"] }, summary: { type: "string", description: "الموضوع في سطرين" }, question_for_owner: { type: "string", description: "السؤال الذي يحتاج عبيد يجاوبه بالضبط" } }, required: ["category", "summary", "question_for_owner"] } },
   { name: "report_bug", description: "بلاغ خلل برمجي يحتاج إصلاح كود (ليس سؤال استخدام). يُفتح في GitHub (مستودع عام: لا أسماء ولا جوالات ولا مبالغ العميل — وصف تقني فقط). risk=high إذا مسّ الخلل الدفعات أو الأرقام المالية أو الحسابات أو الصلاحيات أو قاعدة البيانات.", input_schema: { type: "object", properties: { title: { type: "string" }, what_happened: { type: "string" }, expected: { type: "string" }, steps: { type: "string" }, page: { type: "string", description: "الصفحة أو القائمة" }, risk: { type: "string", enum: ["low", "high"] } }, required: ["title", "what_happened", "expected", "risk"] } },
@@ -103,6 +104,27 @@ export async function runTool(ctx: Ctx, name: string, input: any, hooks: { escal
           why_amount: st && st.amountDue > 0 ? (() => { try { const w = whyAmount(t, st, { fmtDate: (d) => d, graceDays: Number(p?.grace_days) || 0 }); return [...w.lines, w.math]; } catch { return null; } })() : null,
         };
       }));
+    }
+
+    if (name === "late_tenants") {
+      const want = String(input?.property || "").trim();
+      let props = await myPropertyIds(ctx);
+      if (want) props = props.filter((p) => String(p.name || "").includes(want));
+      if (!props.length) return JSON.stringify({ found: false, note: want ? `لا عقار باسم «${want}» في حساب المرسل` : "لا عقارات في الحساب" });
+      const byId = new Map(props.map((p) => [p.id, p]));
+      const { data, error } = await ctx.db.from("tenants").select("*").in("property_id", props.map((p) => p.id)).limit(3000);
+      if (error) return JSON.stringify({ error: error.message });
+      const rows: any[] = [];
+      for (const t of data || []) {
+        const p: any = byId.get((t as any).property_id);
+        let st: any = null;
+        try { st = contractState(t as any, { graceDays: p?.grace_days, soonDays: p?.soon_days, imminentDays: p?.imminent_days, expiringDays: p?.expiring_days }); } catch { continue; }
+        const due = r2(st?.amountDue);
+        /* نفس حكم اللوحة وتقرير العقار: الحالة «late» لعقد قائم (الشاغرة بمتأخرات سابقة تُعرض منفصلة) */
+        if (st?.status === "late" && due > 0) rows.push({ property: p?.name, unit: (t as any).unit, name: (t as any).name, amount_due: due, late_periods: Number(st?.unpaid) || null, label: st.statusLabel, vacant_previous_tenant: !!st.vacant });
+      }
+      rows.sort((a, b) => b.amount_due - a.amount_due);
+      return JSON.stringify({ count: rows.length, total_due: r2(rows.reduce((s, r) => s + r.amount_due, 0)), properties_checked: props.length, late: rows.slice(0, 30), more: Math.max(0, rows.length - 30) });
     }
 
     if (name === "tenant_payments") {

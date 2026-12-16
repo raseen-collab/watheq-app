@@ -157,7 +157,10 @@ async function agentRun(ctx: Ctx, messages: Msg[], toolLog: any[], hooks: any): 
       messages.push({ role: "assistant", content: r.content });
       const results: Block[] = [];
       for (const b of r.content.filter((x) => x.type === "tool_use")) {
-        const out = await runTool(ctx, b.name, b.input, hooks);
+        /* سقف الأدوات في الجولة: البحث مستأجرًا مستأجرًا كان يستنفد الجولة بلا رد (تجربة 16 ديسمبر) */
+        const out = toolLog.length >= 12
+          ? JSON.stringify({ error: "تجاوزت حد الاستعلامات لهذه الرسالة. اكتب ردّك الآن بما عندك، أو اسأل العميل سؤالًا واحدًا يحدّد طلبه." })
+          : await runTool(ctx, b.name, b.input, hooks);
         toolLog.push({ tool: b.name, input: b.input, result: out.slice(0, 3000) });
         await logEvent(ctx.db, ctx.threadId, "agent", "tool", { tool: b.name, input: b.input });
         results.push({ type: "tool_result", tool_use_id: b.id, content: out });
