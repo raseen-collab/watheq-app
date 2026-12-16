@@ -49,6 +49,7 @@ npx esbuild lib/fee-invoice.ts --bundle --format=cjs --platform=node --alias:@=.
 npx esbuild lib/why-amount.ts lib/contracts.ts --bundle --format=cjs --platform=node --alias:@=. --outdir=/tmp/b/why
 npx esbuild lib/help-ai.ts lib/help-kb.ts --bundle --format=cjs --platform=node --alias:@=. --outdir=/tmp/b/helpai
 npx esbuild lib/support-weekly.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/support-weekly.js
+npx esbuild lib/support-monitor.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/support-monitor.js
 npx esbuild lib/analytics-scrub.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/analytics-scrub.js
 npx esbuild lib/entitlements.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/ent.js
 npx esbuild lib/expenses.ts   --bundle --format=cjs --platform=node --outfile=/tmp/exp.js  --alias:@=.

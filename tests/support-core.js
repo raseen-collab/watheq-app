@@ -1,6 +1,6 @@
 /* مكتب الدعم — الدوال الخالصة (6 ديسمبر 2026)
    تشغيل: npx esbuild lib/support/core.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/supportCore.js && node tests/support-core.js */
-const { normalizePhone, sttConfidence, voiceUnclear, parseReview, scrubPublic, ownerOnlyFiles, toTurns } = require("/tmp/b/supportCore.js");
+const { normalizePhone, sttConfidence, voiceUnclear, parseReview, scrubPublic, ownerOnlyFiles, toTurns, formatForChannel } = require("/tmp/b/supportCore.js");
 let ok = 0, bad = 0;
 const t = (n, c) => { if (c) ok++; else { bad++; console.log("✗", n); } };
 
@@ -25,6 +25,25 @@ t("review wrapped", parseReview('هذا حكمي:\n{"verdict":"revise","problems
 t("review garbage → escalate", parseReview("موافق").verdict === "escalate");
 t("review bad verdict → escalate", parseReview('{"verdict":"ok"}').verdict === "escalate");
 t("review empty → escalate", parseReview("").verdict === "escalate");
+
+// ردّ مراجع مقطوع (16 ديسمبر): الحكم يُؤخذ إن كان revise/escalate، والموافقة لا تُستنتج من نص مقطوع
+const cut = parseReview('{"verdict":"revise","problems":["مسار «الإعدادات» غير مذكور في نتائج الأدوات","زر «+ رمز دعو');
+t("review truncated revise salvaged", cut.verdict === "revise" && cut.problems.length >= 1 && /الإعدادات/.test(cut.notes));
+t("review truncated approve → escalate", parseReview('{"verdict":"approve","problems":["').verdict === "escalate");
+
+// تنسيق الرد حسب القناة
+const md = "نعم.\n\n**الخطوات:**\n1. من «الإعدادات» ← «👥 الفريق».\n- ملاحظة <مهمة> & أخرى\n## عنوان";
+const tg = formatForChannel(md, "telegram");
+t("tg bold → <b>", tg.wire.includes("<b>الخطوات:</b>") && !tg.wire.includes("**"));
+t("tg escapes html", tg.wire.includes("&lt;مهمة&gt; &amp;") && !tg.wire.includes("<مهمة>"));
+t("tg stored text plain", !tg.text.includes("**") && !tg.text.includes("<b>") && tg.text.includes("• ملاحظة"));
+t("heading stripped", !tg.text.includes("#") && tg.text.includes("عنوان"));
+const wa = formatForChannel(md, "whatsapp");
+t("wa bold → *x*", wa.wire.includes("*الخطوات:*") && !wa.wire.includes("**"));
+const web = formatForChannel(md, "web");
+t("web plain", web.wire === web.text && !web.wire.includes("*"));
+t("plain text unchanged", formatForChannel("استلمنا رسالتك 🌷", "telegram").wire === "استلمنا رسالتك 🌷");
+t("numbered list kept", formatForChannel("1. أول\n2. ثاني", "whatsapp").wire === "1. أول\n2. ثاني");
 
 // تنظيف نص البلاغ العام
 const sc = scrubPublic("العميل 0551234567 بريده a.b@x.com وجواله +966551234567 وهويته 1012345678");
