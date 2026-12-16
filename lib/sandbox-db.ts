@@ -39,6 +39,8 @@ export type SandboxStore = {
   review_dismissals?: Row[];
   /** (v137) السندات الملغاة بعد تعديل المصروف */
   expense_voucher_voids?: Row[];
+  /** (v140) تحويلات منصة إيجار بانتظار البنك — تُنشأ عند أول رسالة */
+  ejar_transfers?: Row[];
 };
 
 /** شرط واحد من or(): eq/neq/gt/lt/gte/lte/ilike/like/is — والمجهول متحقق */
