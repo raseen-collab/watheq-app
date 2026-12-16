@@ -2352,7 +2352,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       <div className="max-w-lg mx-auto bg-white border border-line rounded-2xl shadow-sm p-8 mt-8 text-center">
         <div className="text-4xl mb-3">🔒</div>
         <h2 className="font-display text-xl font-bold text-deep mb-2">لا عقارات محددة لك بعد</h2>
-        <p className="text-muted text-sm leading-relaxed">صاحب المكتب يحدد العقارات التي تعمل عليها من «الإعدادات» ← «الموظفون». راجعه ليضيفك إليها، ثم حدّث الصفحة.</p>
+        <p className="text-muted text-sm leading-relaxed">صاحب المكتب يحدد العقارات التي تعمل عليها من «الإعدادات» ← «👥 الفريق». راجعه ليضيفك إليها، ثم حدّث الصفحة.</p>
       </div>
     );
   }

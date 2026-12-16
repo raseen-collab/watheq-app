@@ -171,7 +171,7 @@ async function agentRun(ctx: Ctx, messages: Msg[], toolLog: any[], hooks: any): 
 
 async function review(transcript: string, toolLog: any[], draft: string) {
   const r = await claude({
-    model: REVIEW_MODEL(), system: REVIEW_SYSTEM, maxTokens: 700,
+    model: REVIEW_MODEL(), system: REVIEW_SYSTEM, cacheSystem: true, maxTokens: 1500,
     messages: [{ role: "user", content: `=== المحادثة ===\n${transcript}\n\n=== نتائج الأدوات ===\n${JSON.stringify(toolLog).slice(0, 12000)}\n\n=== المسودة ===\n${draft}` }],
   });
   return parseReview(textOf(r.content));
