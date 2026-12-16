@@ -80,5 +80,51 @@ t("overdue after 20 days", E.isOverdue({ ejar_paid_on: "2026-11-20" }, "2026-12-
 t("not overdue at 3 days", !E.isOverdue({ ejar_paid_on: "2026-12-13" }, "2026-12-16"));
 t("daysBetween", E.daysBetween("2026-12-13", "2026-12-16") === 3);
 
+// ── صيغ أخرى (مصاغة على شكل رسائل البنوك الشائعة — ليست نصوصًا حقيقية مستلمة) ──
+const BANKS = [
+  ["الراجحي إنجليزي", "Incoming Local Transfer\nAmount: SAR 3,333.00\nFrom: EJAR\nTo: *2507\nOn: 16/12/26 09:06", 3333, "2026-12-16", true],
+  ["الأهلي", "حوالة واردة\nبمبلغ: 3,333.00 SAR\nمن: منصة ايجار\nالحساب: **2507\nفي: 2026-12-16 09:06", 3333, "2026-12-16", true],
+  ["الإنماء", "إيداع حوالة محلية واردة\nالمبلغ: 3333.00 ر.س\nمن: EJAR PLATFORM\nإلى الحساب: ...2507\nالتاريخ: 16-12-2026", 3333, "2026-12-16", true],
+  ["الرياض مع رصيد", "حوالة سريع واردة\nمبلغ 3,333.00 SAR\nمن شركة ايجار\nالرصيد: 45,120.50 SAR\n16/12/2026", 3333, "2026-12-16", true],
+  ["الرصيد قبل المبلغ", "Credit Alert\nAvail Bal: SAR 45,120.50\nAmount: SAR 1,500\nFrom: EJAR\n2026/12/16", 1500, "2026-12-16", true],
+  ["أرقام عربية", "حوالة واردة مبلغ ٣٬٣٣٣٫٠٠ ر.س من منصة إيجار في ١٦/١٢/٢٦", 3333, "2026-12-16", true],
+  ["حوالة من المستأجر نفسه", "حوالة واردة محلية\nمبلغ SAR 2,000\nمن محمد احمد\nفي 16/12/26", 2000, "2026-12-16", false],
+];
+for (const [n, txt, amt, d, ej] of BANKS) {
+  const r = E.parseBankSms(txt);
+  t(`bank ${n}: amount`, r.amount === amt, JSON.stringify(r));
+  t(`bank ${n}: date`, r.receivedOn === d, JSON.stringify(r));
+  t(`bank ${n}: from ejar=${ej}`, r.fromEjar === ej);
+  t(`bank ${n}: incoming`, r.incoming);
+}
+const EJARS = [
+  ["بلا سطر المرسل، تاريخ 4 خانات", "نفيدك بسداد المستأجر سعد العتيبي مبلغ بقيمة 12,500.00 ريال للعقد رقم 10203040506 في 01/02/2027", 12500, "10203040506", "2027-02-01"],
+  ["صيغة «تم سداد» والمبلغ بعد العقد", "تم سداد دفعة الإيجار للعقد رقم 30405060708 بمبلغ 4500 ريال بتاريخ 2026/12/10", 4500, "30405060708", "2026-12-10"],
+  ["إنجليزي", "Ejar: The tenant Mohammed has paid SAR 3,333.00 for contract No. 20850529413. It will be transferred within 5 working days. 13/12/2026", 3333, "20850529413", "2026-12-13"],
+  ["فيها جوال المستأجر", "نفيدك بسداد المستأجر خالد 0551234567 مبلغ بقيمة 900 ريال للعقد رقم 50607080901 في 05/12/26", 900, "50607080901", "2026-12-05"],
+];
+for (const [n, txt, amt, c, d] of EJARS) {
+  const r = E.parseEjarSms(txt);
+  t(`ejar ${n}: amount`, r.amount === amt, JSON.stringify(r));
+  t(`ejar ${n}: contract`, r.contractNo === c, JSON.stringify(r));
+  t(`ejar ${n}: date`, r.paidOn === d, JSON.stringify(r));
+  t(`ejar ${n}: detected`, r.isEjar);
+}
+// رقم العقد لا يُستبدل بجوال حين لا تذكر الرسالة «العقد»
+const phoneOnly = E.parseEjarSms("سداد المستأجر مبلغ 900 ريال جوال 0551234567");
+t("phone not taken as contract", phoneOnly.contractNo === null, JSON.stringify(phoneOnly));
+// تواريخ غامضة وغير منطقية
+t("yy/mm/dd ambiguity 26/12/13", E.findDate("في 26/12/13") === "2026-12-13", E.findDate("في 26/12/13"));
+t("dd/mm/yy normal 13/12/26", E.findDate("في 13/12/26") === "2026-12-13");
+t("ISO", E.findDate("2026-12-16 09:06") === "2026-12-16");
+t("no date", E.findDate("مرحبا 3333 ريال") === null);
+t("old year rejected", E.findDate("في 13/12/2019") === null);
+t("time not a date", E.findDate("09:06") === null);
+// مبالغ شاذة
+t("zero amount → null", E.parseEjarSms("سداد المستأجر مبلغ بقيمة 0 ريال للعقد رقم 1234567890").amount === null);
+t("huge amount → null", E.parseEjarSms("سداد المستأجر مبلغ بقيمة 99,999,999 ريال للعقد رقم 1234567890").amount === null);
+t("garbage bank → nulls", (() => { const r = E.parseBankSms("؟؟؟"); return r.amount === null && r.receivedOn === null && !r.fromEjar; })());
+t("empty input safe", E.parseEjarSms("").amount === null && E.parseBankSms("").amount === null);
+
 console.log(`ejar-sms: ${ok} ✓ · ${bad} ✗`);
 process.exit(bad ? 1 : 0);

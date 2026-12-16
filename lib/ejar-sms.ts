@@ -44,6 +44,37 @@ export function parseDmy(raw: string | null | undefined): string | null {
   return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+/**
+ * أول تاريخ صالح في النص — يقبل:
+ *   يوم/شهر/سنة (13/12/26، 13-12-2026) · سنة-شهر-يوم (2026-12-13، 2026/12/13)
+ * سنة برقمين غامضة («26/12/13»): إن خرج اليوم/الشهر/السنة سنةً قبل 2020 وكان الجزء الأول ≥ 20
+ * فهي سنة/شهر/يوم. وما بعد الغد بأكثر من سنة أو قبل 2020 يُرفض.
+ */
+export function findDate(text: string): string | null {
+  const s = latinDigits(String(text || ""));
+  const re = /(\d{1,4})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,4})/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) {
+    const [a, b, c] = [m[1], m[2], m[3]];
+    const tries: [number, number, number][] = [];
+    if (a.length === 4) tries.push([Number(a), Number(b), Number(c)]);                 // y-m-d
+    else if (c.length === 4) tries.push([Number(c), Number(b), Number(a)]);            // d-m-y
+    else if (a.length <= 2 && c.length <= 2) {
+      tries.push([2000 + Number(c), Number(b), Number(a)]);                           // d/m/yy (الأصل)
+      tries.push([2000 + Number(a), Number(b), Number(c)]);                           // yy/m/d
+    }
+    for (const [y, mo, d] of tries) {
+      if (y < 2020 || y > 2100 || mo < 1 || mo > 12 || d < 1) continue;
+      if (d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) continue;
+      return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    }
+  }
+  return null;
+}
+
+/** يحذف «الرصيد: …» حتى لا يُقرأ الرصيد مبلغًا للحوالة */
+const dropBalance = (s: string) => s.replace(/(?:الرصيد(?:\s*المتاح)?|رصيد|Avail(?:able)?\s*Bal(?:ance)?|Balance|Bal)\s*:?\s*(?:SAR|ر\.?\s?س|ريال)?\s*[\d,]+(?:\.\d{1,2})?\s*(?:SAR|ر\.?\s?س|ريال)?/gi, " ");
+
 export type EjarSms = {
   amount: number | null;
   contractNo: string | null;
@@ -57,22 +88,25 @@ export type EjarSms = {
 export function parseEjarSms(text: string): EjarSms {
   const raw = String(text || "");
   const s = latinDigits(raw).replace(/\s+/g, " ").trim();
-  const amountM = s.match(/مبلغ\s*(?:بقيمة|وقدره|قدره)?\s*:?\s*([\d,]+(?:\.\d{1,2})?)\s*(?:ريال|ر\.?\s?س|SAR)/i)
-    || s.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:ريال|ر\.?\s?س)/);
+  const t = dropBalance(s);
+  const amountM = t.match(/مبلغ\s*(?:بقيمة|وقدره|قدره)?\s*:?\s*(?:SAR|ر\.?\s?س)?\s*([\d,]+(?:\.\d{1,2})?)\s*(?:ريال|ر\.?\s?س|SAR)?/i)
+    || t.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:ريال|ر\.?\s?س)/)
+    || t.match(/(?:SAR|amount(?:\s*of)?)\s*:?\s*(?:SAR)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  /* رقم العقد: بعد «العقد رقم» أو «contract No.» — وإلا رقم طويل ليس جوالًا (05… أو 9665…) */
   const contractM = s.match(/(?:للعقد|العقد|عقد)\s*(?:رقم|برقم|رقمه)?\s*:?\s*(\d{6,20})/)
-    || s.match(/\b(\d{10,14})\b/);
+    || s.match(/contract\s*(?:No\.?|number|#)?\s*:?\s*(\d{6,20})/i)
+    || s.match(/(?<!\d)((?!05\d{8}(?!\d))(?!9665\d{8}(?!\d))\d{10,14})(?!\d)/);
   /* الاسم بين «المستأجر» و«مبلغ» — يبقى كما كتبته إيجار (قد يبدأ بـ«علي/على») */
   const nameM = s.match(/المستأجرة?\s+(.{2,80}?)\s+(?:مبلغ|بمبلغ)/);
-  const dateM = s.match(/(?:في|بتاريخ)\s*(\d{1,2}\s*[\/\-.]\s*\d{1,2}\s*[\/\-.]\s*\d{2,4})/) || s.match(/(\d{1,2}\/\d{1,2}\/\d{2,4})/);
   const lastM = s.match(/(?:المنتهي|ينتهي)\s*(?:بـ|ب)?\s*-?\s*(\d{4})/);
   return {
     amount: amountM ? parseAmount(amountM[1]) : null,
     contractNo: contractM ? contractM[1] : null,
     tenantName: nameM ? nameM[1].trim() : null,
-    paidOn: dateM ? parseDmy(dateM[1]) : null,
+    paidOn: findDate(s),
     accountLast4: lastM ? lastM[1] : null,
     /* نص رسالة إيجار نفسه قد لا يذكر «إيجار» (الاسم في المرسل فقط): «سداد المستأجر … للعقد رقم» يكفي */
-    isEjar: /(?:سداد|بسداد|دفع)\s*المستأجر/.test(s) || (/المستأجر/.test(s) && /العقد/.test(s)) || (/إيجار|ايجار|ejar/i.test(s) && /عقد/.test(s)),
+    isEjar: /(?:سداد|بسداد|دفع)\s*المستأجر/.test(s) || (/المستأجر/.test(s) && /العقد/.test(s)) || (/إيجار|ايجار|ejar/i.test(s) && /عقد|contract/i.test(s)) || (/tenant/i.test(s) && /contract/i.test(s)),
   };
 }
 
@@ -87,15 +121,15 @@ export type BankSms = {
 /** رسالة البنك: «حوالة واردة محلية / مبلغ SAR 3333 / مرسل من منصة ايجار / إلى 2507* / في 16/12/26 09:06» */
 export function parseBankSms(text: string): BankSms {
   const s = latinDigits(String(text || "")).replace(/\s+/g, " ").trim();
-  const amountM = s.match(/(?:مبلغ|المبلغ|Amount)\s*:?\s*(?:SAR|ر\.?\s?س|ريال)?\s*([\d,]+(?:\.\d{1,2})?)/i)
-    || s.match(/(?:SAR|ر\.?\s?س)\s*([\d,]+(?:\.\d{1,2})?)/i)
-    || s.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:SAR|ريال|ر\.?\s?س)/i);
-  const dateM = s.match(/(?:في|بتاريخ|On|Date)\s*:?\s*(\d{1,2}\s*[\/\-.]\s*\d{1,2}\s*[\/\-.]\s*\d{2,4})/i) || s.match(/(\d{1,2}\/\d{1,2}\/\d{2,4})/);
-  const toM = s.match(/(?:إلى|الى|To)\s*:?\s*\*?\s*(\d{4})\s*\*?/i);
+  const t = dropBalance(s);
+  const amountM = t.match(/(?:مبلغ|المبلغ|Amount)\s*:?\s*(?:SAR|ر\.?\s?س|ريال)?\s*([\d,]+(?:\.\d{1,2})?)/i)
+    || t.match(/(?:SAR|ر\.?\s?س)\s*([\d,]+(?:\.\d{1,2})?)/i)
+    || t.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:SAR|ريال|ر\.?\s?س)/i);
+  const toM = s.match(/(?:إلى|الى|To)\s*(?:الحساب|حساب|account|A\/C)?\s*:?\s*[*.xX]*\s*(\d{4})(?!\d)/i);
   return {
     amount: amountM ? parseAmount(amountM[1]) : null,
-    receivedOn: dateM ? parseDmy(dateM[1]) : null,
-    fromEjar: /منصة\s*(?:إيجار|ايجار)|ejar/i.test(s),
+    receivedOn: findDate(s),
+    fromEjar: /إيجار|ايجار|ejar/i.test(s),
     toLast4: toM ? toM[1] : null,
     incoming: /وارد|إيداع|ايداع|incoming|credit/i.test(s) && !/صادر|outgoing/i.test(s),
   };
