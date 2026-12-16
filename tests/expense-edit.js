@@ -20,5 +20,15 @@ p = E.expensePatch(x, { ...x, billable: false, category: "utilities" });
 const r = E.revertOf(x, p);
 t("التراجع يعيد القيم السابقة فقط", r.billable === true && r.category === "maintenance" && Object.keys(r).length === 2);
 t("حقول غير مسموحة لا تُرسل", !("user_id" in E.expensePatch(x, { ...x, user_id: "z", voucher_no: "PV-1" })) && !("voucher_no" in E.expensePatch(x, { ...x, voucher_no: "PV-1" })));
+/* (v138) السند المعدّل بنفس الرقم يُطبع عليه «معدّل» وتاريخه، والأصلي بلا علامة */
+const D = require("/tmp/b/documents.js");
+const P = { name: "عمارة الاختبار" };
+const orig = D.expenseVoucherHTML({ ...x, voucher_rev: 0 }, P, {});
+const rev1 = D.expenseVoucherHTML({ ...x, amount: 550, voucher_rev: 1, voucher_revised_on: "2026-12-15" }, P, {});
+const rev2 = D.expenseVoucherHTML({ ...x, voucher_rev: 2, voucher_revised_on: "2026-12-16" }, P, {});
+t("السند الأصلي بلا «معدّل»", !orig.includes("معدّل"));
+t("السند المعدّل يحمل نفس الرقم وعلامة «معدّل»", rev1.includes("PV-00012") && rev1.includes("معدّل") && rev1.includes("حالة السند"));
+t("التعديل الثاني يُرقَّم", rev2.includes("التعديل 2") && !rev1.includes("التعديل 1"));
+t("المبلغ المعدّل في السند", rev1.includes("550"));
 console.log(`expense-edit: ${ok} ✓ · ${bad} ✗`);
 process.exit(bad ? 1 : 0);

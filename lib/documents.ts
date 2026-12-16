@@ -4169,19 +4169,23 @@ export const renewalMinutesPortalHTML = (a: AssociationDoc, d: MinutesInput) => 
  */
 export type ExpenseVoucher = ExpenseRow & {
   voucher_no?: string | null; payee_name?: string | null; payee_ref?: string | null;
+  /** (v138) تعديلات السند بنفس الرقم */
+  voucher_rev?: number | null; voucher_revised_on?: string | null;
 };
 export function expenseVoucherHTML(e: ExpenseVoucher, p: { name: string; property_type?: string | null; owner_name?: string | null }, issuer: Issuer = {}) {
   e = scrub(e); p = scrub(p); issuer = scrub(issuer);
   const who = issuerName(issuer) || "إدارة الأملاك";
   const amount = Number(e.amount) || 0;
   const ul = unitLabel(p.property_type as any);
+  const rev = Math.max(0, Number(e.voucher_rev) || 0);
   const body = `
 ${header("سند صرف", e.voucher_no || "—", issuer, e.spent_on)}
-<h1>سند صرف</h1>
+<h1>سند صرف${rev > 0 ? ` <span style="font-size:.6em;color:#B3261E;border:1px solid #B3261E;border-radius:6px;padding:1px 8px;vertical-align:middle">معدّل</span>` : ""}</h1>
 <div class="sub">${p.name}${e.unit ? ` · ${ul} ${e.unit}` : ""}</div>
 
 <div class="box" style="margin-top:10px">
   <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${e.voucher_no || "—"}</span></div>
+  ${rev > 0 ? `<div class="r"><span>حالة السند</span><span style="color:#B3261E;font-weight:700">معدّل${rev > 1 ? ` (التعديل ${rev})` : ""}${e.voucher_revised_on ? ` — ${arDateH(e.voucher_revised_on)}` : ""}<br><span style="font-weight:400;font-size:.85em;color:#555">هذه النسخة تحل محل أي نسخة سابقة بنفس الرقم</span></span></div>` : ""}
   <div class="r"><span>التاريخ</span><span>${arDateH(e.spent_on)}</span></div>
   <div class="r"><span>صُرف إلى</span><span style="font-weight:700">${e.payee_name || "—"}</span></div>
   ${e.payee_ref ? `<div class="r"><span>هوية / جوال المستلم</span><span dir="ltr">${e.payee_ref}</span></div>` : ""}
