@@ -18,7 +18,7 @@ import { daysAr } from "@/lib/utils";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { tgClip } from "@/lib/reports";
 import { noStoreFetch } from "@/lib/no-store-fetch";
-import { buildMonthlyReview, previousMonth, reviewNudgeText } from "@/lib/monthly-review";
+import { buildMonthlyReview, previousMonth, reviewNudgeText, snoozeMap } from "@/lib/monthly-review";
 
 /** تليجرام يقرأ الرسالة كـHTML: اسم فيه < أو & يُسقط الرسالة كلها للحساب. نهرّب النصوص الحرة */
 /** يوم الرياض — نفس أساس بقية النظام */
@@ -334,7 +334,7 @@ async function monthlyReviewNudge(db: any, p: any, props: any[], t0: string): Pr
     fetchAllRows<any>(db, "payments", "*", (q) => q.eq("user_id", p.id).is("association_id", null)),
     fetchAllRows<any>(db, "expenses", "*", (q) => q.eq("user_id", p.id)),
     db.from("past_tenancies").select("id, unit_row_id, archived_at, property_id").eq("user_id", p.id).limit(5000),
-    db.from("review_dismissals").select("item_key").eq("user_id", p.id).limit(5000),
+    db.from("review_dismissals").select("item_key,until").eq("user_id", p.id).limit(5000),
   ]);
   const review = buildMonthlyReview({
     properties: props,
@@ -344,6 +344,8 @@ async function monthlyReviewNudge(db: any, p: any, props: any[], t0: string): Pr
     today: t0,
     /* قبل ترحيل v136 لا جدول — لا إخفاء، والرسالة تعمل */
     dismissed: dis.error ? [] : ((dis.data || []) as any[]).map((x) => String(x.item_key)),
+    /* (16 ديسمبر) «صحيح، لم يدفع» محفوظ في الخادم — لا تُعدّ الوحدة في الرسالة */
+    snooze: dis.error ? {} : snoozeMap((dis.data || []) as any[], t0),
     office: p,
     withSummary: false,
   }, previousMonth(t0));

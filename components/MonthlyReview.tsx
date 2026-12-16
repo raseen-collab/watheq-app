@@ -19,7 +19,7 @@ import { pastVatOf } from "@/lib/documents";
 import { periodBounds } from "@/lib/office-ledger";
 import { today as riyadhToday, countAr } from "@/lib/utils";
 import { friendlyError } from "@/lib/friendlyError";
-import { buildMonthlyReview, previousMonth, type ReviewItem, type MonthlyReview as Review } from "@/lib/monthly-review";
+import { buildMonthlyReview, previousMonth, snoozeMap, SNOOZE_PREFIX, type ReviewItem, type MonthlyReview as Review } from "@/lib/monthly-review";
 
 type OfficeDefaults = { vat_number?: string | null; due_soon_days?: number | null; due_imminent_days?: number | null; expiring_days?: number | null };
 
@@ -42,6 +42,7 @@ export default function MonthlyReview({ db, demo = false, office: officeDefaults
   const [office, setOffice] = useState<Office | null>(null);
   const [data, setData] = useState<null | { props: any[]; rawProps: any[]; pays: any[]; exps: any[]; past: any[]; fees: any[]; pastVat: any }>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const [serverSnooze, setServerSnooze] = useState<Record<string, string>>({});
   const [dbReady, setDbReady] = useState(true);       // جدول الإخفاء موجود (بعد v136)
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -69,14 +70,15 @@ export default function MonthlyReview({ db, demo = false, office: officeDefaults
         fetchAllRows(supabase, "payments", "*"),
         money ? fetchAllRows(supabase, "expenses", "*") : Promise.resolve([]),
         supabase.from("past_tenancies").select("id, unit_row_id, archived_at, property_id, snapshot").limit(5000),
-        supabase.from("review_dismissals").select("item_key").eq("user_id", officeId).limit(5000),
+        supabase.from("review_dismissals").select("item_key,until").eq("user_id", officeId).limit(5000),
       ]);
       if (pr.error) throw pr.error;
       const pastMissing = !!pt.error && /does not exist|relation|schema cache/i.test(String(pt.error.message || ""));
       if (pt.error && !pastMissing) throw pt.error;
       if (dis.error && !missingTable(String(dis.error.message || ""))) throw dis.error;
       setDbReady(!dis.error);
-      setDismissed(new Set(((dis.data || []) as any[]).map((x) => String(x.item_key))));
+      setDismissed(new Set(((dis.data || []) as any[]).map((x) => String(x.item_key)).filter((k) => !k.startsWith(SNOOZE_PREFIX))));
+      setServerSnooze(snoozeMap((dis.data || []) as any[], riyadhToday()));
       const byProp: Record<string, any[]> = {};
       (tenants as any[]).forEach((t) => { (byProp[t.property_id] ||= []).push(t); });
       /* التجربة العامة كلها عقارات تجريبية — تُعامل كحقيقية هنا؛ وفي المكتب الحقيقي يُستبعد التجريبي كاللوحة */
@@ -107,12 +109,14 @@ export default function MonthlyReview({ db, demo = false, office: officeDefaults
     if (!data) return null;
     let snooze: Record<string, string> = {};
     try { snooze = JSON.parse(localStorage.getItem("wq-review-snooze") || "{}") || {}; } catch { /* المتصفح يمنع التخزين */ }
+    /* الخادم هو المرجع (16 ديسمبر)؛ نسخة المتصفح القديمة تُضمّ إليه حتى لا يعود ما أخفاه قبل التحديث */
+    for (const [k, v] of Object.entries(serverSnooze)) if (!snooze[k] || v > snooze[k]) snooze[k] = v;
     return buildMonthlyReview({
       properties: data.props, payments: data.pays, expenses: data.exps, past: data.past, today: t0,
       dismissed, snooze, office: officeDefaults, withSummary: money,
       summaryProperties: data.rawProps, feeHistory: data.fees, pastVat: data.pastVat,
     }, month);
-  }, [data, dismissed, month, money, officeDefaults, t0]);
+  }, [data, dismissed, serverSnooze, month, money, officeDefaults, t0]);
 
   async function dismiss(it: ReviewItem) {
     if (!officeId) return;

@@ -18,6 +18,9 @@ create table if not exists public.review_dismissals (
   created_at timestamptz not null default now(),
   constraint review_dismissals_once unique (user_id, item_key)
 );
+-- (16 ديسمبر، قرار عبيد) «صحيح، لم يدفع» من صف «⚡ اليوم» يُحفظ هنا أيضًا: item_key = 'snooze:<tenantId>'
+-- و until = حتى متى لا يُسأل عنه (شهر). كان في المتصفح فقط فلا تراه الأجهزة الأخرى ولا رسالة تليجرام.
+alter table public.review_dismissals add column if not exists until date;
 create index if not exists review_dismissals_user_idx on public.review_dismissals (user_id, created_at desc);
 
 alter table public.review_dismissals enable row level security;

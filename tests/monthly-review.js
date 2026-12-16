@@ -148,5 +148,26 @@ const empty = R.buildMonthlyReview({ properties: [], payments: [], expenses: [],
 t("الرسالة الفارغة: ✓ لا شيء يحتاج مراجعة", empty.total === 0 && R.reviewNudgeText(empty).includes("✓ لا شيء يحتاج مراجعة"));
 t("الرسالة تهرّب HTML", !R.reviewNudgeText({ ...empty, label: "<b>x" }).includes("<b>x"));
 
+/* (16 ديسمبر) لا تكرار: t6 دفعته أكبر من المتبقي ⇒ لا يعود في فحص البيانات بـ«المدفوع أكثر من قيمة العقد» */
+{
+  const I = require("/tmp/b/integrity.js");
+  const raw = I.auditOffice(props.filter((p) => !p.is_demo && !p.archived_at), payments, expenses, []).filter((f) => f.title === R.OVER_CONTRACT_TITLE && f.tenantId === "t6");
+  
+  t("تكرار: فحص البيانات يجد t6 أصلًا (الاختبار له معنى)", raw.length >= 1);
+  t("تكرار: t6 لا يظهر مرتين", !r.sections.find((s) => s.key === "data").items.some((x) => x.tenantId === "t6" && x.title.includes("أكثر من قيمة العقد")));
+}
+/* (16 ديسمبر) «صحيح، لم يدفع» من الخادم */
+{
+  const m = R.snoozeMap([
+    { item_key: "snooze:t10", until: add(today, 10) },
+    { item_key: "snooze:t11", until: today },            // انتهى اليوم ⇒ يعود
+    { item_key: "snooze:t12", until: add(today, -5) },   // قديم
+    { item_key: "d:abc:def", until: null },              // إخفاء عادي ليس تأجيلًا
+    { item_key: "snooze:t10", until: add(today, 3) },    // الأبعد يفوز
+  ], today);
+  t("snoozeMap: الساري فقط", Object.keys(m).join(",") === "t10" && m.t10 === add(today, 10));
+  const r2 = R.buildMonthlyReview({ ...input, snooze: m, dismissed: ["snooze:t10"] }, R.previousMonth(today));
+  t("snoozeMap: يُخفي الوحدة من «بلا دفعات»", !r2.sections.find((s) => s.key === "stale").items.some((x) => x.tenantId === "t10"));
+}
 console.log(bad ? `❌ monthly-review: ${bad} فشل، ${ok} نجح` : `✅ monthly-review: ${ok} نجح`);
 process.exit(bad ? 1 : 0);

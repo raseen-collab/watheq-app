@@ -76,7 +76,7 @@ export type ReviewInput = {
   today: string;
   /** مفاتيح البنود المُخفاة (review_dismissals.item_key) */
   dismissed?: Iterable<string>;
-  /** «صحيح، لم يدفع» من صف «⚡ اليوم» (localStorage wq-review-snooze): tenantId ← حتى تاريخ */
+  /** «صحيح، لم يدفع» (snoozeMap من review_dismissals، مع نسخة المتصفح القديمة): tenantId ← حتى تاريخ */
   snooze?: Record<string, string>;
   /** إعدادات المكتب لنوافذ الحالة */
   office?: { due_soon_days?: number | null; due_imminent_days?: number | null; expiring_days?: number | null; vat_number?: string | null } | null;
@@ -152,8 +152,15 @@ const byTime = (a: any, b: any) => day(a.paid_on).localeCompare(day(b.paid_on)) 
 // ── الكاشفات ─────────────────────────────────────────────────
 
 /** (أ) فحص البيانات: الحرج والمراجعة فقط، مجمّعة كصفحة «🔍 فحص البيانات» */
-function dataItems(props: any[], payments: any[], expenses: any[], past: any[]): ReviewItem[] {
-  const findings = auditOffice(props, payments, expenses, past).filter((f) => f.severity === "critical" || f.severity === "warn");
+/** عنوان فحص البيانات الذي يكرّر بند «دفعة أكبر من المتبقي من العقد» لنفس المستأجر */
+export const OVER_CONTRACT_TITLE = "المدفوع أكثر من قيمة العقد";
+
+function dataItems(props: any[], payments: any[], expenses: any[], past: any[], overTenants: Set<string> = new Set()): ReviewItem[] {
+  /* (16 ديسمبر، قرار عبيد) المستأجر الذي ظهرت دفعته في «دفعات الشهر» كأكبر من المتبقي لا يُعاد في
+     فحص البيانات بـ«المدفوع أكثر من قيمة العقد» — نفس المشكلة، وبند الدفعة أدق (يسمّي الدفعة) */
+  const findings = auditOffice(props, payments, expenses, past)
+    .filter((f) => f.severity === "critical" || f.severity === "warn")
+    .filter((f) => !(f.title === OVER_CONTRACT_TITLE && f.tenantId && overTenants.has(String(f.tenantId))));
   return groupFindings(findings).map((g) => {
     const n = g.items.length, f = g.items[0];
     const place = (x: any) => [x.propertyName, x.unit ? `وحدة ${x.unit}` : "", x.tenantName].filter(Boolean).join(" · ");
@@ -318,6 +325,21 @@ function expenseItems(props: any[], expenses: any[], from: string, to: string): 
   return out;
 }
 
+/** (16 ديسمبر) «صحيح، لم يدفع» محفوظ في الخادم: review_dismissals بمفتاح snooze:<tenantId> وحقل until.
+ *  يُقرأ في «⚡ اليوم» و«مراجعة الشهر» ورسالة تليجرام الشهرية، فيصحّ على كل الأجهزة. */
+export const SNOOZE_PREFIX = "snooze:";
+export function snoozeMap(rows: { item_key?: any; until?: any }[] | null | undefined, todayISO: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of rows || []) {
+    const k = String(r?.item_key || "");
+    const u = day(r?.until);
+    if (!k.startsWith(SNOOZE_PREFIX) || !u || u <= todayISO) continue;
+    const id = k.slice(SNOOZE_PREFIX.length);
+    if (!out[id] || u > out[id]) out[id] = u;
+  }
+  return out;
+}
+
 /** (د) متأخر بلا أي دفعة منذ 3 أشهر — شرط صف «⚡ اليوم» حرفيًّا، ويحترم «صحيح، لم يدفع» */
 export function staleUnits(props: any[], payments: any[], todayISO: string, snooze: Record<string, string> = {}, office?: ReviewInput["office"]) {
   const since90 = addDays(todayISO, -90);
@@ -394,9 +416,11 @@ export const SECTION_META: Record<ReviewSectionKey, { title: string; note: strin
 export function buildMonthlyReview(input: ReviewInput, month: string): MonthlyReview {
   const b = periodBounds(month) || periodBounds(previousMonth(input.today))!;
   const live = (input.properties || []).filter((p) => !p.is_demo && !p.archived_at);
+  const payItems = paymentItems(live, input.payments || [], b.from, b.to, input.today);
+  const overTenants = new Set(payItems.filter((it) => it.key.startsWith("o:") && it.tenantId).map((it) => String(it.tenantId)));
   const sections: ReviewSection[] = [
-    { key: "data", ...SECTION_META.data, items: dataItems(live, input.payments || [], input.expenses || [], input.past || []) },
-    { key: "payments", ...SECTION_META.payments, items: paymentItems(live, input.payments || [], b.from, b.to, input.today) },
+    { key: "data", ...SECTION_META.data, items: dataItems(live, input.payments || [], input.expenses || [], input.past || [], overTenants) },
+    { key: "payments", ...SECTION_META.payments, items: payItems },
     { key: "expenses", ...SECTION_META.expenses, items: expenseItems(live, input.expenses || [], b.from, b.to) },
     { key: "stale", ...SECTION_META.stale, items: staleItems(live, input.payments || [], input.today, input.snooze || {}, input.office) },
   ];
