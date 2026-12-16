@@ -10,7 +10,7 @@ import * as Sentry from "@sentry/nextjs";
 import { claude, textOf, AGENT_MODEL, REVIEW_MODEL, type Msg, type Block } from "./claude";
 import { AGENT_SYSTEM, REVIEW_SYSTEM, BUG_REVIEW_SYSTEM } from "./prompts";
 import { TOOLS, runTool, type Ctx } from "./tools";
-import { toTurns, parseReview, voiceUnclear, ASK_TO_WRITE, HOLDING_REPLY } from "./core";
+import { toTurns, parseReview, voiceUnclear, formatForChannel, ASK_TO_WRITE, HOLDING_REPLY } from "./core";
 import { sendText } from "./whatsapp";
 import { tgSend, tgSendBusiness } from "@/lib/telegram";
 import { sendPush } from "@/lib/push";
@@ -55,8 +55,8 @@ async function notifyWeb(db: SupabaseClient, thread: any) {
 }
 
 /** (v130) قناة تليجرام: نفس البوت — الرد نص عادي (يُهرَّب) وتحته زر إنهاء الجلسة */
-async function sendTelegram(chatId: string, text: string): Promise<{ ok: boolean; id?: string; error?: string }> {
-  const r: any = await tgSend(chatId, esc(text), [[{ text: "✅ انحلّت — رجوع للقائمة", callback_data: "cs:end" }, { text: "✍️ عندي سؤال ثاني", callback_data: "cs:more" }]]);
+async function sendTelegram(chatId: string, html: string): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const r: any = await tgSend(chatId, html, [[{ text: "✅ انحلّت — رجوع للقائمة", callback_data: "cs:end" }, { text: "✍️ عندي سؤال ثاني", callback_data: "cs:more" }]]);
   return r?.ok ? { ok: true, id: r?.result?.message_id ? `tg.${chatId}.${r.result.message_id}` : undefined } : { ok: false, error: String(r?.error || r?.description || "تعذّر الإرسال عبر تليجرام") };
 }
 
@@ -67,13 +67,14 @@ async function sendBusiness(thread: any, text: string): Promise<{ ok: boolean; i
   return r?.ok ? { ok: true, id: r?.result?.message_id ? `tgb.${thread.contact}.${r.result.message_id}` : undefined } : { ok: false, error: String(r?.error || r?.description || "تعذّر الإرسال عبر تليجرام للأعمال") };
 }
 
-export async function deliver(db: SupabaseClient, thread: any, text: string, author: "agent" | "owner" | "system", sim?: Sim) {
+export async function deliver(db: SupabaseClient, thread: any, rawText: string, author: "agent" | "owner" | "system", sim?: Sim) {
   const web = thread.channel === "web";
-  const r = sim ? (sim.out.push({ type: "sent", author, text }), { ok: true, id: undefined as string | undefined, error: undefined as string | undefined })
+  const { text, wire } = formatForChannel(rawText, String(thread.channel || ""));
+  const r = sim ? (sim.out.push({ type: "sent", author, text, wire }), { ok: true, id: undefined as string | undefined, error: undefined as string | undefined })
     : web ? { ok: true, id: undefined as string | undefined, error: undefined as string | undefined }
-    : thread.channel === "telegram" ? await sendTelegram(thread.contact, text)
-    : thread.channel === "telegram_biz" ? await sendBusiness(thread, text)
-    : await sendText(thread.contact, text);
+    : thread.channel === "telegram" ? await sendTelegram(thread.contact, wire)
+    : thread.channel === "telegram_biz" ? await sendBusiness(thread, wire)
+    : await sendText(thread.contact, wire);
   if (!r.ok) {
     await logEvent(db, thread.id, "system", "error", { where: "send", error: r.error });
     if (adminChat()) await tgSend(adminChat(), `⚠️ <b>دعم وثيق:</b> تعذّر إرسال الرد إلى ${esc(thread.contact_name || thread.contact)}\n${esc(r.error)}`);
@@ -81,7 +82,7 @@ export async function deliver(db: SupabaseClient, thread: any, text: string, aut
   }
   await db.from("support_messages").insert({ thread_id: thread.id, direction: "out", kind: "text", body: text, provider_msg_id: r.id || null, author, processed_at: new Date().toISOString() });
   await db.from("support_threads").update({ last_outbound_at: new Date().toISOString() }).eq("id", thread.id);
-  await logEvent(db, thread.id, author === "owner" ? "owner" : "system", "sent", { author, chars: text.length });
+  await logEvent(db, thread.id, author === "owner" ? "owner" : "system", "sent", { author, chars: text.length, ...(rawText === HOLDING_REPLY ? { holding: true } : {}) });
   if (web && !sim) await notifyWeb(db, thread);
   return true;
 }
@@ -249,6 +250,11 @@ export async function processThread(db: SupabaseClient, threadId: string, opts: 
     if (thread.channel === "telegram_biz" && !directive) {
       const first = turns.find((t) => t.role === "user");
       if (first) first.content = `${BIZ_NOTE}\n\n${first.content}`;
+    }
+    /* محادثة فيها ردود سابقة: نعلّم الجديد حتى لا يُعاد جواب سؤال قديم أو تصعيده مرة ثانية */
+    if (!directive && turns.length > 1) {
+      const last = turns[turns.length - 1];
+      if (last?.role === "user") last.content = `[رسائل العميل الجديدة — أجب عنها هي فقط؛ ما قبلها أُجيب أو رُفع لعبيد]\n${last.content}`;
     }
     if (directive) {
       const tag = opts.ownerInstruction ? `[قرار عبيد] ${opts.ownerInstruction}` : `[تحديث داخلي] ${opts.systemNote}`;

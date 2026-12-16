@@ -36,6 +36,31 @@ export const ASK_TO_WRITE =
 export const HOLDING_REPLY =
   "استلمنا رسالتك، وجاري مراجعتها مع المختص. نرجع لك بالرد في أقرب وقت إن شاء الله 🌷";
 
+/**
+ * تنسيق الرد حسب القناة: النموذج قد يكتب Markdown (**عريض**، # عنوان).
+ * - تليجرام (HTML): يُهرَّب النص ثم **x** ← <b>x</b>
+ * - واتساب: **x** ← *x* (عريض واتساب)
+ * - الموقع وحساب عبيد الشخصي: نص عادي بلا علامات
+ * يعيد { text } للحفظ في السجل (نص عادي دائمًا) و{ wire } لما يُرسل فعلًا.
+ */
+export function formatForChannel(raw: string, channel: string): { text: string; wire: string } {
+  const base = String(raw || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")          // عناوين Markdown
+    .replace(/^\s*[-*]\s+/gm, "• ")               // نقاط
+    .replace(/__([^_\n]+)__/g, "**$1**")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const plain = base.replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/\*\*/g, "");
+  if (channel === "telegram") {
+    const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const wire = esc(base).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\*\*/g, "");
+    return { text: plain, wire };
+  }
+  if (channel === "whatsapp") return { text: plain, wire: base.replace(/\*\*([^*\n]+)\*\*/g, "*$1*").replace(/\*\*/g, "") };
+  return { text: plain, wire: plain };
+}
+
 /** حكم المراجع: JSON صارم — أي شيء غير مفهوم يُعامَل «تصعيد» لا «موافقة» */
 export type ReviewVerdict = { verdict: "approve" | "revise" | "escalate"; problems: string[]; notes: string };
 export function parseReview(text: string | null | undefined): ReviewVerdict {
@@ -51,6 +76,12 @@ export function parseReview(text: string | null | undefined): ReviewVerdict {
       notes: String(j.notes || "").slice(0, 2000),
     };
   } catch {
+    /* ردّ مقطوع (طال النص): الحكم أول حقل في JSON — نأخذه إن ظهر كاملًا. «موافقة» لا تُستنتج من نص مقطوع */
+    const v = raw.match(/"verdict"\s*:\s*"(revise|escalate)"/)?.[1] as "revise" | "escalate" | undefined;
+    if (v) {
+      const probs = [...raw.matchAll(/"((?:[^"\\]|\\.){4,300})"/g)].map((m) => m[1]).filter((x) => !/^(verdict|problems|notes|revise|escalate|approve)$/.test(x)).slice(0, 6);
+      return { verdict: v, problems: probs, notes: probs.join(" · ").slice(0, 1500) };
+    }
     return { verdict: "escalate", problems: ["ردّ المراجع غير مفهوم"], notes: raw.slice(0, 500) };
   }
 }
