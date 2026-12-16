@@ -133,7 +133,7 @@ async function handleMessage(db: DB, msg: any) {
         [[{ text: "💳 جدّد الاشتراك", url: "https://app.watheqapp.com/subscribe" }]]);
     }
     if (p) return tgSend(chatId, "أهلًا بك من جديد 👋 اختر من القائمة:", navButtons());
-    return tgSend(chatId, "أهلًا بك في <b>وثيق</b> 👋\n\nلربط حسابك: افتح <b>الإعدادات</b> في المنصة، اضغط «ربط تليجرام»، وأرسل الرمز الظاهر هنا.\n\nعندك مشكلة أو سؤال؟ اضغط «🛟 الدعم الفني».", SUPPORT_BTN);
+    return tgSend(chatId, "أهلًا بك في <b>وثيق</b> 👋\n\nلربط حسابك: في منصة وثيق افتح <b>الإعدادات</b> ← «🔔 التنبيهات» ← «📨 بوت تليجرام»، وانسخ الأمر الظاهر وأرسله هنا.\n\nعندك مشكلة أو سؤال؟ اضغط «🛟 الدعم الفني».", SUPPORT_BTN);
   }
 
   /**
@@ -179,7 +179,7 @@ async function handleMessage(db: DB, msg: any) {
       await tgSend(chatId, "🛟 وصل سؤالك للدعم الفني — نرد عليك هنا خلال لحظات.");
       return supportInbound(db, asker, text, msg.message_id ? `tgin.${chatId}.${msg.message_id}` : null, bgSupport);
     }
-    return tgSend(chatId, "حسابك غير مربوط بعد. افتح «الإعدادات» في منصة وثيق واضغط «ربط تليجرام»، ثم أرسل الرمز هنا.\n\nعندك مشكلة أو سؤال؟ اضغط «🛟 الدعم الفني».", SUPPORT_BTN);
+    return tgSend(chatId, "حسابك غير مربوط بعد. في منصة وثيق افتح «الإعدادات» ← «🔔 التنبيهات» ← «📨 بوت تليجرام»، وانسخ الأمر الظاهر وأرسله هنا.\n\nعندك مشكلة أو سؤال؟ اضغط «🛟 الدعم الفني».", SUPPORT_BTN);
   }
   /**
    * الاشتراك المنتهي: البوت يتوقّف.

@@ -238,7 +238,7 @@ const reset = () => { claudeScript = []; sent = []; tg = []; claudeCalls = []; t
     claudeScript = [tool("find_tenants", { query: "سعد" }), text("اربط البوت من الإعدادات."), review("approve")];
     await P.processThread(db, "th1");
     const r = JSON.stringify(claudeCalls[1].msgs);
-    t("18 unlinked telegram: no data + link hint", !r.includes("عمارة أ") && r.includes("ربط تليجرام"));
+    t("18 unlinked telegram: no data + link hint", !r.includes("عمارة أ") && r.includes("بوت تليجرام"));
   }
   // 19) (v130) تصعيد من تليجرام: يذكر القناة، ورد العميل عبر البوت
   { reset(); const sd = seed(); sd.support_threads[0] = { id: "th1", channel: "telegram", contact: "777", contact_name: "مكتب الاختبار", user_id: "u1", status: "open" };
