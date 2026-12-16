@@ -18,6 +18,7 @@ import { daysAr } from "@/lib/utils";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { tgClip } from "@/lib/reports";
 import { noStoreFetch } from "@/lib/no-store-fetch";
+import { buildMonthlyReview, previousMonth, reviewNudgeText, snoozeMap } from "@/lib/monthly-review";
 
 /** تليجرام يقرأ الرسالة كـHTML: اسم فيه < أو & يُسقط الرسالة كلها للحساب. نهرّب النصوص الحرة */
 /** يوم الرياض — نفس أساس بقية النظام */
@@ -262,23 +263,38 @@ export async function GET(req: Request) {
       carried: { amount: Math.round(carriedTotal * 100) / 100, count: carriedCount },
       compliance, listings, matches: matchLines, hoa, hasProps: !!props?.length,
     };
-    if (!digestHasNews(data)) return "skip";
+    /* (v136) أول يوم في الشهر (بتوقيت الرياض): رسالة واحدة إضافية «🗓️ مراجعة شهر …» لمن ربط تليجرام.
+       تُرسل ولو لم يكن في الملخّص جديد. تليجرام فقط — لا واتساب ولا مستأجرين ولا ملّاك.
+       المنتهي اشتراكه والموظف خرجا أعلاه بالقاعدة نفسها. فشلها لا يُسقط الملخّص. */
+    let monthly: string | null = null;
+    if (p.telegram_chat_id && t0.endsWith("-01") && props?.length) {
+      try { monthly = await monthlyReviewNudge(db, p, props, t0); }
+      catch (e) { Sentry.captureException(e, { tags: { job: "digest-review" }, extra: { profile: p.id } }); }
+    }
+    const news = digestHasNews(data);
+    if (!news && !monthly) return "skip";
 
     /* (v125) سطر واحد على الجوال/المتصفح لصاحب المكتب — التفاصيل في اللوحة أو تليجرام */
     let pushed = 0;
-    if (pushOwners.has(String(p.id))) pushed = await pushToOffice(db, { officeId: String(p.id), perm: "view_financials", ownerOnly: true }, digestPushText(data));
+    if (news && pushOwners.has(String(p.id))) pushed = await pushToOffice(db, { officeId: String(p.id), perm: "view_financials", ownerOnly: true }, digestPushText(data));
     if (!p.telegram_chat_id) {
       if (pushed > 0) { await db.from("profiles").update({ last_digest_at: new Date().toISOString() }).eq("id", p.id); return "sent"; }
       return "skip";
     }
-    /* حد تليجرام 4096: القصّ الآمن نفسه المستعمل في تقارير البوت */
-    const r = await tgSend(p.telegram_chat_id as string, tgClip(formatDigest(data)), digestButtons(!!props?.length));
-    if (r.ok) {
-      await db.from("profiles").update({ last_digest_at: new Date().toISOString() }).eq("id", p.id);
-      return "sent";
+    if (news) {
+      /* حد تليجرام 4096: القصّ الآمن نفسه المستعمل في تقارير البوت */
+      const r = await tgSend(p.telegram_chat_id as string, tgClip(formatDigest(data)), digestButtons(!!props?.length));
+      /* 30 سبتمبر 2026: كان يُبتلع — tgSend يرسله لـSentry، ونعدّه هنا في JSON.
+         (v136) فشل الملخّص لا يُتبعه برسالة المراجعة: إعادة التشغيل ترسلهما معًا مرة واحدة */
+      if (!r.ok) return "failed";
     }
-    /* 30 سبتمبر 2026: كان يُبتلع — tgSend يرسله لـSentry، ونعدّه هنا في JSON */
-    return "failed";
+    if (monthly) {
+      const r2 = await tgSend(p.telegram_chat_id as string, monthly);
+      if (!r2.ok && !news) return "failed";
+    }
+    /* last_digest_at بعد أي إرسال: يمنع تكرار رسالة المراجعة إن أُعيد تشغيل المهمة في اليوم نفسه */
+    await db.from("profiles").update({ last_digest_at: new Date().toISOString() }).eq("id", p.id);
+    return "sent";
    } catch (e) {
     // حساب واحد بخطأ غير متوقع لا يُسقط ملخّصات الباقين — نسجّل ونكمل
     console.error("digest failed for", p.id, e);
@@ -304,6 +320,37 @@ export async function GET(req: Request) {
   return NextResponse.json({ ok: true, sent, failed, total: list.length });
 }
 
+
+/**
+ * (v136) رسالة «🗓️ مراجعة شهر …» لأول يوم في الشهر: بنود الشهر السابق بعد ما أخفاه المكتب
+ * بـ«صحيح، لا خطأ». القراءة نفسها التي تبنيها صفحة /dashboard/review (lib/monthly-review)،
+ * بلا الملخّص المالي (الرسالة عدد وأمثلة ورابط فقط). «صحيح، لم يدفع» من صف «اليوم» محفوظ
+ * في متصفح المكتب فلا يراه الخادم — الصفحة تحترمه، والرسالة قد تعدّ تلك الوحدات.
+ */
+async function monthlyReviewNudge(db: any, p: any, props: any[], t0: string): Promise<string> {
+  const { data: demoProps } = await db.from("properties").select("id").eq("user_id", p.id).eq("is_demo", true).limit(500);
+  const demoIds = new Set(((demoProps || []) as any[]).map((x) => String(x.id)));
+  const [pays, exps, past, dis] = await Promise.all([
+    fetchAllRows<any>(db, "payments", "*", (q) => q.eq("user_id", p.id).is("association_id", null)),
+    fetchAllRows<any>(db, "expenses", "*", (q) => q.eq("user_id", p.id)),
+    db.from("past_tenancies").select("id, unit_row_id, archived_at, property_id").eq("user_id", p.id).limit(5000),
+    db.from("review_dismissals").select("item_key,until").eq("user_id", p.id).limit(5000),
+  ]);
+  const review = buildMonthlyReview({
+    properties: props,
+    payments: pays.filter((x: any) => !x.is_demo && !demoIds.has(String(x.property_id))),
+    expenses: exps.filter((x: any) => !demoIds.has(String(x.property_id))),
+    past: past.error ? [] : (past.data || []),
+    today: t0,
+    /* قبل ترحيل v136 لا جدول — لا إخفاء، والرسالة تعمل */
+    dismissed: dis.error ? [] : ((dis.data || []) as any[]).map((x) => String(x.item_key)),
+    /* (16 ديسمبر) «صحيح، لم يدفع» محفوظ في الخادم — لا تُعدّ الوحدة في الرسالة */
+    snooze: dis.error ? {} : snoozeMap((dis.data || []) as any[], t0),
+    office: p,
+    withSummary: false,
+  }, previousMonth(t0));
+  return reviewNudgeText(review);
+}
 
 /**
  * قسم جمعيات الملاك في الملخّص اليومي — 30 سبتمبر 2026.

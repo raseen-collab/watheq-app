@@ -10,6 +10,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase-client";
 import { cleanMeters, metersCountLine, METER_TYPE_AR, MAX_METERS, type PropertyMeter } from "@/lib/meters";
 import { officeId, getOffice, ROLE_LABEL, OWNER_PERMS } from "@/lib/office";
+import { snoozeMap, SNOOZE_PREFIX } from "@/lib/monthly-review";
 import { arDate, termRentPaidOf, pastVatOf , startInEnglish } from "@/lib/documents";
 import { sellerOf, taxInvoiceGaps, isValidVatNo, cleanVatNo } from "@/lib/einvoice";
 import { annualRentRoll } from "@/lib/income";
@@ -437,6 +438,22 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const [snooze, setSnooze] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem("wq-review-snooze") || "{}") || {}; } catch { return {}; }
   });
+  /* (16 ديسمبر) «صحيح، لم يدفع» يُحفظ في الخادم (review_dismissals: snooze:<id> + until) فيصحّ على
+     كل الأجهزة ولا تعدّ رسالة تليجرام الشهرية الوحدة. المتصفح نسخة احتياطية فقط. */
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      try {
+        const oid = await officeId(supabase);
+        if (!oid) return;
+        const { data, error } = await supabase.from("review_dismissals").select("item_key,until").eq("user_id", oid).ilike("item_key", `${SNOOZE_PREFIX}%`).limit(2000);
+        if (error || off) return;
+        const srv = snoozeMap(data || [], today());
+        setSnooze((m) => { const next = { ...m }; for (const [k, v] of Object.entries(srv)) if (!next[k] || v > next[k]) next[k] = v; return next; });
+      } catch { /* بلا جدول أو بلا شبكة: تبقى نسخة المتصفح */ }
+    })();
+    return () => { off = true; };
+  }, [supabase]);
   function snoozeTenant(id: string, until: string | null) {
     setSnooze((m) => {
       const next = { ...m };
@@ -446,6 +463,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       try { localStorage.setItem("wq-review-snooze", JSON.stringify(next)); } catch { /* المتصفح يمنع التخزين: يبقى للجلسة */ }
       return next;
     });
+    (async () => {
+      try {
+        const oid = await officeId(supabase);
+        if (!oid) return;
+        const key = `${SNOOZE_PREFIX}${id}`;
+        /* لا تعديل على الجدول: يُحذف القديم ثم يُضاف الجديد */
+        await supabase.from("review_dismissals").delete().eq("user_id", oid).eq("item_key", key);
+        if (until) await supabase.from("review_dismissals").insert({ user_id: oid, item_key: key, month: `${today().slice(0, 7)}-01`, until });
+      } catch { /* تبقى نسخة المتصفح */ }
+    })();
   }
   const [renewing, setRenewing] = useState<Tenant | null>(null);
   const [enforcing, setEnforcing] = useState<Tenant | null>(null);

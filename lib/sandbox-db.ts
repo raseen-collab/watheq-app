@@ -35,6 +35,8 @@ export type SandboxStore = {
   custody_entries?: Row[];
   /** (v134) مستندات العقار — صفوف فقط (لا تخزين في التجربة) */
   property_docs?: Row[];
+  /** (v136) «صحيح، لا خطأ» في مراجعة الشهر — تُنشأ عند أول إخفاء */
+  review_dismissals?: Row[];
   /** (v137) السندات الملغاة بعد تعديل المصروف */
   expense_voucher_voids?: Row[];
 };
