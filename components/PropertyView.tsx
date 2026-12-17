@@ -1098,7 +1098,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       _relet: true, _reletDebt: keepDebt, _reletFate: fate, _prevName: t.name,
       _prevMoveOut: (t as any).move_out_date || null,
       /* ما يخصّ المستأجر: فارغ */
-      name: "", phone: "", national_id: "", vat_number: null, billing_address: null, contract_no: "", contract_start: today(), contract_end: null,
+      /* (17 ديسمبر 2026) جوال السابق الإضافي ولغة رسائله كانا يظهران معبّأين للجديد */
+      name: "", phone: "", phone2: "", msg_lang: null, national_id: "", vat_number: null, billing_address: null, contract_no: "", contract_start: today(), contract_end: null,
       first_due: null, paid_periods: 0, partial_amount: 0, carried_debt: 0, carried_debt_note: null,
       status: "active", move_out_date: null,
       /* (محاكاة 10 ديسمبر) المدة والتقويم كانا يُورثان من العقد السابق («2 شهرًا» هجري) فيمرّ عقد قصير بصمت.

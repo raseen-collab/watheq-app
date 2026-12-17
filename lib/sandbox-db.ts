@@ -385,10 +385,14 @@ export function sandboxClient(store: SandboxStore) {
         (t as any).deposit_settled_at = null;
         const keep = ["name","phone","national_id","rent_amount","contract_start","payment_frequency","contract_periods","contract_end",
           "billing_anchor_day","contract_no","calendar","vat_mode","first_due","unit_type","rooms","baths","acs","elec_account",
-          "water_account","meter_elec_in","meter_water_in","deposit_amount","unit"];
-        for (const k of keep) if (k in (args.p_new || {})) (t as any)[k] = args.p_new[k];
+          "water_account","meter_elec_in","meter_water_in","deposit_amount","unit",
+          /* (v141) ما يخصّ الجديد ويُفرَّغ إن لم يُرسَل */
+          "phone2","vat_number","billing_address","last_installment","msg_lang"];
+        const pn = { phone2: null, vat_number: null, billing_address: null, last_installment: null, ...(args.p_new || {}) };
+        for (const k of keep) if (k in pn) (t as any)[k] = (pn as any)[k];
         Object.assign(t, { status: "active", paid_periods: 0, partial_amount: 0, carried_debt: 0, carried_debt_note: null,
           move_out_date: null, notice_date: null, deposit_deductions: 0, meter_elec_out: null, meter_water_out: null,
+          turnover_checklist: [], litigation: false, enforcement_no: null, enforcement_order: null, deposit_notes: null,
           debt_status: null, debt_note: null, debt_since: null });
         return { data: { past_tenancy_id: arch.id, payments_moved: moved, debt }, error: null };
       }
