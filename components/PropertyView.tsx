@@ -1423,8 +1423,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     /* الوحدة الشاغرة: لا مستأجر ولا عقد. عمود الاسم NOT NULL في القاعدة،
        فنضع «شاغرة» بدل اسم وهمي يختلط ببيانات حقيقية. */
     if (String(d.status || "active") === "vacated") {
+      /* (17 ديسمبر 2026 — التميز، عمارة الملحم) وحدة كانت شاغرة قبل التعديل: عدّادها عدّاد المستأجر
+         السابق، ومنه يُحسب ما عليه حتى الإخلاء. كان كل حفظ هنا (ولو لتغيير رقم الوحدة) يصفّره فيصير
+         مدينًا بكل المدة: 955 صارت 3,820. التصفير للوحدة الجديدة الشاغرة وحدها. */
+      const wasVacant = !!id && isVacant(active.tenants.find((x: Tenant) => x.id === id) as Tenant);
       d = { ...d, name: (d.name || "").trim() || "شاغرة", contract_start: d.contract_start || null,
-            paid_periods: 0, partial_amount: 0, move_out_date: d.move_out_date || today() };
+            ...(wasVacant ? {} : { paid_periods: 0, partial_amount: 0 }), move_out_date: d.move_out_date || today() };
     }
     if (!d.contract_start && String(d.status || "active") !== "vacated") {
       fail("أدخل تاريخ بداية العقد — بدونه لا يستطيع النظام حساب الاستحقاقات لهذه الوحدة.");
@@ -1515,6 +1519,32 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
          كان حارس «تغيير دورة السداد» يسبقه برسالة عن دفعات المستأجر السابق لا تفيد */
       if (prev && isVacant(prev) && !(d as any)._relet && payload.status === "active" && !(d as any)._fill) {
         return fail("لتأجير الوحدة لمستأجر جديد: اضغط «إلغاء» ثم «🔑 تأجير جديد» على بطاقة الوحدة — يحفظ المستأجر السابق ودينه ودفعاته ويفتح عقدًا جديدًا نظيفًا. «تعديل البيانات» هنا يُبقي الوحدة شاغرة.");
+      }
+      /* (17 ديسمبر 2026 — فحص الكتّاب) «الوحدة شاغرة» على مستأجر حالي كان يُخليه من التعديل: بلا تسوية
+         ضمان ولا توثيق تسليم، والوحدات «ضمن عقده» تبقى مؤجّرة، وعدّاد دفعاته يُصفَّر فيظهر مدينًا بكل المدة. */
+      if (prev && !isVacant(prev) && payload.status === "vacated" && !(d as any)._fill) {
+        return fail("لإخلاء الوحدة: اضغط «إلغاء» ثم من قائمة الوحدة ⋯ «إنهاء العقد وإخلاء» — يسوّي الضمان ويوثّق التسليم ويُبقي دفعات المستأجر محسوبة له. «تعديل البيانات» لا يُخلي وحدة مؤجّرة.");
+      }
+      /* (17 ديسمبر 2026 — التميز، عمارة الملحم) وحدة شاغرة: الدورة والبداية والعدّاد والإيجار فيها هي عقد المستأجر
+         السابق، ومنها يُحسب ما عليه حتى الإخلاء. تعديل لتجهيز الوحدة صفّر عدّاده (3 ← 0) فصار عليه 3,820 بدل 955.
+         نعرض أثر التعديل على دينه ونسأل؛ وشروط العقد الجديد مكانها «🔑 تأجير جديد». */
+      if (prev && isVacant(prev) && payload.status === "vacated" && !(d as any)._relet && String(prev.name || "").trim()) {
+        const opts = { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) };
+        const pNew = Math.max(0, Math.floor(Number(d.paid_periods) || 0));
+        const before = contractState(prev, opts).legacyArrears || 0;
+        const after = contractState({ ...(prev as any), ...payload, paid_periods: pNew } as any, opts).legacyArrears || 0;
+        if (Math.abs(before - after) > 0.5) {
+          const pick = await askChoice({
+            title: `هذا التعديل يغيّر ما على ${prev.name}`,
+            body: `ما عليه حتى الإخلاء: ${sar(before)} ريال ← ${sar(after)} ريال.\n`
+              + "الدورة والبداية والإيجار و«مسدَّد حتى» في الوحدة الشاغرة هي عقده المنتهي. لتجهيز الوحدة لمستأجر جديد أدخل شروطه في «🔑 تأجير جديد».",
+            options: [
+              { value: "keep", label: "أبقِ ما عليه كما هو — لا تحفظ", hint: "ارجع للنموذج وأعد الحقول كما كانت، أو اضغط «إلغاء».", tone: "primary" },
+              { value: "fix", label: "هذا تصحيح لبيانات عقده — احفظ", tone: "danger" },
+            ],
+          });
+          if (pick !== "fix") { setSaving(false); return; }
+        }
       }
       /**
        * تعديل الإيجار وسط عقد فيه دفعات مسجَّلة يُعيد تقييمها كلها بالسعر
@@ -3329,7 +3359,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
                                   { sep: "✉️ مراسلة" } as any,
                                   ...(endNoticeDue(t, st) ? [{ label: "📅 إشعار انتهاء العقد (واتساب)", run: () => openExternal(endNoticeLink(t)) }] : []),
-                                  ...(!isVacant(t) && may("send_reminders") ? [{ label: `🌐 لغة الرسائل: ${langLabel(t.msg_lang)}`, run: () => { void chooseLang(t); } }] : []),
+                                  ...(!isVacant(t) && may("send_reminders") && may("edit_tenants") ? [{ label: `🌐 لغة الرسائل: ${langLabel(t.msg_lang)}`, run: () => { void chooseLang(t); } }] : []),
                                   ...(ownerAlertDue(t, st) ? [{ label: "📞 إبلاغ المالك — المستأجر لا يتجاوب (واتساب)", run: () => ownerAlert(t) }] : []),
                                   ...(meterNoticeDue(t) ? [{ label: "⚡ إشعار تسجيل عداد الكهرباء (واتساب)", run: () => { void sendMeterNotice(t); } }] : []),
                                   ...(!isVacant(t) && t.phone && may("send_reminders") ? [{ label: "❄️ تنبيه تنقيط المكيفات (واتساب)", run: () => openExternal(acDripLink(t)) }] : []),
@@ -3550,7 +3580,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
                       { sep: "✉️ مراسلة" } as any,
                       ...(endNoticeDue(t, st) ? [{ label: "📅 إشعار انتهاء العقد (واتساب)", run: () => openExternal(endNoticeLink(t)) }] : []),
-                      ...(!isVacant(t) && may("send_reminders") ? [{ label: `🌐 لغة الرسائل: ${langLabel(t.msg_lang)}`, run: () => { void chooseLang(t); } }] : []),
+                      ...(!isVacant(t) && may("send_reminders") && may("edit_tenants") ? [{ label: `🌐 لغة الرسائل: ${langLabel(t.msg_lang)}`, run: () => { void chooseLang(t); } }] : []),
                       ...(ownerAlertDue(t, st) ? [{ label: "📞 إبلاغ المالك — المستأجر لا يتجاوب (واتساب)", run: () => ownerAlert(t) }] : []),
                       ...(meterNoticeDue(t) ? [{ label: "⚡ إشعار تسجيل عداد الكهرباء (واتساب)", run: () => { void sendMeterNotice(t); } }] : []),
                       ...(!isVacant(t) && t.phone && may("send_reminders") ? [{ label: "❄️ تنبيه تنقيط المكيفات (واتساب)", run: () => openExternal(acDripLink(t)) }] : []),
@@ -5451,7 +5481,11 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
           onChange={(e) => setD({
             ...d,
             status: e.target.checked ? "vacated" : "active",
-            ...(e.target.checked ? { paid_periods: 0, partial_amount: 0 }
+            /* (17 ديسمبر 2026) وحدة فُتحت شاغرة: إلغاء العلامة ثم إعادتها تُرجع عدّاد المستأجر السابق كما كان —
+               كانت تصفّره فيُحسب عليه كل ما حلّ حتى إخلائه (التميز: 955 صارت 3,820) */
+            ...(e.target.checked ? (initial && String(initial.status || "active") === "vacated"
+                ? { paid_periods: initial.paid_periods ?? 0, partial_amount: initial.partial_amount ?? 0 }
+                : { paid_periods: 0, partial_amount: 0 })
               /* (جولة 4 · F1b) إلغاء علامة وُضعت بالخطأ في هذا النموذج نفسه يُعيد العدّادات كما فُتح —
                  كانت تبقى صفرًا فيُحفظ المستأجر المنتظم «لم يدفع شيئًا» */
               : initial && String(initial.status || "active") !== "vacated" ? { paid_periods: initial.paid_periods ?? 0, partial_amount: initial.partial_amount ?? 0 } : {}),
@@ -5461,6 +5495,11 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
           <span className="text-muted"> — بلا مستأجر حاليًّا. سجّلها الآن وأجّرها لاحقًا بزر «تأجير».</span>
         </span>
       </label>
+      {initial && !isFill && String(initial.status || "active") !== "vacated" && String(d.status) === "vacated" && (
+        <p data-testid="vacate-hint" className="-mt-2 mb-4 text-xs text-late leading-relaxed">
+          لإخلاء مستأجر حالي: «إلغاء» ثم من قائمة الوحدة ⋯ «إنهاء العقد وإخلاء» — يسوّي الضمان ويوثّق التسليم ويُبقي دفعاته محسوبة له. هذا المربع لا يُخلي وحدة مؤجّرة.
+        </p>
+      )}
       {(unvacating || fixedNow("unvac", "fix")) && payInfo && (
         /* (جولة 4 · F1b) شاغرة ← مؤجّرة من المربّع: مدة إيجار جديدة — تنبيه داخل النافذة لا منع */
         <div data-testid="unvacate-notice" className="-mt-2 mb-4">
