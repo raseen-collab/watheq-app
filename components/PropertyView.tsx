@@ -1104,6 +1104,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       /* (محاكاة 10 ديسمبر) المدة والتقويم كانا يُورثان من العقد السابق («2 شهرًا» هجري) فيمرّ عقد قصير بصمت.
          المدة الافتراضية لدورة السداد، والتقويم ميلادي إلا إن غيّره المكتب أو أدخل البداية بالهجري */
       contract_periods: null, calendar: "gregorian", last_installment: null,
+      /* (17 ديسمبر 2026) يوم سداد العقد السابق لا يُورث: كان الاستنتاج يعرض عقدًا يبدأ 17 ديسمبر
+         «متأخرًا منذ 1 ديسمبر» لأن يوم السداد المحفوظ للسابق هو الأول من الشهر */
+      billing_anchor_day: null,
       /* قراءة التسليم للجديد = قراءة الخروج للسابق */
       meter_elec_in: x.meter_elec_out || x.meter_elec_in || "", meter_water_in: x.meter_water_out || x.meter_water_in || "",
     } } as any);
@@ -1452,6 +1455,15 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
          وأساس حارس التزامن أدناه. بدونها: النموذج المفتوح دقائق يحمل نسخة قديمة. */
       const init: { paid_periods: number | null; carried_debt: number | null } =
         (d as any)._init || { paid_periods: prev?.paid_periods ?? null, carried_debt: (prev as any)?.carried_debt ?? null };
+      /* (17 ديسمبر 2026 — مكتب الأولى، محل م8) «🔑 تأجير جديد» يكتب عقدًا جديدًا لمستأجر جديد:
+         عدّادات السابق (دفعاته ودورته وإيجاره) تُؤرشف معه ولا تخصّ الجديد. كانت حرّاس «تغيير
+         دورة السداد» و«تغيير الإيجار» تقرأ دفعات السابق فتمنع الحفظ («4 دفعات بالدورة القديمة»). */
+      const reletNew = !!prev && isVacant(prev) && !!(d as any)._relet;
+      /* «تعديل البيانات» على وحدة شاغرة لتأجيرها: نوجّه لـ«🔑 تأجير جديد» قبل أي حارس آخر —
+         كان حارس «تغيير دورة السداد» يسبقه برسالة عن دفعات المستأجر السابق لا تفيد */
+      if (prev && isVacant(prev) && !(d as any)._relet && payload.status === "active" && !(d as any)._fill) {
+        return fail("لتأجير الوحدة لمستأجر جديد: اضغط «إلغاء» ثم «🔑 تأجير جديد» على بطاقة الوحدة — يحفظ المستأجر السابق ودينه ودفعاته ويفتح عقدًا جديدًا نظيفًا. «تعديل البيانات» هنا يُبقي الوحدة شاغرة.");
+      }
       /**
        * تعديل الإيجار وسط عقد فيه دفعات مسجَّلة يُعيد تقييمها كلها بالسعر
        * الجديد: من دفع شهرين بـ5,000 يصير كأنه دفع بـ8,000، فتتغيّر متأخراته
@@ -1465,7 +1477,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
        * (بخلاف تغيير الإيجار أدناه). نمنع الحفظ ما لم يُراجَع «مسدَّد حتى»، ونعرض
        * ما يعادله بالدورة الجديدة.
        */
-      if (prev && (prev.paid_periods || 0) > 0 && (d.payment_frequency || "monthly") !== (prev.payment_frequency || "monthly")
+      if (prev && !reletNew && (prev.paid_periods || 0) > 0 && (d.payment_frequency || "monthly") !== (prev.payment_frequency || "monthly")
           && Number(d.paid_periods) === Number(init.paid_periods) && !(d as any)._paidPicked) {
         const oldM = freqMonths(prev.payment_frequency || "monthly"), newM = freqMonths(d.payment_frequency || "monthly");
         const months = (prev.paid_periods || 0) * (oldM || 0);
@@ -1475,7 +1487,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           + `. راجع «مسدَّد حتى» واختر آخر دفعة سُدّدت فعلًا بالدورة الجديدة، ثم احفظ. أو جدّد العقد بالدورة الجديدة.`);
         return;
       }
-      if (prev && (prev.paid_periods || 0) > 0 && Number(d.rent_amount) !== Number(prev.rent_amount)) {
+      if (prev && !reletNew && (prev.paid_periods || 0) > 0 && Number(d.rent_amount) !== Number(prev.rent_amount)) {
         const st0 = contractState(prev, { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) });
         const after = contractState({ ...prev, rent_amount: Number(d.rent_amount) || 0 }, { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) });
         const diff = Math.round(after.amountDue - st0.amountDue);
@@ -1492,7 +1504,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       const paidNew = Math.max(0, Math.floor(Number(d.paid_periods) || 0));
       const paidChanged = paidNew !== (Number(init.paid_periods) || 0);
       const carriedChanged = Math.abs((Number(payload.carried_debt) || 0) - (Number(init.carried_debt) || 0)) > 0.005;
-      if (prev && paidChanged) {
+      if (prev && paidChanged && !reletNew) {
         const { count } = await supabase.from("payments")
           .select("id", { count: "exact", head: true }).eq("tenant_id", id);
         const recorded = Number(count) || 0;
@@ -1561,7 +1573,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
          يُعدّ إعادة تأجير: «تعديل البيانات» لتصحيح رقم عدّاد مثلًا يُعيد
          المستأجر الذي غادر «مؤجّرًا» بعدّاد صفر — فيبدو مطالَبًا بالعقد كله. */
       if (reletting && payload.status === "active" && !(d as any)._fill) {
-        return fail("لتأجير الوحدة لمستأجر جديد استعمل «إعادة تأجير» من قائمة الوحدة — تحفظ المستأجر السابق ودينه ودفعاته. والتعديل هنا يُبقي الوحدة شاغرة.");
+        return fail("لتأجير الوحدة لمستأجر جديد: اضغط «إلغاء» ثم «🔑 تأجير جديد» على بطاقة الوحدة — يحفظ المستأجر السابق ودينه ودفعاته ويفتح عقدًا جديدًا نظيفًا. «تعديل البيانات» هنا يُبقي الوحدة شاغرة.");
       }
       /* تعديل ينقل البداية للأمام ويصفّر المسدَّد وعلى المدة متأخرات: يُحفظ تصحيحًا
          (schema-v49) فتختفي متأخرات تلك المدة. إن كان المقصود تجديدًا فطريقه
@@ -5390,7 +5402,7 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
             عدّاد الدفعات يبدأ من الصفر، والدفعات المسجّلة سابقًا ({payInfo.any}) تبقى للمدة السابقة.
             {payInfo.inTerm > 0
               ? <> على المدة الحالية {payInfo.inTerm === 1 ? "دفعة مسجّلة" : `${payInfo.inTerm} دفعات مسجّلة`} — إن كان المقصود تصحيح بيانات العقد فأبقِ الوحدة كما هي وعدّل الحقول من «تعديل البيانات».</>
-              : <> لمستأجر جديد استعمل «إعادة تأجير» من قائمة الوحدة — تحفظ المستأجر السابق ودينه.</>}
+              : <> لمستأجر جديد: «إلغاء» ثم «🔑 تأجير جديد» على بطاقة الوحدة — يحفظ المستأجر السابق ودينه.</>}
           </Advisory>
         </div>
       )}
