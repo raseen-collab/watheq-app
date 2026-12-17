@@ -50,6 +50,7 @@ import DateField from "@/components/DateField";
 import FirstSteps from "@/components/FirstSteps";
 import SetupRequestModal from "@/components/SetupRequestModal";
 import EjarNumbersModal from "@/components/EjarNumbersModal";
+import EjarTransfers, { saveEjarTransfer, type EjarDraft } from "@/components/EjarTransfers";
 import { missingContractNos, normContractNo, sameContractNo } from "@/lib/ejar";
 
 /** تحويل كل دورة إلى مكافئ شهري لحساب الدخل التقريبي */
@@ -407,6 +408,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   }); }, [supabase]);
   const may = (k: string) => perms[k] !== false;           // صلاحية دقيقة
   const canTrust = may("view_financials") || may("record_payments") || may("manage_expenses");
+  /* (v140) عدّاد «بانتظار البنك» ومعرّف المكتب لحفظ رسائل إيجار — يُعاد بعد تحميل الصلاحيات */
+  const seeMoney = may("view_financials");
+  useEffect(() => {
+    if (!seeMoney) return;
+    void (async () => { try { setEjarOffice(await officeId(supabase)); } catch { /* يبقى بلا حفظ */ } })();
+    void loadEjarWaiting();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supabase, seeMoney]);
   const isManager = role === null || role === "manager";   // المالك أو المدير
   /* (15 ديسمبر 2026، طلب مكتب التميز) «إضافة العقارات» صلاحية تُعطى لغير المدير (محاسب مثلًا).
      صريحة (=== true) لا «غير مطفأة»: الموظف قبل v135 لا يحمل المفتاح فلا يظهر له الزر.
@@ -489,7 +498,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   }
   /** (جولة 4) دفعات المستأجر الأخيرة لحارس «دفعة مشابهة»، ومبلغ مقترح حين يحوّل ✔ إلى النافذة */
   const [payRecent, setPayRecent] = useState<any[] | null>(null);
-  const [payInit, setPayInit] = useState<{ amount: number; why: string; paidOn?: string; reference?: string | null } | null>(null);
+  const [payInit, setPayInit] = useState<{ amount: number; why: string; paidOn?: string; reference?: string | null; method?: string; note?: string } | null>(null);
+  /* (v140) تحويلات إيجار: النافذة، وعدّاد ما ينتظر البنك، ومسودة رسالة إيجار تُربط بالدفعة بعد حفظها */
+  const [ejarTxOpen, setEjarTxOpen] = useState(false);
+  const [ejarWaiting, setEjarWaiting] = useState<{ n: number; late: number }>({ n: 0, late: 0 });
+  const [ejarOffice, setEjarOffice] = useState<string | null>(null);
+  const ejarRef = useRef<EjarDraft | null>(null);
   /* v70: رابط المستأجر — نافذة الرابط، والحوالة المُبلَّغ عنها قيد الاعتماد، ومفتاح تحديث صندوق البلاغات */
   const [tenantLinkFor, setTenantLinkFor] = useState<Tenant | null>(null);
   const [payClaim, setPayClaim] = useState<TenantClaim | null>(null);
@@ -753,8 +767,45 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       payId && t.phone && !demo && may("send_reminders")
         ? { label: "💬 أرسله واتساب", run: () => { void sendReceiptWa(t, { id: payId, amount: amt, paid_on: paidOn || today(), receipt_no: (r as any).receipt_no ?? null }); } }
         : undefined);
-    return true;
+    /* (v140) يعيد رقم الدفعة — لربطها برسالة إيجار. القيمة تبقى «صحيحة» لمن يفحصها كنعم/لا */
+    return payId || true;
     });
+  }
+
+  /** (v140) عدّاد «بانتظار البنك» في رأس الصفحة — لمن يرى الأرقام المالية */
+  async function loadEjarWaiting() {
+    if (!may("view_financials")) return;
+    const { data, error } = await supabase.from("ejar_transfers").select("ejar_paid_on").eq("status", "pending").limit(500);
+    if (error) return;   // الجدول غير موجود بعد (قبل الترحيل) — لا عدّاد ولا خطأ
+    const t0 = today();
+    const rows = (data || []) as { ejar_paid_on: string }[];
+    setEjarWaiting({ n: rows.length, late: rows.filter((r) => Math.round((Date.parse(t0) - Date.parse(r.ejar_paid_on)) / 86400000) > 20).length });
+  }
+  /** (v140) «💰 تسجيل الدفعة» من رسالة إيجار: نافذة التسجيل المعتادة بالمبلغ والتاريخ وطريقة «منصة إيجار» */
+  function startEjarPayment(propertyId: string, tenantId: string, d: EjarDraft) {
+    const prop = items.find((x) => x.id === propertyId);
+    const t = prop?.tenants.find((x) => x.id === tenantId);
+    if (!prop || !t) return notify("err", "الوحدة غير موجودة في القائمة — حدّث الصفحة ثم أعد المحاولة.");
+    const v = unitVat(t, prop);
+    const exVat = v.enabled && !v.inclusive;
+    const amt = exVat ? Math.round((d.amount / (1 + (Number(v.rate) || 15) / 100)) * 100) / 100 : d.amount;
+    setActiveId(prop.id);
+    ejarRef.current = d;
+    setPayInit({
+      amount: amt, paidOn: d.paidOn, method: "ejar",
+      note: `منصة إيجار${d.contractNo ? ` — عقد ${d.contractNo}` : ""}`,
+      why: exVat
+        ? `رسالة إيجار: ${sar(d.amount)} ريال شاملة الضريبة — يُسجَّل قبل الضريبة ${sar(amt)}. بعد الحفظ تنتظر وصولها للبنك.`
+        : `رسالة إيجار بتاريخ ${arDate(d.paidOn)} — بعد الحفظ تنتظر وصولها للبنك في «📩 تحويلات إيجار».`,
+    });
+    setEjarTxOpen(false);
+    setPaying(t);
+  }
+  async function linkEjar(d: EjarDraft | null, payId: unknown) {
+    if (!d) return;
+    const err = await saveEjarTransfer(supabase, d, typeof payId === "string" ? payId : null);
+    if (err) notify("err", `سُجّلت الدفعة، لكن لم تُحفظ متابعة وصولها للبنك: ${err}`);
+    void loadEjarWaiting();
   }
 
   /**
@@ -2947,7 +2998,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                   الأدوات نفسها — لكن العين تجد مكانها بدل أن تمسح صفًّا طويلًا. */}
               {/* (24 نوفمبر 2026) الجوال: قائمة واحدة «أدوات العقار» بدل ثلاث تأخذ سطرين */}
               <div className="sm:hidden">
-                <MenuBtn label={<><span aria-hidden className="me-1">🧰</span>أدوات</>} items={[
+                <MenuBtn label={<><span aria-hidden className="me-1">🧰</span>أدوات{ejarWaiting.late > 0 && <span className="ms-1 inline-block w-2 h-2 rounded-full bg-late align-middle" aria-label="تحويلات إيجار تأخّرت" />}</>} items={[
                   { sep: "مستندات" },
                 { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
                 { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
@@ -2962,6 +3013,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 ...(may("all_properties") ? [{ label: selfMode ? "رابط للعائلة (للاطلاع فقط)" : "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
                 { sep: "متابعة المال" },
                 { label: "كشف التحصيل", run: () => setCollOpen(true) },
+                { label: `📩 تحويلات إيجار${ejarWaiting.n ? ` (${ejarWaiting.n} بانتظار البنك)` : ""}`, run: () => setEjarTxOpen(true) },
                 ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
                 { label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) },
                 { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) }] : []),
@@ -2992,6 +3044,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 ...(may("all_properties") ? [{ label: selfMode ? "رابط للعائلة (للاطلاع فقط)" : "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
                 { sep: "متابعة المال" },
                 { label: "كشف التحصيل", run: () => setCollOpen(true) },
+                { label: `📩 تحويلات إيجار${ejarWaiting.n ? ` (${ejarWaiting.n} بانتظار البنك)` : ""}`, run: () => setEjarTxOpen(true) },
                 ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
                 { label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) },
                 { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) },
@@ -3007,6 +3060,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               ]} />
 
               </div>
+              {ejarWaiting.n > 0 && may("view_financials") && (
+                /* على الجوال صف الأزرار لا يلتف — العدد يظهر في «🧰 أدوات ← 📩 تحويلات إيجار» بدل زر يدفع «+» خارج الشاشة */
+                <button className={`btn btn-ghost text-xs justify-center max-sm:hidden ${ejarWaiting.late ? "!border-late !text-late" : ""}`} onClick={() => setEjarTxOpen(true)}
+                  aria-label={`${ejarWaiting.n} تحويلات إيجار بانتظار البنك${ejarWaiting.late ? `، ${ejarWaiting.late} تأخّرت` : ""}`}
+                  title="تحويلات منصة إيجار التي لم تصل البنك بعد">📩 <span className="max-sm:hidden">بانتظار البنك</span> {ejarWaiting.n}</button>
+              )}
               {lateCount > 0 && may("send_reminders") && (
                 <button className="btn btn-wa text-xs justify-center max-sm:!px-2.5 max-sm:shrink-0" onClick={() => setRemindAll(true)} aria-label={`تذكير جماعي لـ${lateCount} متأخرين`}
                   title="إرسال تذكير واتساب لكل المتأخرين واحدًا تلو الآخر">💬 <span className="max-sm:hidden">تذكير جماعي</span><span className="sm:hidden">ذكّر</span> {lateCount}</button>
@@ -3669,21 +3728,31 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         onClose={() => setEnforcing(null)}
         onSubmit={async (no, order) => {   /* تُغلق بعد نجاح الحفظ — كانت تُغلق فورًا فيضيع ما كُتب إن فشل */
           if (await patchTenant(enforcing.id, { litigation: true, enforcement_no: no || null, enforcement_order: order || null })) setEnforcing(null); }} />}
-      {paying && <PaymentModal tenant={paying} unitWord={ul} onClose={() => { setPaying(null); setPayInit(null); setPayClaim(null); }}
+      {ejarTxOpen && (
+        <EjarTransfers db={supabase} officeUserId={ejarOffice} unitWord={ul}
+          properties={items.map((p) => ({ id: p.id, name: p.name, tenants: p.tenants.filter((x) => !x.covered_by).map((x) => ({ id: x.id, name: x.name, unit: x.unit, contract_no: x.contract_no, status: x.status })) }))}
+          canAct={may("record_payments") && may("view_financials")}
+          onClose={() => setEjarTxOpen(false)} onRecord={startEjarPayment} onChanged={() => void loadEjarWaiting()}
+          notify={(k, m, undo) => notify(k, m, undo)} />
+      )}
+      {paying && <PaymentModal tenant={paying} unitWord={ul} onClose={() => { setPaying(null); setPayInit(null); setPayClaim(null); ejarRef.current = null; }}
         st={contractState(paying, { graceDays: Number(active?.grace_days) || 0, ...windowsOf(active) })}
         recent={payRecent} vat={active ? unitVat(paying, active) : null} init={payInit}
         allowCarried={!payClaim}
         onSubmit={(amt, method, note, paidOn, reference, guarded, carriedAmt, receivedBy) => {
           const t = paying;
+          /* (v140) رسالة إيجار: تُربط بالدفعة بعد نجاح حفظها، وبتاريخ السداد المكتوب في النافذة */
+          const ej = ejarRef.current ? { ...ejarRef.current, paidOn: paidOn || ejarRef.current.paidOn } : null; ejarRef.current = null;
           if (payClaim) approveClaimPayment(t, payClaim, amt, method, note, paidOn, reference, receivedBy);
           else if (carriedAmt && carriedAmt > 0) {
             /* الدين أولًا ثم الأقساط — وإن فشل الدين لا نسجّل الباقي فيُعاد المبلغ كاملًا مرتين */
             void (async () => {
               const ok = await recordCarried(t, carriedAmt, method, paidOn, reference, receivedBy);
-              if (ok && amt > 0) await recordPayment(t, amt, method, note, paidOn, reference, guarded, receivedBy);
+              if (ok && amt > 0) { const id = await recordPayment(t, amt, method, note, paidOn, reference, guarded, receivedBy); if (id) await linkEjar(ej, id); }
+              else if (ok) await linkEjar(ej, null);
             })();
           }
-          else recordPayment(t, amt, method, note, paidOn, reference, guarded, receivedBy);
+          else void recordPayment(t, amt, method, note, paidOn, reference, guarded, receivedBy).then((id) => { if (id) void linkEjar(ej, id); });
           setPaying(null); setPayInit(null); setPayClaim(null); }} />}
       {tenantLinkFor && active && (
         <TenantLinkModal tenant={tenantLinkFor} propertyName={active.name} unitWord={ul}
@@ -3813,7 +3882,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
   /** ضريبة الوحدة — لعرض المتبقي شاملًا الضريبة حين تكون مضافة */
   vat?: any;
   /** مبلغ مقترح وسبب حين حوّل زرّ ✔ إلى هنا */
-  init?: { amount: number; why: string; paidOn?: string; reference?: string | null } | null;
+  init?: { amount: number; why: string; paidOn?: string; reference?: string | null; method?: string; note?: string } | null;
   /** يُعرض خيار «يُحسب على الدين المرحَّل» — لا في اعتماد بلاغ حوالة المستأجر */
   allowCarried?: boolean;
   /** amount = ما يُسجَّل على الأقساط (قد يكون 0)، carried = ما يُسجَّل سدادًا للدين المرحَّل */
@@ -3830,10 +3899,10 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
   const [suggested] = useState<string>(amount);
   const [ask, setAsk] = useState<null | { kind: "excess" | "dup" | "early" | "future" | "odd"; text: string; sug?: number }>(null);
   const [acked, setAcked] = useState<{ excess?: string; dup?: string; early?: string; future?: string; odd?: string }>({});
-  const [method, setMethod] = useState("transfer");
+  const [method, setMethod] = useState(init?.method || "transfer");
   /* (v107 — طلب مكتب الأولى 3 ديسمبر) المستأجر حوّل للمالك مباشرة: القسط مسدَّد، لكن المال لم يدخل المكتب */
   const [receivedBy, setReceivedBy] = useState<ReceivedBy>("office");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(init?.note || "");
   /* تاريخ وصول المال ومرجع الحوالة — أساس مطابقة كشف البنك */
   const [paidOn, setPaidOn] = useState(init?.paidOn || today());
   const [reference, setReference] = useState(init?.reference || "");
