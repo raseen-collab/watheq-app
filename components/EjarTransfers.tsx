@@ -69,7 +69,9 @@ export default function EjarTransfers({ db, officeUserId, unitWord, properties, 
   const unitOf = useCallback((tenantId: string | null) => units.find((u) => u.t.id === tenantId) || null, [units]);
   const label = (r: { tenant_id: string | null; sms_name?: string | null }) => {
     const u = unitOf(r.tenant_id);
-    return u ? `${u.t.name} — ${unitWord} ${u.t.unit || "—"} — ${u.p.name}` : (r.sms_name || "—");
+    /* (17 ديسمبر 2026) الاسم المحفوظ لحظة التسجيل أولًا: إن أُعيد تأجير الوحدة بعدها فصفّها
+       يحمل اسم الجديد — وتحويل السابق المنتظر لا يُنسب له */
+    return u ? `${r.sms_name || u.t.name} — ${unitWord} ${u.t.unit || "—"} — ${u.p.name}` : (r.sms_name || "—");
   };
 
   const load = useCallback(async () => {
@@ -233,7 +235,7 @@ function EjarStep({ db, officeUserId, units, unitWord, rows, canAct, onRecord, o
   }, [db, chosen, amt, paidOn, rows]);
 
   const draft = (): EjarDraft | null => chosen && officeUserId && amt > 0 && paidOn ? {
-    userId: officeUserId, propertyId: chosen.p.id, tenantId: chosen.t.id, contractNo: cno, smsName: parsed?.tenantName || null,
+    userId: officeUserId, propertyId: chosen.p.id, tenantId: chosen.t.id, contractNo: cno, smsName: parsed?.tenantName || chosen.t.name || null,
     amount: amt, paidOn, sms: sms.trim(),
   } : null;
 
