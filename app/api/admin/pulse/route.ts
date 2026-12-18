@@ -7,6 +7,7 @@ import { splitDemo } from "@/lib/real-data";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { noStoreFetch } from "@/lib/no-store-fetch";
 import { signupHealthLines } from "@/lib/funnel";
+import { invariantLines } from "@/lib/invariants";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -204,6 +205,20 @@ async function handle(req: Request) {
       : `🗄 النسخة الاحتياطية: ⚠️ لا نسخة لليوم — آخر نسخة: ${last || "لا شيء"}`);
   } catch {
     L.push("", "🗄 النسخة الاحتياطية: ⚠️ تعذّر فحص المخزن (هل شُغّل schema-v91؟)");
+  }
+
+  /* (17 ديسمبر 2026) فحص سلامة البيانات المالية كل ليلة (schema-v142) — قواعد يجب أن تبقى صحيحة
+     دائمًا. أخطاء «تأجير جديد» الخمسة كانت كامنة لا تراها الشاشة؛ هذا يكشف أمثالها في البيانات نفسها. */
+  try {
+    const { data: inv, error: ierr } = await db.rpc("watheq_invariants");
+    if (ierr) throw ierr;
+    const { data: orgs } = await db.from("profiles").select("id,org_name,full_name").limit(2000);
+    const name = new Map(((orgs || []) as any[]).map((o: any) => [o.id, o.org_name || o.full_name]));
+    L.push("", ...invariantLines(inv as any[], (id) => name.get(id), own));
+  } catch (e) {
+    L.push("", /does not exist|schema cache|Could not find/i.test(String((e as any)?.message || ""))
+      ? "🩺 فحص سلامة البيانات: ⚠️ لم يُشغَّل schema-v142 بعد" : "🩺 فحص سلامة البيانات: ⚠️ تعذّر هذه المرة");
+    Sentry.captureException(e, { tags: { job: "pulse-invariants" } });
   }
 
   /* 30 سبتمبر 2026: فشل الإرسال كان يُبتلع — يُرسَل لـSentry (داخل tgSend) ويظهر في JSON */
