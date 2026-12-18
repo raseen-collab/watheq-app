@@ -41,6 +41,8 @@ export type SandboxStore = {
   expense_voucher_voids?: Row[];
   /** (v140) تحويلات منصة إيجار بانتظار البنك — تُنشأ عند أول رسالة */
   ejar_transfers?: Row[];
+  /** روابط الملاك — (v144) تتبع تصحيح اسم المالك */
+  owner_links?: Row[];
 };
 
 /** شرط واحد من or(): eq/neq/gt/lt/gte/lte/ilike/like/is — والمجهول متحقق */
@@ -179,6 +181,19 @@ function table(store: SandboxStore, name: keyof SandboxStore) {
             return next;
           });
           data = clone(store[name].filter((r) => ids.has(r.id)));
+          /* (v144) تصحيح اسم المالك: إن لم يبقَ الاسم القديم على عقار آخر يتبعه الرابط والتحويلات والافتتاحي */
+          if (name === "properties" && "owner_name" in (pending!.payload || {})) {
+            const k = (v: any) => String(v || "").replace(/\s+/g, " ").trim();
+            for (const r of rows.filter((x) => ids.has(x.id))) {
+              const o = k(r.owner_name), n = k((pending!.payload as any).owner_name);
+              if (!o || !n || o === n) continue;
+              if ((store.properties || []).some((p: any) => p.id !== r.id && p.user_id === r.user_id && k(p.owner_name) === o)) continue;
+              for (const l of (store.owner_links || []) as any[]) if (l.user_id === r.user_id && !l.property_id && !l.property_ids && k(l.owner_name) === o) l.owner_name = n;
+              for (const t of (store.owner_transfers || []) as any[]) if (t.user_id === r.user_id && t.owner_key === o) t.owner_key = n;
+              const ob = (store.owner_opening_balances || []) as any[];
+              if (!ob.some((b) => b.user_id === r.user_id && b.owner_key === n)) for (const b of ob) if (b.user_id === r.user_id && b.owner_key === o) b.owner_key = n;
+            }
+          }
         } else if (pending?.op === "delete") {
           const ids = new Set(filtered.map((r) => r.id));
           store[name] = rows.filter((r) => !ids.has(r.id));

@@ -28,5 +28,9 @@ t("مخالفة واحدة بالمفرد", I.invariantLines([many[0]], org)[0].
 t("فحص غير معروف يظهر باسمه", I.invariantLines([{ check: "new_check", detail: "x" }], org).some((x) => x.includes("new_check")));
 t("مكتب غير معروف = «مكتب»", I.invariantLines([{ check: "trust", office: "zz", detail: "x" }], org).some((x) => x.includes("مكتب: x")));
 
+// (v144) عناوين القواعد الجديدة بالعربي
+for (const [k, w] of [["owner_link_orphan", "رابط مالك يفتح فارغًا"], ["custody_negative", "عهدة رصيدها سالب"], ["ejar_orphan", "تحويل إيجار بانتظار البنك"]])
+  t("عنوان " + k, I.invariantLines([{ check: k, office: "o1", detail: "x" }], org).some((x) => x.includes(w)));
+
 console.log(`${bad ? "❌" : "✅"} invariants: ${ok} ✓ · ${bad} ✗`);
 process.exit(bad ? 1 : 0);

@@ -27,6 +27,10 @@ export const INVARIANT_TITLES: Record<string, string> = {
   counter_below_payments: "عدّاد الوحدة أقل من دفعاتها المسجّلة",
   covered: "وحدة «ضمن عقد» وحدة مُخلاة",
   relet_columns: "عمود جديد لم يُراجَع في «تأجير جديد»",
+  /* (v144) */
+  owner_link_orphan: "رابط مالك يفتح فارغًا (الاسم لا يطابق أي عقار)",
+  custody_negative: "عهدة رصيدها سالب",
+  ejar_orphan: "تحويل إيجار بانتظار البنك ودفعته معكوسة",
 };
 
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

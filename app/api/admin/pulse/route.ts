@@ -212,9 +212,13 @@ async function handle(req: Request) {
   try {
     const { data: inv, error: ierr } = await db.rpc("watheq_invariants");
     if (ierr) throw ierr;
+    /* (v144) قواعد المال: رابط مالك فارغ، عهدة سالبة، متابعة إيجار لدفعة معكوسة — قبل v144 تُتخطّى بصمت */
+    const { data: inv2, error: ierr2 } = await db.rpc("watheq_invariants_money");
+    if (ierr2 && !/does not exist|schema cache|Could not find/i.test(String(ierr2.message || ""))) throw ierr2;
+    const allInv = [...((inv as any[]) || []), ...(((ierr2 ? [] : inv2) as any[]) || [])];
     const { data: orgs } = await db.from("profiles").select("id,org_name,full_name").limit(2000);
     const name = new Map(((orgs || []) as any[]).map((o: any) => [o.id, o.org_name || o.full_name]));
-    L.push("", ...invariantLines(inv as any[], (id) => name.get(id), own));
+    L.push("", ...invariantLines(allInv, (id) => name.get(id), own));
   } catch (e) {
     L.push("", /does not exist|schema cache|Could not find/i.test(String((e as any)?.message || ""))
       ? "🩺 فحص سلامة البيانات: ⚠️ لم يُشغَّل schema-v142 بعد" : "🩺 فحص سلامة البيانات: ⚠️ تعذّر هذه المرة");
