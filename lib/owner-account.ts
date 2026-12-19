@@ -20,6 +20,12 @@ export type OwnerOpening = { id: string; user_id: string; owner_key: string; as_
 
 /** مفتاح المالك = الاسم كما في properties.owner_name بعد ضمّ المسافات وتقليمها (كالقاعدة) */
 export const ownerKeyOf = (name: string | null | undefined) => String(name || "").replace(/\s+/g, " ").trim();
+
+/** (v145) مطابقة الأسماء بلا اعتبار لاختلاف الإملاء: ة/ه · ى/ي · أ/إ/آ/ٱ/ا · التشكيل والتطويل · حالة الأحرف.
+ *  تصحيح «عائشة» إلى «عائشه» لا يقطع رابط المالك. مطابقة لـ watheq_norm_name في القاعدة. */
+export const nameMatchKey = (name: string | null | undefined) =>
+  ownerKeyOf(name).replace(/[\u064B-\u0652\u0640]/g, "").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/[أإآٱ]/g, "ا").replace(/\s+/g, " ").trim().toLowerCase();
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const dayBefore = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
 

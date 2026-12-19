@@ -29,7 +29,9 @@ const DOC_TYPES: Record<string, string> = {
 const EXT_TYPES: Record<string, string> = Object.fromEntries(Object.entries(DOC_TYPES).map(([t, e]) => [e, t]));
 const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx";
 
-type Row = { id: string; path: string; name: string; mime: string | null; size: number | null; created_at: string };
+type Row = { id: string; path: string; name: string; mime: string | null; size: number | null; created_at: string;
+  /** (v145) ملف مستأجر سابق: انتقل مع أرشيفه عند «🔑 تأجير جديد» — يظهر منفصلًا ولا يُحسب على المستأجر الحالي */
+  past_tenancy_id?: string | null; past_tenancies?: { name: string | null; archived_at: string | null } | null };
 
 const isImage = (m?: string | null) => !!m && m.startsWith("image/");
 function fmtSize(n?: number | null) {
@@ -54,6 +56,7 @@ export default function TenantFilesModal({ tenant, propertyName, canEdit, demo =
 }) {
   const supabase = createClient();
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [prev, setPrev] = useState<Row[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -69,18 +72,23 @@ export default function TenantFilesModal({ tenant, propertyName, canEdit, demo =
 
   async function load() {
     setErr(null);
-    if (demo) { setRows([]); return; }
+    if (demo) { setRows([]); setPrev([]); return; }
     try {
-      const { data, error } = await supabase.from("tenant_files")
-        .select("id,path,name,mime,size,created_at").eq("tenant_id", tenant.id)
-        .order("created_at", { ascending: true }).limit(MAX_FILES + 10);
+      const q = (cols: string) => supabase.from("tenant_files").select(cols).eq("tenant_id", tenant.id)
+        .order("created_at", { ascending: true }).limit(MAX_FILES * 4);
+      let { data, error } = await q("id,path,name,mime,size,created_at,past_tenancy_id,past_tenancies(name,archived_at)");
+      /* قبل v145 لا عمود للأرشيف — يعمل كما كان */
+      if (error && /past_tenanc/i.test(String(error.message))) ({ data, error } = await q("id,path,name,mime,size,created_at"));
       if (error) throw error;
-      const list = (data || []) as Row[];
+      const all = (data || []) as unknown as Row[];
+      const list = all.filter((r) => !r.past_tenancy_id);
+      setPrev(all.filter((r) => !!r.past_tenancy_id));
       setRows(list);
-      if (list.length) {
-        const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrls(list.map((r) => r.path), 3600);
+      const signList = all;
+      if (signList.length) {
+        const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrls(signList.map((r) => r.path), 3600);
         const m: Record<string, string> = {};
-        (signed || []).forEach((s: any, i: number) => { if (s?.signedUrl) m[list[i].path] = s.signedUrl; });
+        (signed || []).forEach((s: any, i: number) => { if (s?.signedUrl) m[signList[i].path] = s.signedUrl; });
         setUrls(m);
       } else setUrls({});
     } catch (e) { setErr(friendly(e)); setRows([]); }
@@ -133,6 +141,7 @@ export default function TenantFilesModal({ tenant, propertyName, canEdit, demo =
     await supabase.storage.from(BUCKET).remove([r.path]);
     setBusy(null);
     setRows((rows || []).filter((x) => x.id !== r.id));
+    setPrev(prev.filter((x) => x.id !== r.id));
   }
 
   const imgs = (rows || []).filter((r) => isImage(r.mime));
@@ -206,6 +215,28 @@ export default function TenantFilesModal({ tenant, propertyName, canEdit, demo =
                 </div>
               )}
             </>)}
+            {prev.length > 0 && (
+              <details className="mt-5 border border-line rounded-xl">
+                <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-muted">
+                  🗄️ ملفات المستأجرين السابقين لهذه الوحدة ({prev.length})
+                </summary>
+                <p className="text-xs text-muted px-3">انتقلت مع أرشيف المستأجر عند «🔑 تأجير جديد» — ليست ملفات المستأجر الحالي.</p>
+                <ul className="mt-2 divide-y divide-line border-t border-line">
+                  {prev.map((r) => (
+                    <li key={r.id} className="flex items-center gap-2 px-3 py-2">
+                      <span aria-hidden>{isImage(r.mime) ? "🖼️" : iconOf(r.mime)}</span>
+                      <a href={urls[r.path]} target="_blank" rel="noreferrer" className="flex-1 min-w-0 text-sm text-deep font-semibold truncate hover:underline" dir="auto">{r.name}</a>
+                      <span className="text-[.7rem] text-muted whitespace-nowrap truncate max-w-[40%]" dir="auto">{r.past_tenancies?.name || "مستأجر سابق"}</span>
+                      {canEdit && (
+                        <button className="text-muted hover:text-[#a5322c] text-sm px-1.5" onClick={() => remove(r)} disabled={busy === r.id} aria-label={`حذف ${r.name}`}>
+                          {busy === r.id ? "…" : "✕"}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </>)}
         </div>
       </div>
