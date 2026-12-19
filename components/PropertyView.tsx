@@ -3071,6 +3071,15 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               {/* (24 نوفمبر 2026) الجوال: قائمة واحدة «أدوات العقار» بدل ثلاث تأخذ سطرين */}
               <div className="sm:hidden">
                 <MenuBtn label={<><span aria-hidden className="me-1">🧰</span>أدوات{ejarWaiting.late > 0 && <span className="ms-1 inline-block w-2 h-2 rounded-full bg-late align-middle" aria-label="تحويلات إيجار تأخّرت" />}</>} items={[
+                /* (اختبار المستخدم 20 ديسمبر 2026) «متابعة المال» أولًا على الجوال: المصروفات وكشف التحصيل
+                   عمل يومي وكانا في منتصف قائمة من 20 بندًا */
+                  ...(may("view_financials") ? [
+                { sep: "متابعة المال" },
+                { label: "كشف التحصيل", run: () => setCollOpen(true) },
+                { label: `📩 تحويلات إيجار${ejarWaiting.n ? ` (${ejarWaiting.n} بانتظار البنك)` : ""}`, run: () => setEjarTxOpen(true) },
+                ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
+                { label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) },
+                { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) }] : []),
                   { sep: "مستندات" },
                 { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
                 { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
@@ -3083,12 +3092,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 { label: selfMode ? "ملخص السنة لكل عقاراتي" : "كشف مالك مجمّع", run: () => setOwnerStmtOpen(true) },
                 /* (v89) رابط المالك قد يشمل عقارات أخرى للمالك — لصاحب «كل العقارات» */
                 ...(may("all_properties") ? [{ label: selfMode ? "رابط للعائلة (للاطلاع فقط)" : "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
-                { sep: "متابعة المال" },
-                { label: "كشف التحصيل", run: () => setCollOpen(true) },
-                { label: `📩 تحويلات إيجار${ejarWaiting.n ? ` (${ejarWaiting.n} بانتظار البنك)` : ""}`, run: () => setEjarTxOpen(true) },
-                ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
-                { label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) },
-                { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) }] : []),
+] : []),
                   { sep: "البيانات" },
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
                 ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),

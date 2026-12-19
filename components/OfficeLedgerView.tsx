@@ -1,4 +1,5 @@
 "use client";
+import MonthField from "@/components/MonthField";
 import { wqConfirm } from "@/lib/confirm";
 import { friendlyError } from "@/lib/friendlyError";
 /**
@@ -272,7 +273,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       {/* الفترة */}
       <div className="card p-4 flex flex-wrap items-center gap-3 print:hidden">
         <div className="font-semibold text-sm">الفترة</div>
-        <input type="month" className="fld !w-auto" value={/^\d{4}-\d{2}$/.test(period) ? period : thisMonth} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
+        <MonthField value={/^\d{4}-\d{2}$/.test(period) ? period : thisMonth} onChange={(v) => setPeriod(v)} />
         <button className={`btn text-sm ${period === yearOf ? "btn-primary" : "btn-ghost"}`} onClick={() => setPeriod(period === yearOf ? thisMonth : yearOf)}>
           {period === yearOf ? `سنة ${yearOf} ✓` : `السنة كاملة ${yearOf}`}
         </button>

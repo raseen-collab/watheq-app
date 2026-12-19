@@ -1,4 +1,5 @@
 "use client";
+import MonthField from "@/components/MonthField";
 import { wqConfirm } from "@/lib/confirm";
 /**
  * 💸 مصروفات العقار — ما دفعه المكتب نيابة عن المالك (سباك، فواتير،
@@ -273,7 +274,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
         <div className="flex items-end justify-between gap-3 mt-4 flex-wrap">
           <label className="block">
             <span className="block text-sm font-semibold mb-1">الشهر</span>
-            <input className="fld" type="month" value={ym} max={thisMonth} onChange={(e) => setYm(e.target.value)} />
+            <MonthField className="w-full" value={ym} max={thisMonth} onChange={(v) => setYm(v)} />
           </label>
           <div className="text-left">
             <div className="text-[.7rem] text-muted">إجمالي {ymLabel(ym)}</div>
@@ -546,7 +547,7 @@ function RecurringForm({ unitWord, busy, onSave, onCancel, selfMode = false }: {
           <input className="fld" type="number" min={1} max={28} value={d.day_of_month} onChange={(e) => setD({ ...d, day_of_month: e.target.value })} />
           <span className="block text-[11px] text-muted mt-1">1 إلى 28 — يُرحَّل المصروف في هذا اليوم من كل شهر</span></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">من شهر</span>
-          <input className="fld" type="month" value={d.start_month} onChange={(e) => setD({ ...d, start_month: e.target.value })} />
+          <MonthField className="w-full" label="شهر البداية" value={d.start_month} onChange={(v) => setD({ ...d, start_month: v })} />
           <span className="block text-[11px] text-muted mt-1">شهر سابق = تُرحَّل أشهره الماضية أيضًا</span></label>
       </div>
       <div className="grid grid-cols-2 gap-3">

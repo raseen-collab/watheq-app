@@ -1,4 +1,5 @@
 "use client";
+import MonthField from "@/components/MonthField";
 import { today, riyadhToday, riyadhDate } from "@/lib/utils";
 // ============================================================
 // وثيق — كشف المالك المجمّع: اختر المالك والفترة (من شهر إلى شهر)
@@ -231,11 +232,11 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-semibold mb-1">من شهر</label>
-                <input type="month" className="fld" dir="ltr" value={from} onChange={(e) => setFrom(e.target.value)} />
+                <MonthField className="w-full" label="من شهر" value={from} onChange={(v) => setFrom(v)} />
               </div>
               <div>
                 <label className="block text-sm font-semibold mb-1">إلى شهر</label>
-                <input type="month" className="fld" dir="ltr" value={to} onChange={(e) => setTo(e.target.value)} />
+                <MonthField className="w-full" label="إلى شهر" value={to} onChange={(v) => setTo(v)} />
               </div>
             </div>
             {from > to && <p className="text-xs text-late mt-1">شهر البداية بعد شهر النهاية.</p>}
