@@ -1924,13 +1924,17 @@ ${footer(issuer)}`;
  * الآن: تُجرَّب النافذة أولًا (أفضل تجربة على الحاسب للطباعة)، وإن حُجبت
  * يُعرض المستند داخل التطبيق نفسه في طبقة ملء الشاشة، فلا يعتمد على إذن.
  */
-export function openDoc(html: string) {
+/** زر إضافي في شريط المستند (مثل «💬 واتساب» في سند القبض) — يظهر في العرض داخل التطبيق */
+export type DocAction = { label: string; aria?: string; run: () => void };
+
+/** يعيد "inline" إن عُرض داخل التطبيق (فظهرت الأزرار الإضافية)، و"window" إن فُتح في تبويب جديد */
+export function openDoc(html: string, opts?: { actions?: DocAction[] }): "inline" | "window" {
   /* (28 نوفمبر — التقييم الرابع) على الجوال أو التطبيق المثبَّت يُعرض داخل التطبيق مباشرة:
      التبويب الجديد كان يُخرج المستخدم من مكانه، والرجوع يعيد تحميل اللوحة. الحاسب كما كان. */
   try {
     const narrow = window.matchMedia("(max-width: 767px)").matches
       || window.matchMedia("(display-mode: standalone)").matches;
-    if (narrow) { showDocInline(html); return; }
+    if (narrow) { showDocInline(html, opts?.actions); return "inline"; }
   } catch { /* نكمل */ }
   try {
     const w = window.open("", "_blank");
@@ -1939,12 +1943,13 @@ export function openDoc(html: string) {
       w.document.close();
       /* المستند لا يحتاج مرجعًا إلى نافذة التطبيق — نقطع الطريق احتياطًا */
       try { (w as any).opener = null; } catch { /* لا شيء */ }
-      return;
+      return "window";
     }
   } catch {
     /* محجوبة — نكمل إلى البديل */
   }
-  showDocInline(html);
+  showDocInline(html, opts?.actions);
+  return "inline";
 }
 
 /** صفحات الروابط العامة (رابط المالك، كشف المستأجر) تُفتح من واتساب أو المتصفح مباشرة،
@@ -1953,7 +1958,7 @@ export const stripCloseButton = (html: string) =>
   html.replace('<button class="b" id="wq-close" type="button">إغلاق</button>', "");
 
 /** عرض المستند داخل الصفحة في طبقة ملء الشاشة مع أزرار طباعة وإغلاق */
-function showDocInline(html: string) {
+function showDocInline(html: string, actions?: DocAction[]) {
   const prev = document.getElementById("watheq-doc-overlay");
   if (prev) prev.remove();
 
@@ -1968,7 +1973,7 @@ function showDocInline(html: string) {
 
   const bar = document.createElement("div");
   bar.style.cssText =
-    "flex:0 0 auto;display:flex;gap:8px;padding:10px 12px;background:#0E3A37;" +
+    "flex:0 0 auto;display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#0E3A37;" +
     "align-items:center;padding-top:calc(10px + env(safe-area-inset-top))";
 
   const mkBtn = (label: string, bg: string, color: string) => {
@@ -2015,6 +2020,20 @@ function showDocInline(html: string) {
   closeBtn.onclick = () => close();
 
   bar.appendChild(printBtn);
+  /* (اختبار المستخدم 20 ديسمبر 2026) إرسال سند القبض للمستأجر من شاشة السند نفسها —
+     كان في الإشعار الذي يختفي بعد ثوانٍ، أو في سجل المدفوعات */
+  /* بزرّ إضافي تضيق الشاشة: نختصر «طباعة» وحشو الأزرار حتى تبقى في سطر واحد على 390px */
+  if (actions?.length) {
+    printBtn.textContent = "🖨️ طباعة / PDF";
+    [printBtn, closeBtn].forEach((b) => { b.style.paddingInline = "12px"; });
+  }
+  (actions || []).forEach((a) => {
+    const b = mkBtn(a.label, "#1F7A4D", "#fff");
+    b.style.paddingInline = "12px";
+    if (a.aria) b.setAttribute("aria-label", a.aria);
+    b.onclick = () => a.run();
+    bar.appendChild(b);
+  });
   bar.appendChild(closeBtn);
   overlay.appendChild(bar);
   overlay.appendChild(frame);

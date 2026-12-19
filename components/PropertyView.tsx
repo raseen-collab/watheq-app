@@ -28,6 +28,7 @@ import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FRE
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor, unitTitle } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
 import { whyAmount } from "@/lib/why-amount";
+import { parseDocQuery, paymentsFilter } from "@/lib/doc-search";
 import { feeInvoiceCalc, feeInvoiceGaps, feeInvoiceExplain, feePeriodLabel } from "@/lib/fee-invoice";
 import OwnerStatementModal from "@/components/OwnerStatementModal";
 import ActivityLog from "@/components/ActivityLog";
@@ -616,7 +617,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         .map((e: any) => ({ from: Number(e.before.amount), to: Number(e.after.amount), at: String(e.edited_at) }));
     } catch { /* السجل ثانوي — السند يصدر بدونه */ }
     const rh = receiptHTML({ ...pay, reversed_on: rv && rv[0] ? rv[0].created_at : null, amount_edits }, t as any, active as any, issuer || {});
-    openDoc(normLang(t.msg_lang) === "en" ? startInEnglish(rh) : rh);
+    /* (اختبار المستخدم 20 ديسمبر 2026) «أرسله للمستأجر» من شاشة السند نفسها — نفس شروط زر الإشعار:
+       جوال مسجّل، وليس تجريبيًا، وصلاحية الرسائل، والسند غير معكوس */
+    const canWa = !!t.phone && !demo && may("send_reminders") && !(rv && rv[0]);
+    const runWa = () => { void sendReceiptWa(t, { id: pay.id, amount: Number(pay.amount), paid_on: pay.paid_on, receipt_no: pay.receipt_no }); };
+    const how = openDoc(normLang(t.msg_lang) === "en" ? startInEnglish(rh) : rh,
+      canWa ? { actions: [{ label: "💬 واتساب", aria: `أرسل السند لـ${t.name} واتساب`, run: runWa }] } : undefined);
+    /* على الحاسب يُفتح السند في تبويب جديد بلا شريط التطبيق — الزر في إشعار هنا */
+    if (how === "window" && canWa) notify("ok", `فُتح السند ${pay.receipt_no} في تبويب جديد`, undefined, { label: "💬 أرسله واتساب", run: runWa });
   }
 
   /** إرسال السند للمستأجر واتساب: رابط سنده في صفحته الخاصة (يُنشأ إن لم يوجد) */
@@ -675,6 +683,27 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     });
     return out;
   }, [allRowsForFilter, q, filter, sort]);
+
+  /* (اختبار المستخدم 20 ديسمبر 2026) البحث برقم سند القبض داخل صفحة العقار: كان «RC-00149» يقول
+     «لا نتائج» لأن البحث في الوحدات فقط، والبحث بالسند كان في «نظرة عامة» وحدها. نفس قواعد
+     doc-search (RC-00034 · rc34 · سند 34 · 34)، محصورًا في هذا العقار، وRLS تحصره في المكتب. */
+  type RcHit = { id: string; tenant_id: string | null; no: string | null; amount: number; date: string; who: string; unit: string; reversed: boolean };
+  const [rcHits, setRcHits] = useState<RcHit[] | null>(null);
+  useEffect(() => {
+    const dq = parseDocQuery(q);
+    /* رقم فقط: النص يطابق الأسماء في ملاحظات الحوالات فيزحم قائمة المستأجرين بلا داعٍ */
+    const pf = dq.n ? paymentsFilter({ ...dq, text: "" }) : null;
+    if (!pf || !active?.id) { setRcHits(null); return; }
+    let live = true;
+    const tm = setTimeout(async () => {
+      const { data } = await supabase.from("payments")
+        .select("id, tenant_id, amount, paid_on, receipt_no, payer_name, unit_label, reverses")
+        .eq("property_id", active.id).or(pf).gt("amount", 0).order("paid_on", { ascending: false }).limit(5);
+      if (live) setRcHits((data || []).map((x: any) => ({ id: x.id, tenant_id: x.tenant_id || null, no: x.receipt_no || null, amount: Number(x.amount) || 0,
+        date: x.paid_on, who: x.payer_name || "", unit: x.unit_label || "", reversed: !!x.reverses })));
+    }, 350);
+    return () => { live = false; clearTimeout(tm); };
+  }, [q, active?.id, supabase]);
 
 
   /** هوية المستخدم الحالي — تشترطها سياسة الصلاحيات (RLS) عند الإدراج */
@@ -2722,18 +2751,18 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
             مجمَّعةً في ثلاث قوائم — كان الشريطان يعرضان 15 زرًّا معًا،
             ومستندات المالك موزّعة بينهما بلا منطق. */}
         {/* (28 نوفمبر — التقييم) ظاهر على الجوال أيضًا، ويؤكّد بإشعار «تم التحديث» */}
-        <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={refreshNow} disabled={refreshing}
-          aria-label={`تحديث البيانات${syncedAt ? ` — آخر تحديث ${syncedAt}` : ""}`} title={`تحديث البيانات من السيرفر (بعد تسجيل دفعة من البوت أو من موظف آخر)${syncedAt ? ` · آخر تحديث ${syncedAt}` : ""}`}>{refreshing ? "…" : "↻"}{syncedAt && <span className="max-sm:hidden ms-1.5 text-[11px] text-muted font-normal">{syncedAt}</span>}</button>
-        {canEditProps && <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span></button>}
+        <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" onClick={refreshNow} disabled={refreshing}
+          aria-label={`تحديث البيانات${syncedAt ? ` — آخر تحديث ${syncedAt}` : ""}`} title={`تحديث البيانات من السيرفر (بعد تسجيل دفعة من البوت أو من موظف آخر)${syncedAt ? ` · آخر تحديث ${syncedAt}` : ""}`}>{refreshing ? "…" : "↻"}<span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">تحديث</span>{syncedAt && <span className="max-sm:hidden ms-1.5 text-[11px] text-muted font-normal">{syncedAt}</span>}</button>
+        {canEditProps && <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span><span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">تعديل</span></button>}
         {/* (v134) مستندات العقار — أيقونة بشارة العدد على الجوال */}
-        <button type="button" className="btn btn-ghost text-sm px-3 relative max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" onClick={() => setDocsOpen(true)}
-          title="مستندات العقار: الصك، المخططات، الرخص، التأمين…" aria-label={`مستندات العقار${docCount ? ` (${docCount})` : ""}`}>📁<span className="max-sm:hidden"> مستندات العقار</span>
+        <button type="button" className="btn btn-ghost text-sm px-3 relative max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" onClick={() => setDocsOpen(true)}
+          title="مستندات العقار: الصك، المخططات، الرخص، التأمين…" aria-label={`مستندات العقار${docCount ? ` (${docCount})` : ""}`}>📁<span className="max-sm:hidden"> مستندات العقار</span><span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">مستندات</span>
           {docCount > 0 && <span aria-hidden className="max-sm:absolute max-sm:-top-1.5 max-sm:-start-1.5 sm:ms-1 min-w-[1.25rem] h-5 px-1 rounded-full bg-deep text-goldSoft text-[11px] font-bold leading-5 text-center tabular-nums">{docCount}</span>}
         </button>
         {/* التجربة العامة بلا جلسة: الروابط إلى صفحات اللوحة تنتهي في /login —
             نفتح دعوة التسجيل بدلها كبقية الأفعال المحجوبة في التجربة (30 سبتمبر 2026) */}
-        {items.length > 1 && <Link href="/dashboard/property/overview" className="btn btn-ghost text-sm max-sm:shrink-0 max-sm:w-11 max-sm:!px-0 max-sm:justify-center" title="كل العقارات في صفحة واحدة" aria-label="نظرة عامة على كل العقارات"
-          onClick={(e) => { if (demo) { e.preventDefault(); window.dispatchEvent(new CustomEvent("watheq:demo-overview")); } }}>🗂️<span className="max-sm:hidden"> نظرة عامة</span></Link>}
+        {items.length > 1 && <Link href="/dashboard/property/overview" className="btn btn-ghost text-sm max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" title="كل العقارات في صفحة واحدة" aria-label="نظرة عامة على كل العقارات"
+          onClick={(e) => { if (demo) { e.preventDefault(); window.dispatchEvent(new CustomEvent("watheq:demo-overview")); } }}>🗂️<span className="max-sm:hidden"> نظرة عامة</span><span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">العقارات</span></Link>}
         {canAddProps && <button className="btn btn-ghost text-sm max-sm:!hidden" onClick={openNewProperty}>+ عقار</button>}
       </div>
 
@@ -3127,7 +3156,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} name="units-search-nofill"
                 aria-label={`بحث في الوحدات: الاسم أو رقم ${ul} أو الجوال أو الهوية أو رقم العقد أو حساب الكهرباء`}
                 title={`ابحث بالاسم أو رقم ${ul} أو الجوال أو الهوية أو رقم العقد أو حساب الكهرباء`}
-                placeholder={`ابحث: اسم، ${ul}، جوال، هوية…`} aria-keyshortcuts="/" />
+                placeholder={`ابحث: اسم، ${ul}، جوال، رقم سند…`} aria-keyshortcuts="/" />
               {q && <button type="button" onClick={() => setQ("")} aria-label="مسح البحث" title="مسح البحث"
                 className="absolute inset-y-0 end-0 w-11 grid place-items-center text-muted hover:text-deep text-lg">✕</button>}
               </div>
@@ -3174,6 +3203,29 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           <div className="p-4 flex flex-col gap-2">
             {/* (5 ديسمبر 2026 — شكوى مكتب مرتين: «عندي مستأجرون لا يظهرون» والسبب رقم في خانة البحث)
                 البحث النشط يُقال صراحةً فوق القائمة، بعدد ما أخفاه وزرّ لعرض الكل */}
+            {!!rcHits?.length && (
+              <div className="rounded-xl border border-line bg-white px-3 py-2" data-testid="rc-hits">
+                <div className="text-xs text-muted mb-1.5">🧾 سندات القبض المطابقة لـ«<b dir="auto">{q}</b>»</div>
+                <div className="space-y-1.5">
+                  {rcHits.map((h) => {
+                    const ht = tenants.find((x) => x.id === h.tenant_id);
+                    return (
+                      <div key={h.id} className="flex items-center justify-between gap-2 text-sm">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-deep">
+                            {h.no ? <span dir="ltr" className="font-mono">{h.no}</span> : "سند"}
+                            <span className="text-muted font-normal text-xs"> · {sar(h.amount)} ريال · {arDate(h.date)}</span>
+                            {h.reversed && <span className="text-[11px] text-late font-normal"> · معكوس</span>}
+                          </div>
+                          <div className="text-[11px] text-muted truncate">{[ht?.name || h.who, ht?.unit ? unitTitle(ul, ht.unit) : h.unit].filter(Boolean).join(" · ") || "مستأجر سابق"}</div>
+                        </div>
+                        {ht && <button type="button" className="btn btn-ghost text-xs shrink-0 min-h-[40px]" onClick={() => { void openReceipt(ht, h.id); }}>فتح السند</button>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {tenants.length > 0 && normalizeSearch(q) && rows.length > 0 && rows.length < allRows.length && (
               <div role="status" className="flex items-center justify-between gap-2 rounded-xl border border-[#F5CFA0] bg-[#FDECD2] px-3 py-2 text-sm text-[#7A4800]">
                 <span>🔎 يُعرض <b>{rows.length}</b> من {allRows.length} {ul} — البحث «<b dir="auto">{q}</b>» يُخفي {allRows.length - rows.length}{filter !== "all" ? " (مع التصفية)" : ""}</span>
@@ -3204,7 +3256,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                   </p>
                 )}
               </div>
-            ) : !rows.length ? (
+            ) : !rows.length ? (rcHits?.length && filter === "all" ? null :
               <div className="text-center text-muted py-8 text-sm">
                 لا نتائج مطابقة{normalizeSearch(q) ? <> لـ«<b dir="auto">{q}</b>»</> : ""}.
                 <button className="btn btn-ghost text-xs mt-3 mx-auto" onClick={() => { setQ(""); setFilter("all"); }}>مسح البحث والتصفية</button>
