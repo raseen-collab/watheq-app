@@ -4,7 +4,7 @@ import { today } from "@/lib/utils";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { ownerReportHTML, termRentPaidOf, pastVatOf, type PastVat, ownerConsolidatedStatementHTML, ownerSectionsDelta, toOwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
-import { loadOwnerAccount } from "@/lib/owner-account";
+import { loadOwnerAccount, nameMatchKey, ownerKeyOf } from "@/lib/owner-account";
 import { issuerMarks } from "@/lib/subscription";
 import { noStoreFetch } from "@/lib/no-store-fetch";
 
@@ -129,10 +129,18 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
 
     /* الحصر بـ user_id في كل فرع: المسار يعمل بمفتاح الخدمة المتجاوز
        للصلاحيات، فالقيد هنا هو الحاجز الوحيد بين المكاتب عند القراءة. */
-    let pq = db.from("properties").select("*, tenants(*)").limit(2000, { referencedTable: "tenants" })
-      .eq("user_id", link.user_id);
-    pq = idList ? pq.in("id", idList) : pq.eq("owner_name", link.owner_name as string);
-    const { data: props } = await pq;
+    /* (v145) رابط المالك بالاسم: المطابقة بلا اعتبار للإملاء (ة/ه، ى/ي، الهمزات) — تصحيح اسم المالك
+       في العقار لا يقطع رابطه (حدث: «عائشة الملحم» صار «عائشه» فصار الرابط فارغًا) */
+    let ids0: string[] | null = idList;
+    if (!ids0) {
+      const want = nameMatchKey(link.owner_name as string);
+      const { data: named } = await db.from("properties").select("id, owner_name")
+        .eq("user_id", link.user_id).not("owner_name", "is", null).limit(5000);
+      ids0 = (named || []).filter((p: any) => nameMatchKey(p.owner_name) === want).map((p: any) => p.id);
+      if (!ids0.length) return deny("لا عقارات مسجّلة لهذا المالك");
+    }
+    const { data: props } = await db.from("properties").select("*, tenants(*)").limit(2000, { referencedTable: "tenants" })
+      .eq("user_id", link.user_id).in("id", ids0);
     if (!props?.length) return deny("لا عقارات مسجّلة لهذا المالك");
     const ids = props.map((p: any) => p.id);
 
@@ -177,7 +185,9 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
     });
     const marks = issuerMarks(profile || {});
     /* القائمة المختارة قد لا يحمل رابطها اسم مالك — نأخذه من عقاراتها */
-    const ownerTitle = (link.owner_name as string | null)
+    /* الاسم كما هو الآن في العقار (لا كما حُفظ في الرابط قبل تصحيحه) */
+    const currentOwner = !idList ? ownerKeyOf((props as any[]).find((p: any) => ownerKeyOf(p.owner_name))?.owner_name) : "";
+    const ownerTitle = currentOwner || (link.owner_name as string | null)
       || [...new Set(props.map((p: any) => (p.owner_name || "").trim()).filter(Boolean))].join(" · ")
       || "عقارات مختارة";
     /* (v121) «حسابك معنا» في رابط المالك الحي — للمالك كله فقط (لا للقائمة المختارة)، وحين بدأ له حساب.
@@ -186,7 +196,7 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
     if (link.owner_name && !idList) {
       try {
         const delta = ownerSectionsDelta(sections, { from, to }, profile || {}).value;
-        const a = await loadOwnerAccount(db, { officeId: link.user_id, ownerKey: link.owner_name as string, props: sections.map((x) => x.property),
+        const a = await loadOwnerAccount(db, { officeId: link.user_id, ownerKey: currentOwner || (link.owner_name as string), props: sections.map((x) => x.property),
           from, to, issuer: profile || {}, pastVat, delta, feeHistory: feeHist });
         if (a.block && (a.opening || (a.transfers || []).length)) account = a.block;
       } catch { account = null; }
