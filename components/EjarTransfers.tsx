@@ -27,6 +27,8 @@ export type EjarDraft = { userId: string; propertyId: string; tenantId: string; 
 export type EjarRow = {
   id: string; property_id: string; tenant_id: string | null; payment_id: string | null; contract_no: string | null; sms_name: string | null;
   amount: number; ejar_paid_on: string; status: "pending" | "received" | "cancelled"; bank_received_on: string | null; created_at: string; status_at: string | null;
+  /** نص رسالة البنك المحفوظ عند «وصلت» — يُعاد كما كان عند «تراجع» */
+  bank_sms?: string | null;
 };
 
 /** يحفظ متابعة «بانتظار البنك» بعد تسجيل الدفعة — تستدعيه نافذة العقار بعد نجاح الحفظ */
@@ -77,7 +79,7 @@ export default function EjarTransfers({ db, officeUserId, unitWord, properties, 
   const load = useCallback(async () => {
     const since = new Date(Date.now() - 30 * 86400000).toISOString();
     const { data, error } = await db.from("ejar_transfers")
-      .select("id, property_id, tenant_id, payment_id, contract_no, sms_name, amount, ejar_paid_on, status, bank_received_on, created_at, status_at")
+      .select("id, property_id, tenant_id, payment_id, contract_no, sms_name, amount, ejar_paid_on, status, bank_received_on, bank_sms, created_at, status_at")
       .neq("status", "cancelled").order("ejar_paid_on", { ascending: true }).limit(500);
     if (error) { setLoadErr(/does not exist|schema cache|Could not find/i.test(String(error.message)) ? systemGap("EjarTransfers:load", error.message) : friendlyError(error.message)); setRows([]); return; }
     setLoadErr(null);
@@ -103,7 +105,7 @@ export default function EjarTransfers({ db, officeUserId, unitWord, properties, 
     if (!quiet) {
       const prev = (rows || []).filter((r) => ids.includes(r.id));
       const undo = () => { void (async () => {
-        for (const r of prev) await db.from("ejar_transfers").update({ status: r.status, bank_received_on: r.bank_received_on, bank_sms: null }).eq("id", r.id);
+        for (const r of prev) await db.from("ejar_transfers").update({ status: r.status, bank_received_on: r.bank_received_on, bank_sms: r.bank_sms ?? null }).eq("id", r.id);
         await load(); onChanged?.();
       })(); };
       notify("ok", status === "received" ? `✓ وصلت ${ids.length > 1 ? `${ids.length} تحويلات` : "الحوالة"} — ${sar(prev.reduce((s, r) => s + r.amount, 0))} ريال`
