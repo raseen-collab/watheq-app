@@ -422,12 +422,13 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        <label className="block"><span className="block text-sm font-semibold mb-1">المبلغ (ريال)</span>
-          <input className="fld" type="number" min={1} value={d.amount} onChange={(e) => setD({ ...d, amount: e.target.value })} placeholder="350" /></label>
-        <label className="block"><span className="block text-sm font-semibold mb-1">التاريخ</span>
+      {/* (اختبار 20 ديسمبر) ثلاثة أعمدة على الجوال كانت تُركّب حقل الوحدة فوق مفتاح ميلادي/هجري — التاريخ سطر كامل على الجوال */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <label className="block min-w-0"><span className="block text-sm font-semibold mb-1">المبلغ (ريال)</span>
+          <input className="fld" type="number" inputMode="decimal" min={1} value={d.amount} onChange={(e) => setD({ ...d, amount: e.target.value })} placeholder="350" /></label>
+        <label className="block min-w-0 col-span-2 sm:col-span-1 order-last sm:order-none"><span className="block text-sm font-semibold mb-1">التاريخ</span>
           <DateField value={d.spent_on} onChange={(v) => setD({ ...d, spent_on: v })} /></label>
-        <label className="block"><span className="block text-sm font-semibold mb-1">{unitWord} <span className="text-muted text-xs font-normal">— اختياري</span></span>
+        <label className="block min-w-0"><span className="block text-sm font-semibold mb-1">{unitWord} <span className="text-muted text-xs font-normal">— اختياري</span></span>
           <input className="fld" value={d.unit} onChange={(e) => setD({ ...d, unit: e.target.value })} /></label>
       </div>
       <div className="grid grid-cols-2 gap-3">
