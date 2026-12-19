@@ -10,7 +10,7 @@ import { REQUEST_CATEGORIES, TENANT_REQUEST_STATUS_AR, requestCatAr, requestLocA
 import { contractState, splitVat, unitVatApplies, freqLabel } from "./contracts";
 import { statusWindows } from "./contract-state";
 import { visiblePayments, brandInkOf, brandLogoOf } from "./documents";
-import { unitLabel, unitWordFor } from "./domain";
+import { unitLabel, unitWordFor, unitTitle } from "./domain";
 import { waNumber } from "./utils";
 import { enDate, unitWordEn } from "./docEn";
 import { PHOTO_FORM_SCRIPT, PICK_CSS, TENANT_MAX_PHOTOS } from "./techLink";
@@ -364,7 +364,7 @@ export function renderTenantReceiptPage(d: TenantReceiptData, opts: { nonce: str
   const n = Number(x.periods_covered) || 0;
   const statement = x.applies_to === "carried" ? "سداد متأخرات من مدة سابقة"
     : x.applies_to === "past_debt" ? "سداد متأخرات مستأجر سابق"
-    : `أجرة ${ul} رقم (${unit})${n > 0 ? ` — ${n === 1 ? "دفعة واحدة" : n === 2 ? "دفعتان" : `${n} دفعات`} (${freqLabel(t.payment_frequency)})` : " — دفعة جزئية"}`;
+    : `أجرة ${unitTitle(ul, unit)}${n > 0 ? ` — ${n === 1 ? "دفعة واحدة" : n === 2 ? "دفعتان" : `${n} دفعات`} (${freqLabel(t.payment_frequency)})` : " — دفعة جزئية"}`;
   const hij = hDate(x.paid_on);
   /* (تدقيق الجزء 3 #1) ضريبة السند كسند المكتب: في «مضافة فوق الإيجار» الأساس + الضريبة = المستلَم */
   const vv = { enabled: unitVatApplies(t as any, p as any), rate: Number(p.vat_rate) || 15, inclusive: p.vat_inclusive !== false };

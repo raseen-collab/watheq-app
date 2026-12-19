@@ -35,6 +35,24 @@ const UNIT_TYPE_WORD: Record<string, string> = {
 export const unitWordFor = (unitType?: string | null, propertyType?: string | null) =>
   (unitType && UNIT_TYPE_WORD[unitType]) || unitLabel(propertyType);
 
+/* (19 ديسمبر 2026) بعض المكاتب تكتب نوع الوحدة في رقمها («محل 3»، «فيلا 2») — 22 وحدة في 5 مكاتب —
+   فكان المستند يقول «فيلا فيلا 2» و«محل رقم (محل 3)». وبلا رقم كان يقول «شقة رقم (—)» و«شقة —». */
+const UNIT_HAS_TYPE = /^(شقة|شقه|فيلا|فيله|فيلة|محل|غرفة|غرفه|مكتب|معرض|مستودع|ملحق|استديو|ستوديو|استوديو|أرض|ارض|دور|دوبلكس|وحدة|مخزن|شاليه|استراحة)(?=[\s\d\-(]|$)/;
+export const unitHasType = (unit?: string | null) => UNIT_HAS_TYPE.test(String(unit ?? "").trim());
+/** اسم الوحدة في المستند: «شقة رقم (5)» (أو «شقة 5» بـ plain) · «محل 3» كما كُتب إن حمل نوعه · «شقة» وحدها بلا رقم */
+export function unitTitle(word: string, unit?: string | null, style: "numbered" | "plain" = "numbered"): string {
+  const u = String(unit ?? "").trim();
+  if (!u || u === "—") return word;
+  if (UNIT_HAS_TYPE.test(u)) return u;
+  return style === "plain" ? `${word} ${u}` : `${word} رقم (${u})`;
+}
+/** سطر «النوع | الرقم» في بطاقة المستند — null بلا رقم (لا «شقة —»)، و«الوحدة» عنوانًا إن حمل الرقم نوعه */
+export function unitRowPair(word: string, unit?: string | null): [string, string] | null {
+  const u = String(unit ?? "").trim();
+  if (!u || u === "—") return null;
+  return UNIT_HAS_TYPE.test(u) ? ["الوحدة", u] : [word, u];
+}
+
 export const typeIcon = (t?: string | null) =>
   PROPERTY_TYPES.find((x) => x.value === t)?.icon ?? "🏢";
 

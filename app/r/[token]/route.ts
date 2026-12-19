@@ -3,7 +3,7 @@ import { effectiveVatProperty } from "@/lib/contracts";
 import { today } from "@/lib/utils";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/fetch-all";
-import { ownerReportHTML, termRentPaidOf, pastVatOf, type PastVat, ownerConsolidatedStatementHTML, ownerSectionsDelta, toOwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
+import { ownerReportHTML, stripCloseButton, termRentPaidOf, pastVatOf, type PastVat, ownerConsolidatedStatementHTML, ownerSectionsDelta, toOwnerReportPayment, type OwnerStatementSection } from "@/lib/documents";
 import { loadOwnerAccount, nameMatchKey, ownerKeyOf } from "@/lib/owner-account";
 import { issuerMarks } from "@/lib/subscription";
 import { noStoreFetch } from "@/lib/no-store-fetch";
@@ -203,7 +203,7 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
     }
     const html = ownerConsolidatedStatementHTML(ownerTitle, sections, { label, from, to },
       { ...(profile || {}), trial: marks.trial, expired: marks.expired }, "full", account);
-    const withPicker = html.replace("<body>", `<body>${periodPicker(fromYm, toYm)}`);
+    const withPicker = stripCloseButton(html).replace("<body>", `<body>${periodPicker(fromYm, toYm)}`);
   return new Response(withPicker, { headers: {
       "referrer-policy": "no-referrer", "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow", "cache-control": "no-store",
       ...secHeaders(html),
@@ -281,7 +281,7 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
     "full",   // المالك يفتح رابطه ليرى كل شيء — لا ملخصًا
   );
 
-  const withPicker = html.replace("<body>", `<body>${periodPicker(fromYm, toYm)}`);
+  const withPicker = stripCloseButton(html).replace("<body>", `<body>${periodPicker(fromYm, toYm)}`);
   return new Response(withPicker, {
     headers: {
       "referrer-policy": "no-referrer", "content-type": "text/html; charset=utf-8",

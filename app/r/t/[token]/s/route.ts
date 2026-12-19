@@ -1,7 +1,7 @@
 import { denyHeaders, TOKEN_RE } from "@/lib/hoaPortal";
 import { renderTenantDeny, type TenantPortalData } from "@/lib/tenantPortal";
 import { portalDb } from "@/lib/hoaPortalServer";
-import { statementHTML } from "@/lib/documents";
+import { statementHTML, stripCloseButton } from "@/lib/documents";
 import { issuerMarks } from "@/lib/subscription";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +42,7 @@ export async function GET(_req: Request, { params }: { params: { token: string }
     /* بلا هوية ولا جوال: الرابط قد يُعاد توجيهه */
     const tenant = { ...d.tenant, national_id: null, phone: null };
     const html = statementHTML(tenant as any, d.property as any, issuer as any, (d.payments || []) as any, "brief");
-    return new Response(html, { headers: {
+    return new Response(stripCloseButton(html), { headers: {
       "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer",
       "x-robots-tag": "noindex, nofollow", "cache-control": "no-store", ...secHeaders(html) } });
   } catch (e: any) {

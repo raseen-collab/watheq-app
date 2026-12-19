@@ -2,7 +2,7 @@ import { contractState, buildSchedule, freqLabel, splitVat, settleDeposit, vacan
 import { complianceState, brokerageEnd, expectedCommission, UI_LEGAL, LEGAL_DISCLAIMER, DEFAULT_COMMISSION_PCT, type ComplianceItem } from "./compliance";
 import { KIND_META as L_KIND, OFFER_LABEL, STATUS_META, freshness, pricePerMeter, shortDesc, sortListings, summarize, STALE_DAYS, type Listing } from "./listings";
 import { ownerNet, feeExemptOf, feeSpecOf, feeTimes, feeLabel, feeVatRateOf, type FeeSpec, sumByCategory, catLabel, sumAllExpenses, sumDue, isBillable, PAID_BY, type ExpenseRow } from "./expenses";
-import { unitLabel, typeLabel, unitWordFor } from "./domain";
+import { unitLabel, typeLabel, unitWordFor, unitTitle, unitRowPair } from "./domain";
 import { hijriText, hijriShort } from "@/lib/hijri";
 import { annualRentRoll } from "./income";
 import { defaultTermPeriods, vatOnAmount } from "./contracts";
@@ -182,7 +182,7 @@ const USAGE_AR: Record<string, string> = { families: "سكني — عوائل", 
 /** وصف الوحدة في المستندات: «شقة ملحق رقم 3 — 2 غرف · 1 دورة مياه · 2 مكيف» */
 function unitDesc(t: any, p: any): string {
   const type = t.unit_type ? (UNIT_TYPE_AR[t.unit_type] || "وحدة") : unitLabel(p?.property_type);
-  return `${type} رقم (${t.unit || "—"})${unitSpecs(t) ? ` — ${unitSpecs(t)}` : ""}`;
+  return `${unitTitle(type, t.unit)}${unitSpecs(t) ? ` — ${unitSpecs(t)}` : ""}`;
 }
 /**
  * عدادات العقار الرئيسية (schema-v68) — جدول بعددها ونوعها ووصفها ورقم حسابها.
@@ -609,19 +609,23 @@ function unitsRegisterHTML(p: any, tenants: any[], g: any, issuer: any = {}): st
     const key = unitStatus(t, st as any);
     const PC: Record<string, string> = { late: "l", partial: "l", due: "u", soon: "u", expiring: "u", incomplete: "u", ok: "p" };
     const pill = `<span class="pill ${PC[key] || ""}">${unitStatusLabel(key, st)}</span>`;
+    /* الدفعة السنوية لا تُكرَّر: «12,000 سنوي = 12,000 سنويًّا» → «12,000 سنويًّا» */
+    const rentLine = perYear === 1 && Math.abs(annual - inst) < 0.005
+      ? `<b>${sar(inst)}</b> سنويًّا`
+      : `${sar(inst)} ${freqLabel(t.payment_frequency)} = <b>${sar(annual)}</b> سنويًّا`;
     let body = "";
     if (vac) {
       const vd = vacancyDays(t.move_out_date);
       /* «منذ 3 يومًا» → «منذ 3 أيام»، و«منذ 0 يومًا» → «منذ اليوم» */
       body += KV("شاغرة منذ", vd !== null ? `${daysOrToday(vd)}${t.move_out_date ? ` (${arDate(t.move_out_date)})` : ""}` : "—");
-      if (Number(t.rent_amount) > 0) body += KV("آخر إيجار", `${sar(inst)} ${freqLabel(t.payment_frequency)} = <b>${sar(annual)}</b> سنويًّا`);
+      if (Number(t.rent_amount) > 0) body += KV("آخر إيجار", rentLine);
       const owed = dueIncl({ amountDue: st.legacyArrears || 0 }, vatOf(p, t)) + (Number(t.carried_debt) || 0);
       if (owed > 0) body += KV("على المستأجر السابق", `<b style="color:#a5322c">${sar(owed)}</b>`);
     } else {
       const sched = buildSchedule(t as any);
       const paidN = Math.min(Number(t.paid_periods) || 0, sched.length);
       body += KV("المستأجر", String(t.name || "—"));
-      body += KV("الإيجار", `${sar(inst)} ${freqLabel(t.payment_frequency)} = <b>${sar(annual)}</b> سنويًّا`);
+      body += KV("الإيجار", rentLine);
       body += KV("العقد", `${arDate(t.contract_start)}${hij(t.contract_start)} ← ${arDate(st.endDate)}${hij(st.endDate)}`);
       body += KV("مسدَّد حتى", paidN > 0 ? `دفعة ${arDate(sched[paidN - 1].date)}${hij(sched[paidN - 1].date)} <span style="color:#5C6B67">(${paidN} من ${sched.length})</span>` : "لم تُسدَّد دفعة من هذا العقد");
       /* «القادمة» لتاريخ حلّ أو مضى تُقرأ «لم تحن بعد» — فتُسمّى «مستحقة» */
@@ -639,7 +643,7 @@ function unitsRegisterHTML(p: any, tenants: any[], g: any, issuer: any = {}): st
     if (t.elec_account) body += KV("عداد الكهرباء", `<span dir="ltr">${t.elec_account}</span>`);
     if (t.water_account) body += KV("عداد الماء", `<span dir="ltr">${t.water_account}</span>`);
     return `<div style="border:1px solid #D9E2DF;border-radius:10px;padding:8px 10px;break-inside:avoid;page-break-inside:avoid">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>${type} ${t.unit || "—"}</b>${pill}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>${unitTitle(type, t.unit, "plain")}</b>${pill}</div>
       ${desc ? `<div style="font-size:.78em;color:#5C6B67;margin:2px 0 4px">${desc}</div>` : `<div style="height:4px"></div>`}
       <div style="font-size:.82em">${body}</div></div>`;
   };
@@ -853,7 +857,7 @@ export function statementHTML(t: Tenant, p: Property, issuer: Issuer = {}, payme
 
   const body = `
 ${header(mode === "full" ? "كشف حساب شامل" : "كشف حساب مختصر", `${t.name}`, issuer)}
-<h1>كشف حساب ${ul} رقم (${t.unit || "—"})</h1>
+<h1>كشف حساب ${unitTitle(ul, t.unit)}</h1>
 <div class="sub">${p.name}${p.address ? ` — ${p.address}` : ""}${p.city ? `، ${p.city}` : ""} · ${typeLabel(p.property_type)}</div>
 
 <div class="grid">
@@ -869,7 +873,7 @@ ${header(mode === "full" ? "كشف حساب شامل" : "كشف حساب مخت�
     <div class="r"><span>الاسم</span><span>${t.name}</span></div>
     ${t.national_id ? `<div class="r"><span>الهوية / السجل</span><span>${t.national_id}</span></div>` : ""}
     ${t.phone ? `<div class="r"><span>الجوال</span><span>${t.phone}</span></div>` : ""}
-    <div class="r"><span>${ul}</span><span>${t.unit || "—"}</span></div>
+    ${(() => { const r = unitRowPair(ul, t.unit); return r ? `<div class="r"><span>${r[0]}</span><span>${r[1]}</span></div>` : ""; })()}
   </div>
 </div>
 
@@ -1200,7 +1204,7 @@ export function invoiceHTML(t: Tenant, p: Property, inv: InvoiceDoc, issuer: Iss
      ورقم المشتري وعنوانه ووسيلة الدفع (ملحق قرار الضوابط). المبسطة لا تتغيّر. */
   const std = isTax && isStandardKind(inv.invoice_kind);
   const buyerVat = std ? inv.buyer_vat || null : null;
-  const buyerAddr = std ? inv.buyer_address || [unitNo ? `${ul} ${unitNo}` : "", propName, p.address, p.city].filter((x) => String(x || "").trim()).join("، ") : null;
+  const buyerAddr = std ? inv.buyer_address || [unitNo ? unitTitle(ul, unitNo, "plain") : "", propName, p.address, p.city].filter((x) => String(x || "").trim()).join("، ") : null;
   const pm = inv.payment_means && PAYMENT_MEANS[inv.payment_means] ? inv.payment_means : null;
   const issueDay = inv.issue_date || today();
   /* وقت الإصدار: من created_at المحفوظ، أو لحظة الإصدار الأولى (بلا issue_date) */
@@ -1241,7 +1245,7 @@ ${isCN ? `<div class="note" style="border-inline-start-color:#B8791F">
     ${buyerAddr ? `<div class="r"><span>العنوان</span><span>${buyerAddr}</span></div>` : ""}
     ${buyerVat ? `<div class="r"><span>الرقم الضريبي</span><span>${buyerVat}</span></div>` : ""}
     ${buyerId ? `<div class="r"><span>الهوية / السجل</span><span>${buyerId}</span></div>` : ""}
-    <div class="r"><span>${ul}</span><span>${unitNo || "—"}</span></div>
+    ${(() => { const r = unitRowPair(ul, unitNo); return r ? `<div class="r"><span>${r[0]}</span><span>${r[1]}</span></div>` : ""; })()}
     <div class="r"><span>العقار</span><span>${propName}</span></div>
   </div>
 </div>
@@ -1250,7 +1254,7 @@ ${std ? `<table>
   <thead><tr><th>البيان</th><th>الفترة</th><th>الكمية</th><th>سعر الوحدة</th><th>المبلغ قبل الضريبة</th><th>نسبة الضريبة</th><th>مبلغ الضريبة</th><th>الإجمالي شامل الضريبة</th></tr></thead>
   <tbody>
     <tr>
-      <td>${isCN ? "إلغاء " : ""}أجرة ${ul} رقم (${unitNo || "—"}) بعقار ${propName}</td>
+      <td>${isCN ? "إلغاء " : ""}أجرة ${unitTitle(ul, unitNo)} بعقار ${propName}</td>
       <td>${inv.period_label}${!isCN && inv.due_date ? `<div style="font-size:.75rem;color:#5C6B67">الاستحقاق ${arDate(inv.due_date)}</div>` : ""}</td>
       <td>1</td>
       <td>${sar(x.base)}</td>
@@ -1264,7 +1268,7 @@ ${std ? `<table>
   <thead><tr><th>البيان</th><th>الفترة</th><th>الكمية</th><th>سعر الوحدة${v.enabled ? " قبل الضريبة" : ""}</th>${isCN ? "" : "<th>تاريخ الاستحقاق</th>"}<th>المبلغ${v.enabled ? " قبل الضريبة" : ""} (ريال)</th></tr></thead>
   <tbody>
     <tr>
-      <td>${isCN ? "إلغاء " : ""}أجرة ${ul} رقم (${unitNo || "—"}) بعقار ${propName}</td>
+      <td>${isCN ? "إلغاء " : ""}أجرة ${unitTitle(ul, unitNo)} بعقار ${propName}</td>
       <td>${inv.period_label}</td>
       <td>1</td>
       <td>${sar(x.base)}</td>
@@ -1642,7 +1646,7 @@ ${header("عرض سعر", q.quote_no, issuer)}
   <div class="box">
     <h3>العرض مُقدَّم إلى</h3>
     <div class="r"><span>الاسم</span><span>${q.tenant_name || "—"}</span></div>
-    <div class="r"><span>${ul}</span><span>${q.unit || "—"}</span></div>
+    ${(() => { const r = unitRowPair(ul, q.unit); return r ? `<div class="r"><span>${r[0]}</span><span>${r[1]}</span></div>` : ""; })()}
     <div class="r"><span>تاريخ الإصدار</span><span>${arDate(today())}</span></div>
     <div class="r"><span>صالح حتى</span><span>${arDate(q.valid_until)}</span></div>
   </div>
@@ -1942,6 +1946,11 @@ export function openDoc(html: string) {
   }
   showDocInline(html);
 }
+
+/** صفحات الروابط العامة (رابط المالك، كشف المستأجر) تُفتح من واتساب أو المتصفح مباشرة،
+ *  والمتصفح لا يسمح للصفحة أن تغلق نفسها — فزرّ «إغلاق» فيها لا يفعل شيئًا. يُزال هناك فقط. */
+export const stripCloseButton = (html: string) =>
+  html.replace('<button class="b" id="wq-close" type="button">إغلاق</button>', "");
 
 /** عرض المستند داخل الصفحة في طبقة ملء الشاشة مع أزرار طباعة وإغلاق */
 function showDocInline(html: string) {
@@ -2615,7 +2624,7 @@ export function moveOutSettlementHTML(
   const meterDiff = (inV: any, outV: any) => (hasNum(inV) && hasNum(outV) ? sar(Number(outV) - Number(inV)) : "—");
   const body = `
 ${header("مخالصة إخلاء", t.name, issuer)}
-<h1>مخالصة إخلاء ${ul} رقم (${t.unit || "—"})</h1>
+<h1>مخالصة إخلاء ${unitTitle(ul, t.unit)}</h1>
 <div class="sub">${p.name}${p.address ? ` — ${p.address}` : ""}${p.city ? `، ${p.city}` : ""} · ${typeLabel(p.property_type)}</div>
 
 <div class="grid">
@@ -2686,7 +2695,7 @@ ${list.length ? `
 </table>` : ""}
 
 <div class="note">
-  بتوقيع الطرفين على هذه المخالصة، تُعدّ العلاقة الإيجارية منتهية عن ${ul} رقم (${t.unit || "—"})،
+  بتوقيع الطرفين على هذه المخالصة، تُعدّ العلاقة الإيجارية منتهية عن ${unitTitle(ul, t.unit)}،
   ${/* (30 سبتمبر 2026) «يُقرّ كل طرف باستلام مستحقاته» كانت تُطبع حتى والمستأجر
        مدين بعد استنفاد مبلغ الضمان — فيوقّع المؤجّر على إبراءٍ لم يقصده. */
     s.dueFromTenant > 0
@@ -4181,7 +4190,7 @@ export function expenseVoucherHTML(e: ExpenseVoucher, p: { name: string; propert
   const body = `
 ${header("سند صرف", e.voucher_no || "—", issuer, e.spent_on)}
 <h1>سند صرف${rev > 0 ? ` <span style="font-size:.6em;color:#B3261E;border:1px solid #B3261E;border-radius:6px;padding:1px 8px;vertical-align:middle">معدّل</span>` : ""}</h1>
-<div class="sub">${p.name}${e.unit ? ` · ${ul} ${e.unit}` : ""}</div>
+<div class="sub">${p.name}${e.unit ? ` · ${unitTitle(ul, e.unit, "plain")}` : ""}</div>
 
 <div class="box" style="margin-top:10px">
   <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${e.voucher_no || "—"}</span></div>
@@ -4227,16 +4236,16 @@ export function trustDocHTML(r: TrustRow, p: { name: string; property_type?: str
   const unitNo = String(unit?.unit || r.unit || "").trim();
   const party = String(r.party || unit?.name || "").trim();
   const statement = applied
-    ? `خُصم من مبلغ ضمان ${unitNo ? `${ul} رقم (${unitNo})` : ""} عند الإخلاء — سُجّل دفعة في دفتر الإيجار`
+    ? `خُصم من مبلغ ضمان ${unitNo ? unitTitle(ul, unitNo) : ""} عند الإخلاء — سُجّل دفعة في دفتر الإيجار`
     : isDepositKind(r.kind)
-    ? (incoming ? `مبلغ ضمان ${unitNo ? `${ul} رقم (${unitNo})` : ""} — أمانة تُردّ عند انتهاء العقد بعد خصم ما يثبت استحقاقه`
-                : `استرداد مبلغ الضمان ${unitNo ? `${ul} رقم (${unitNo})` : ""}`)
+    ? (incoming ? `مبلغ ضمان ${unitNo ? unitTitle(ul, unitNo) : ""} — أمانة تُردّ عند انتهاء العقد بعد خصم ما يثبت استحقاقه`
+                : `استرداد مبلغ الضمان ${unitNo ? unitTitle(ul, unitNo) : ""}`)
     : (incoming ? `حصة من فاتورة عداد مشترك${r.meter ? ` رقم ${r.meter}` : ""}${r.bill_period ? ` عن ${r.bill_period}` : ""}`
                 : `سداد فاتورة عداد مشترك${r.meter ? ` رقم ${r.meter}` : ""}${r.bill_period ? ` عن ${r.bill_period}` : ""}`);
   const body = `
 ${header(title, r.doc_no || "—", issuer, r.entry_on)}
 <h1>${title}</h1>
-<div class="sub">${p.name}${unitNo ? ` · ${ul} ${unitNo}` : ""}</div>
+<div class="sub">${p.name}${unitNo ? ` · ${unitTitle(ul, unitNo, "plain")}` : ""}</div>
 
 <div class="box" style="margin-top:10px">
   <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${r.doc_no || "—"}</span></div>
@@ -4291,7 +4300,7 @@ const receiptStatement = (pay: ReceiptPayment, ul: string, unit: string, freq?: 
   if (pay.applies_to === "past_debt") return "سداد متأخرات مستأجر سابق";
   const n = Number(pay.periods_covered) || 0;
   const cov = n > 0 ? ` — ${n === 1 ? "دفعة واحدة" : n === 2 ? "دفعتان" : `${n} دفعات`}${freq ? ` (${freqLabel(freq)})` : ""}` : " — دفعة جزئية";
-  return `أجرة ${ul} رقم (${unit})${cov}`;
+  return `أجرة ${unitTitle(ul, unit)}${cov}`;
 };
 
 /** جوهر السند (صفوف «r») — يُستعمل في مستند المكتب وصفحة المستأجر */
@@ -4329,7 +4338,7 @@ export function receiptRowsHTML(pay: ReceiptPayment, t: ReceiptTenant, p: Receip
   <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${pay.receipt_no || "—"}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(pay.paid_on)}</span></div>
   <div class="r"><span>${pay.received_by === "owner" ? "المسدِّد" : "استلمنا من"}</span><span style="font-weight:700">${pay.payer_name || t.name}</span></div>
-  <div class="r"><span>${ul}</span><span>${unit} — ${p.name}</span></div>
+  ${(() => { const r = unitRowPair(ul, unit); return r ? `<div class="r"><span>${r[0]}</span><span>${r[1]} — ${p.name}</span></div>` : `<div class="r"><span>العقار</span><span>${p.name}</span></div>`; })()}
   ${t.contract_no ? `<div class="r"><span>رقم العقد</span><span dir="ltr">${t.contract_no}</span></div>` : ""}
   ${rv.onTop ? `<div class="r"><span>الإيجار</span><span>${sar(rv.base)} ريال</span></div>
   <div class="r"><span>ضريبة القيمة المضافة ${rv.rate}%</span><span>${sar(rv.vat)} ريال</span></div>` : ""}
@@ -4352,7 +4361,7 @@ export function receiptHTML(pay: ReceiptPayment, t: ReceiptTenant, p: ReceiptPro
 ${header(reversed ? "سند معكوس" : "سند قبض", pay.receipt_no || "—", issuer, pay.paid_on)}
 ${reversed ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:center;font-weight:800;font-size:1.25rem;padding:10px;margin:10px 0;border-radius:10px">معكوس — أُلغيت هذه الدفعة${pay.reversed_on ? ` بتاريخ ${arDate(String(pay.reversed_on).slice(0, 10))}` : ""} ولا يُعتدّ بهذا السند</div>` : ""}
 <h1>سند قبض</h1>
-<div class="sub">${p.name}${t.unit ? ` · ${unitWordFor(t.unit_type, p.property_type)} ${t.unit}` : ""}</div>
+<div class="sub">${p.name}${t.unit ? ` · ${unitTitle(unitWordFor(t.unit_type, p.property_type), t.unit, "plain")}` : ""}</div>
 
 <div class="box" style="margin-top:10px">${receiptRowsHTML(pay, t, p, who)}</div>
 
