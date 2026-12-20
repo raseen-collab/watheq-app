@@ -176,7 +176,9 @@ begin
               from (select g.rolname, string_agg(a.privilege_type, ', ' order by a.privilege_type) as privs
                       from aclexplode(coalesce(c.relacl, acldefault(case when c.relkind = 'S' then 's'::"char" else 'r'::"char" end, c.relowner))) a
                       join pg_roles g on g.oid = a.grantee
-                     where g.rolname in ('anon', 'authenticated', 'service_role') group by g.rolname) x) as grants
+                     where g.rolname in ('anon', 'authenticated', 'service_role')
+                       and a.privilege_type <> 'MAINTAIN'  -- Postgres 17 فقط: يُسقط سطر المنح كله على قاعدة أقدم
+                     group by g.rolname) x) as grants
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'S')
       and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype in ('e', 'i'))
