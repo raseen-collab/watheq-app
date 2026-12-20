@@ -78,6 +78,11 @@ const BACKUP_TABLES: [string, string][] = [
   ["maintenance_vendors", "created_at"], ["payment_edits", "edited_at"], ["invoice_events", "at"],
   /* (v103) سجل كل تغيير: كل إضافة وتعديل وحذف بمن فعله والقيمة قبله */
   ["audit_log", "at"],
+  /* (20 ديسمبر 2026 — مراجعة البيانات) ميزات أُضيفت بعد القائمة: العهدة، تحويلات إيجار، سندات الصرف
+     الملغاة، تاريخ الأتعاب، أرصدة المالك وتحويلاته، مطالبات الجمعيات، وفهرسا الملفات */
+  ["custody_funds", "created_at"], ["custody_entries", "created_at"], ["ejar_transfers", "created_at"],
+  ["expense_voucher_voids", "voided_at"], ["property_fee_history", "created_at"], ["owner_opening_balances", "updated_at"],
+  ["owner_transfers", "created_at"], ["hoa_charges", "created_at"], ["tenant_files", "created_at"], ["property_docs", "created_at"],
 ];
 /** جداول بلا عمود «id» (مفتاح مركّب): ترتيبها الثانوي بأعمدة مفتاحها */
 const TIE_COLS: Record<string, string[]> = { team_members: ["owner_id", "member_id"], expense_template_skips: ["template_id", "month"] };

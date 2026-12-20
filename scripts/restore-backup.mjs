@@ -138,7 +138,12 @@ if (names.length) out.push(`do $seq$
 declare t text; s text; mx bigint;
 begin
   foreach t in array array[${names.map((t) => `'${ident(t)}'`).join(",")}]::text[] loop
-    s := pg_get_serial_sequence(format('public.%I', t), 'id');
+    /* (20 ديسمبر 2026) جدول بلا عمود id (مفتاح مركّب: team_members, expense_template_skips) كان يُسقط
+       pg_get_serial_sequence بخطأ فيتراجع الاسترجاع كله — يُتخطّى */
+    s := null;
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = t and column_name = 'id') then
+      s := pg_get_serial_sequence(format('public.%I', t), 'id');
+    end if;
     if s is not null then
       execute format('select max(id) from public.%I', t) into mx;
       if mx is not null then perform setval(s, greatest(mx, (select last_value from pg_sequences where schemaname || '.' || sequencename = s))); end if;

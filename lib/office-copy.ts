@@ -28,6 +28,20 @@ export const OFFICE_TABLES: TableSpec[] = [
   { table: "expense_template_skips", scope: "template", ar: "إيقافات المتكرر" },
   { table: "trust_ledger", scope: "user", ar: "الضمان والعدادات" },
   { table: "office_ledger", scope: "user", ar: "دفتر المكتب" },
+  /* (20 ديسمبر 2026 — مراجعة البيانات) أُضيفت بعد كتابة القائمة فبقيت خارج نسخة العميل:
+     العهدة (v135)، تحويلات إيجار (v131)، سندات الصرف الملغاة، تاريخ الأتعاب، أرصدة المالك وتحويلاته،
+     وفهرسا الملفات (الملف نفسه في التخزين؛ هنا اسمه ونوعه وتاريخه). tests/office-copy.js يمنع تكرار النسيان. */
+  { table: "custody_funds", scope: "user", ar: "العهد" },
+  { table: "custody_entries", scope: "user", ar: "حركات العهد" },
+  { table: "ejar_transfers", scope: "user", ar: "تحويلات إيجار" },
+  { table: "expense_voucher_voids", scope: "user", ar: "سندات الصرف الملغاة" },
+  { table: "property_fee_history", scope: "user", ar: "تاريخ أتعاب الإدارة" },
+  { table: "owner_opening_balances", scope: "user", ar: "أرصدة الملاك الافتتاحية" },
+  { table: "owner_transfers", scope: "user", ar: "تحويلات الملاك" },
+  { table: "tenant_files", scope: "user", ar: "فهرس ملفات المستأجرين" },
+  { table: "property_docs", scope: "user", ar: "فهرس مستندات العقار" },
+  { table: "review_dismissals", scope: "user", ar: "ملاحظات المراجعة المغلقة" },
+  { table: "setup_requests", scope: "user", ar: "طلبات رفع البيانات" },
   { table: "property_notes", scope: "property", ar: "سجل العقار" },
   { table: "tenant_requests", scope: "user", ar: "طلبات الصيانة" },
   { table: "maintenance_vendors", scope: "user", ar: "دليل الفنيين" },
@@ -52,6 +66,7 @@ export const OFFICE_TABLES: TableSpec[] = [
   { table: "hoa_requests", scope: "user", ar: "طلبات الملاك" },
   { table: "hoa_request_log", scope: "user", ar: "سجل طلبات الملاك" },
   { table: "hoa_payment_claims", scope: "user", ar: "بلاغات حوالات الملاك" },
+  { table: "hoa_charges", scope: "user", ar: "مطالبات الجمعيات" },
   { table: "hoa_audit", scope: "user", ar: "تدقيق الجمعيات" },
   { table: "hoa_member_links", scope: "user", ar: "روابط ملاك الجمعيات" },
   { table: "subscription_payments", scope: "user", ar: "فواتير اشتراك وثيق" },
