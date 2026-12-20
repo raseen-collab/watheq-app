@@ -4,11 +4,24 @@ const { OFFICE_TABLES, collectOffice, cellValue, copyDue, readmeText, stripSecre
 let ok = 0, bad = 0; const t = (n, c) => { if (c) ok++; else { bad++; console.log("✗", n); } };
 
 /* تغطية: كل جدول فيه بيانات مكتب موجود — والمستبعد داخلي بالاسم */
-const ALL = ["ad_posts","advisor_log","association_budgets","association_expenses","association_notes","associations","audit_log","compliance_items","expense_template_skips","expense_templates","expense_voucher_counters","expenses","help_feedback","help_queries","hoa_audit","hoa_documents","hoa_member_links","hoa_payment_claims","hoa_request_log","hoa_requests","hoa_signatures","invoice_events","invoices","ledger_adjustments","listing_links","listing_shows","listings","maintenance_vendors","maintenance_tech_links","office_ledger","office_messages","owner_links","owners","past_tenancies","payment_edits","payments","platform_settings","problem_reports","profiles","properties","property_notes","seeker_requests","site_events","subscription_claims","subscription_payments","team_invites","team_members","tenant_payment_claims","tenant_portal_audit","tenant_portal_links","tenant_requests","tenants","trust_doc_counters","trust_ledger"];
-const INTERNAL = ["ad_posts","advisor_log","expense_voucher_counters","help_feedback","help_queries","platform_settings","problem_reports","profiles","site_events","subscription_claims","team_invites","trust_doc_counters"];
+/* (20 ديسمبر 2026) القائمة كانت مكتوبة باليد هنا أيضًا فشاخت مع القاعدة (فاتتها 12 جدولًا).
+   الآن تُقرأ من ملفات الترحيل نفسها: أي «create table» جديد يُسقط الاختبار حتى يُضاف للنسخة أو يُستثنى هنا بسبب. */
+const fs = require("fs"), path = require("path");
+const root = path.join(__dirname, "..");
+const sqlFiles = [root, path.join(root, "supabase")].flatMap((d) => fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.sql$/.test(f)).map((f) => path.join(d, f)) : []);
+const ALL = [...new Set(sqlFiles.flatMap((f) => Array.from(fs.readFileSync(f, "utf8").matchAll(/^\s*create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?([a-z_0-9]+)"?/gim), (m) => m[1].toLowerCase())))].sort();
+t(`migrations list tables (${ALL.length})`, ALL.length >= 60);
+/* داخلي: ليس بيانات أدخلها المكتب — عدّادات، إعدادات المنصة، قياسات الموقع، الدعم، الدعوات (رموز)، اشتراكات الإشعارات */
+const INTERNAL = ["ad_posts","advisor_log","expense_voucher_counters","help_feedback","help_queries","platform_settings","problem_reports","profiles","site_events","subscription_claims","team_invites","trust_doc_counters",
+  "push_subscriptions","support_threads","support_messages","support_events"];
 const have = new Set(OFFICE_TABLES.map((s) => s.table));
 const missing = ALL.filter((x) => !have.has(x) && !INTERNAL.includes(x));
 t(`every office table covered (${missing.join(",")})`, missing.length === 0);
+/* زر «نسخة احتياطية» داخل التطبيق له قائمته: تطابق نسخة المكتب عدا روابط الرموز وما لا يقرؤه المتصفح */
+const inApp = new Set(Array.from((fs.readFileSync(path.join(root, "components/ExportData.tsx"), "utf8").split("const BACKUP_TABLES")[1] || "").split("];")[0].matchAll(/\["([a-z_]+)",/g), (m) => m[1]));
+const APP_SKIP = ["owner_links", "tenant_portal_links", "maintenance_tech_links", "hoa_member_links", "subscription_payments", "review_dismissals", "setup_requests"];
+const appMissing = OFFICE_TABLES.map((x) => x.table).filter((x) => !inApp.has(x) && !APP_SKIP.includes(x));
+t(`in-app backup covers office tables (${appMissing.join(",")})`, appMissing.length === 0);
 t("arabic sheet names ≤31", OFFICE_TABLES.every((s) => s.ar.length <= 31));
 t("unique sheet names", new Set(OFFICE_TABLES.map((s) => s.ar.slice(0, 31))).size === OFFICE_TABLES.length);
 t("strip secrets", JSON.stringify(stripSecrets({ a: 1, token: "x", token_hash: "y", ip: "1.1.1.1" })) === '{"a":1}');

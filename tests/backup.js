@@ -82,6 +82,20 @@ t("roundtrip through real encryption", verifyRoundTrip(decryptBackup(encryptBack
   const thr = await BK.dumpSchema({ rpc: async () => { throw new Error("net"); } });
   const ok2 = okR.sql === big && !okR.error && errR.sql === null && /does not exist/.test(errR.error) && thr.error === "net";
   if (ok2) ok += 3; else { bad++; console.log("✗ schema snapshot"); }
+  /* (20 ديسمبر 2026) ضبط العدّادات بعد الاسترجاع يتخطّى الجداول بلا عمود id — كان يُسقط الاسترجاع كله */
+  const rs = require("fs").readFileSync(require("path").join(__dirname, "../scripts/restore-backup.mjs"), "utf8");
+  if (/column_name = 'id'\) then\s+s := pg_get_serial_sequence/.test(rs)) ok++; else { bad++; console.log("✗ restore: id-column guard before pg_get_serial_sequence"); }
+  /* (v146) فحص اللقطة الذاتي: عدّاد مستعمل بلا إنشاء = الاسترجاع إلى قاعدة فارغة يُسقط الجدول */
+  const pad = "-- x\n".repeat(300);
+  const broken = pad + "create table if not exists public.hoa_audit (\n  id bigint default nextval('hoa_audit_id_seq'::regclass) not null\n);\nalter table public.hoa_audit enable row level security;\n";
+  const fixed = "create sequence if not exists public.hoa_audit_id_seq as bigint start with 1 increment by 1 minvalue 1 maxvalue 9 cache 1;\n" + broken;
+  const g1 = BK.schemaGaps(broken), g2 = BK.schemaGaps(fixed), g3 = BK.schemaGaps(fixed, ["hoa_audit", "payments", "auth.users"]);
+  const g4 = BK.schemaGaps(pad + "alter table public.ghost enable row level security;\n");
+  const dB = await BK.dumpSchema({ rpc: async () => ({ data: broken, error: null }) });
+  const dF = await BK.dumpSchema({ rpc: async () => ({ data: fixed, error: null }) }, ["hoa_audit"]);
+  const ok3 = g1.length === 1 && /hoa_audit_id_seq/.test(g1[0]) && g2.length === 0 && g3.length === 1 && /payments/.test(g3[0]) && g4.length === 1
+    && dB.sql === broken && /ناقصة/.test(dB.error || "") && dF.sql === fixed && dF.error === null;
+  if (ok3) ok += 4; else { bad++; console.log("✗ schema gaps", g1, g2, g3, g4, dB.error, dF.error); }
   console.log(`${ok} ✓ · ${bad} ✗`);
   process.exit(bad ? 1 : 0);
 })();

@@ -120,7 +120,7 @@ export async function buildBackup(db: SupabaseClient, url: string, serviceKey: s
 
   /* (v124، تدقيق 5 #9) لقطة المخطط: الجداول والدوال والمشغّلات وسياسات الصلاحيات نصّ SQL —
      كانت النسخة بيانات فقط فلا تُسترجع إلا إلى قاعدة فيها المخطط. فشلها لا يُنقص البيانات: يُسجَّل وحده */
-  const schema = await dumpSchema(db);
+  const schema = await dumpSchema(db, Object.keys(data));
 
   const json = JSON.stringify({
     format: "watheq-backup", version: 1, created_at: now.toISOString(), day: riyadhToday(now),
@@ -131,14 +131,39 @@ export async function buildBackup(db: SupabaseClient, url: string, serviceKey: s
 }
 
 /** (v124) نص المخطط من watheq_schema_snapshot — لمفتاح الخدمة وحده */
-export async function dumpSchema(db: SupabaseClient): Promise<{ sql: string | null; error: string | null }> {
+export async function dumpSchema(db: SupabaseClient, tables?: string[]): Promise<{ sql: string | null; error: string | null }> {
   try {
     const { data, error } = await (db as any).rpc("watheq_schema_snapshot");
     if (error) return { sql: null, error: String(error.message || error) };
     const sql = typeof data === "string" ? data : null;
     if (!sql || sql.length < 1000) return { sql: null, error: "لقطة المخطط فارغة" };
-    return { sql, error: null };
+    /* (v146) اللقطة تُحفظ كما هي، والنقص فيها يُبلَّغ: تنبيه ليلي بدل اكتشافه يوم الاسترجاع */
+    const gaps = schemaGaps(sql, tables);
+    return { sql, error: gaps.length ? `لقطة المخطط ناقصة: ${gaps.slice(0, 5).join(" · ")}` : null };
   } catch (e: any) { return { sql: null, error: String(e?.message || e) }; }
+}
+
+/**
+ * (v146، 20 ديسمبر 2026) فحص ذاتي للقطة المخطط — يلتقط ما يجعل الاسترجاع إلى قاعدة فارغة يفشل:
+ *   1) عدّاد ترقيم مستعمل في «default nextval('x')» بلا «create sequence x» (كان يُسقط 5 جداول).
+ *   2) جدول في القيود أو الصلاحيات بلا «create table».
+ * `tables` (اختياري): أسماء الجداول المنسوخة بياناتها — كل واحد منها يلزم أن يكون في اللقطة.
+ */
+export function schemaGaps(sql: string, tables?: string[]): string[] {
+  const out: string[] = [];
+  const bare = (x: string) => x.replace(/^public\./, "").replace(/"/g, "");
+  const seqs = new Set(Array.from(sql.matchAll(/create sequence if not exists ([\w."]+)/gi), (m) => bare(m[1])));
+  const made = new Set(Array.from(sql.matchAll(/create table if not exists ([\w."]+)/gi), (m) => bare(m[1])));
+  for (const m of sql.matchAll(/default nextval\('([^']+)'::regclass\)/gi)) {
+    const q = bare(m[1]);
+    if (!seqs.has(q)) { const msg = `عدّاد ${q} غير مكتوب`; if (!out.includes(msg)) out.push(msg); }
+  }
+  for (const m of sql.matchAll(/alter table ([\w."]+) enable row level security/gi)) {
+    const t = bare(m[1]);
+    if (!made.has(t)) out.push(`جدول ${t} بلا إنشاء`);
+  }
+  for (const t of tables || []) if (t !== "auth.users" && !made.has(t)) out.push(`جدول ${t} ليس في اللقطة`);
+  return out;
 }
 
 /** (23 نوفمبر) الجمعة بتوقيت الرياض — يوم إرسال نسخة إلى تليجرام خارج Supabase */
