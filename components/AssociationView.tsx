@@ -1,5 +1,6 @@
 "use client";
 import { wqConfirm } from "@/lib/confirm";
+import { personChanged } from "@/lib/identity-edit";
 import { LIMIT_MSG, atLimit, type LimitsWire } from "@/lib/entitlements";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -371,6 +372,22 @@ export default function AssociationView({ initial, issuer, limits }: {
     };
     if (!patch.name) return notify("err", "اسم المالك مطلوب.");
     const cur = active?.owners.find((o) => o.id === id);
+    /* (23 ديسمبر 2026) تغيير المالك باسم شخص آخر يورّث المشتري دين البائع ودفعاته وسنداته.
+       بيع الوحدة له مسار: «🔑 نقل ملكية الوحدة (بيع)» يحفظ سجلّ البائع ويقرّر من يتحمّل الدين.
+       تصحيح الإملاء أو إكمال الاسم لا يُسأل عنه (lib/identity-edit.ts). */
+    if (cur && personChanged({ name: cur.name }, { name: patch.name })) {
+      const { count } = await supabase.from("payments").select("id", { count: "exact", head: true }).eq("owner_id", id);
+      const n = Number(count) || 0;
+      if ((n > 0 || (Number(cur.months_late) || 0) > 0) && !(await wqConfirm(
+        `غيّرت المالك من «${cur.name}» إلى «${patch.name}».\n\n`
+        + `هذا السطر يحمل سجلّ «${cur.name}»`
+        + (n > 0 ? `: ${n} ${n === 1 ? "دفعة مسجّلة" : "دفعات مسجّلة"}` : "")
+        + ((Number(cur.months_late) || 0) > 0 ? `${n > 0 ? "، و" : ": "}${cur.months_late} ${(Number(cur.months_late) || 0) === 1 ? "شهر متأخر" : "أشهر متأخرة"}` : "")
+        + `. لو حفظت، ينتقل كله للاسم الجديد.\n\n`
+        + `إن كانت الوحدة بِيعت: ألغِ هذا، ومن قائمة المالك ⋯ اختر «🔑 نقل ملكية الوحدة (بيع)».\n\n`
+        + `هل هو نفس الشخص وتصحّح اسمه فقط؟`
+      ))) return;
+    }
     if (!(await ownerPatch(id, patch))) return;
     /* الأشهر لا تُكتب رقمًا مطلقًا (يمحو دفعة سُجّلت والشاشة مفتوحة):
        فرق فقط، والقاعدة ترفض إن تغيّر الرقم منذ فتح النموذج */
