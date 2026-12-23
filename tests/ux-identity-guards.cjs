@@ -84,6 +84,36 @@ const SHOT = "/tmp/ux/"; require("fs").mkdirSync(SHOT, { recursive: true });
   await open(); await editTenant("نايف العتيبي");
   await fieldByLabel(/^اسم المستأجر/).fill("خالد السبيعي");
   await save(); const d7 = await dialogText(); log("G unpaid arrears rename — dialog:", d7 ? d7.slice(0, 200).replace(/\n+/g, " | ") : "NONE ✗");
+  /* 8) التقييم العاشر: نافذة الدفعة وقائمة ⋯ وزر 💬 */
+  await open();
+  const card8 = p.locator("text=عبدالله العتيبي").first(); await card8.scrollIntoViewIfNeeded(); await p.waitForTimeout(800);
+  const cb8 = await card8.boundingBox();
+  const wa = await p.evaluate((y) => [...document.querySelectorAll('a[aria-label="إرسال تذكير واتساب"]')].some(a => { const r = a.getBoundingClientRect(); return r.width > 0 && r.top > y && r.top < y + 300; }), cb8.y);
+  log("H 💬 visible on late mobile card:", wa);
+  const dots8 = p.locator("button", { hasText: /^⋯$/ }); let b8 = null;
+  for (let i = 0; i < await dots8.count(); i++) { const bb = await dots8.nth(i).boundingBox(); if (bb && bb.y > cb8.y && bb.y < cb8.y + 300) { b8 = dots8.nth(i); break; } }
+  await b8.click(); await p.waitForTimeout(900);
+  const first = await p.evaluate(() => { const m = document.querySelector('[role=menu]'); const b = m && m.querySelector("button"); return b ? [b.innerText.trim(), document.activeElement === b] : null; });
+  log("I menu first item / focused:", JSON.stringify(first));
+  await p.keyboard.press("ArrowDown"); const second = await p.evaluate(() => document.activeElement && document.activeElement.innerText.trim().slice(0, 30));
+  log("I ArrowDown →", second);
+  await p.mouse.wheel(0, 40); await p.waitForTimeout(400);
+  log("J menu still open after small scroll:", await p.evaluate(() => !!document.querySelector('[role=menu]')));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+  { const pb = p.locator("button", { hasText: "تسجيل دفعة" }); const c2 = await card8.boundingBox();
+    for (let i = 0; i < await pb.count(); i++) { const bb = await pb.nth(i).boundingBox(); if (bb && bb.y > c2.y && bb.y < c2.y + 300) { await pb.nth(i).click(); break; } } }
+  await p.waitForTimeout(900);
+  log("K paying:", ((await dialogText()) || "").split("\n").slice(0, 2).join(" | "));
+  const amt = p.locator('[role=dialog] input[type=number], [role=dialog] input[inputmode=decimal]').first();
+  await amt.fill("");
+  const foot = await p.evaluate(() => { const b = document.querySelector("[data-pay-submit]"); const r = b.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, disabled: b.disabled }; });
+  log("K submit button in viewport:", JSON.stringify(foot), "| empty hint:", (await dialogText()).includes("اكتب المبلغ المستلم"));
+  await p.screenshot({ path: SHOT + "k-pay.png" });
+  await amt.fill("500000"); await amt.press("Enter"); await p.waitForTimeout(500);
+  log("L Enter + 500000 →", ((await dialogText()) || "").match(/[^\n]*زِدت صفرًا[^\n]*/)?.[0] || "NO ZERO WARNING");
+  await p.screenshot({ path: SHOT + "l-zero.png" });
+  await clickText("^(مراجعة المبلغ|لا، سأراجع)$"); await amt.fill("3000"); await amt.press("Enter"); await p.waitForTimeout(1500);
+  log("M Enter 3000 → toast:", ((await vis()).match(/سُجّل 3,000[^\n]*/) || ["none"])[0]);
   log("page errors:", errs.length, errs.slice(0, 3));
   await b.close();
 })().catch(e => { console.log("FAIL", e.message); process.exit(1); });

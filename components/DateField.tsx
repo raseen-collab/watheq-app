@@ -117,7 +117,7 @@ export default function DateField({ value, onChange, id, relative }: {
         <p className={`text-[11px] mt-1 leading-relaxed ${value && relative?.warn ? "text-late font-semibold" : "text-muted"}`}
           role={value && relative?.warn ? "status" : undefined}>
           {value
-            ? <>{value && relative?.warn ? "⚠️ " : ""}{cal === "g" ? `الموافق ${hijriText(value)}` : `= ${gregorianAr(value)}`}
+            ? <>{value && relative?.warn ? "⚠️ " : ""}{cal === "g" ? `${gregorianAr(value)} · الموافق ${hijriText(value)}` : `= ${gregorianAr(value)}`}
                 {relative?.from && dateDistanceAr(relative.from, value, relative.what) ? ` · ${dateDistanceAr(relative.from, value, relative.what)}` : ""}</>
             : (cal === "h" && (hd || hm || hy) ? "أكمل اليوم والشهر والسنة" : "—")}
         </p>

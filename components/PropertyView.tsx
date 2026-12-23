@@ -787,7 +787,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const payId = (r as any).payment_id as string | undefined;
     await markReceivedBy(payId, receivedBy);
     notify("ok", r.completed > 0
-      ? `سُجّل ${sar(amt)} ريال — اكتملت ${r.completed} دفعة`
+      ? `سُجّل ${sar(amt)} ريال — اكتملت ${countAr(Number(r.completed), "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}`
       : `سُجّل ${sar(amt)} ريال كسداد جزئي`,
       /* تراجع بنقرة واحدة لسبع ثوانٍ: أقرب من قائمة ⋯ حين يكون الخطأ طازجًا */
       may("undo_actions") ? () => undoPayment(t) : undefined,
@@ -918,7 +918,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         collected: (p.collected || 0) + amt,
         tenants: p.tenants.map((x) => (x.id === t.id ? { ...x, paid_periods: r.paid_periods ?? x.paid_periods, partial_amount: r.partial_amount ?? x.partial_amount } : x)),
       } : p));
-      notify("ok", `اعتُمدت حوالة ${t.name} وسُجّل ${sar(amt)} ريال${(r.completed || 0) > 0 ? ` — اكتملت ${r.completed} دفعة` : " كسداد جزئي"}`);
+      notify("ok", `اعتُمدت حوالة ${t.name} وسُجّل ${sar(amt)} ريال${(r.completed || 0) > 0 ? ` — اكتملت ${countAr(Number(r.completed), "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}` : " كسداد جزئي"}`);
     });
   }
 
@@ -2840,7 +2840,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         {/* التجربة العامة بلا جلسة: الروابط إلى صفحات اللوحة تنتهي في /login —
             نفتح دعوة التسجيل بدلها كبقية الأفعال المحجوبة في التجربة (30 سبتمبر 2026) */}
         {items.length > 1 && <Link href="/dashboard/property/overview" className="btn btn-ghost text-sm max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" title="كل العقارات في صفحة واحدة" aria-label="نظرة عامة على كل العقارات"
-          onClick={(e) => { if (demo) { e.preventDefault(); window.dispatchEvent(new CustomEvent("watheq:demo-overview")); } }}>🗂️<span className="max-sm:hidden"> نظرة عامة</span><span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">العقارات</span></Link>}
+          onClick={(e) => { if (demo) { e.preventDefault(); window.dispatchEvent(new CustomEvent("watheq:demo-overview")); } }}>🗂️<span className="max-sm:hidden"> نظرة عامة</span><span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">نظرة عامة</span></Link>}
         {canAddProps && <button className="btn btn-ghost text-sm max-sm:!hidden" onClick={openNewProperty}>+ عقار</button>}
       </div>
 
@@ -3478,6 +3478,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                                   /* ثلاث مجموعات بترتيب الاستعمال لا بترتيب البناء:
                                      ما يُطبع · ما يُرسل · ما يغيّر العقد. */
                                   /* نفس أقسام قائمة الجوال حرفيًّا (التقييم الثاني) */
+                                  /* (التقييم العاشر) أكثر بند يُطلب كان على عمق 3 (⋯ ← العقد ← تعديل) — صار أول القائمة */
+                                  ...(may("edit_tenants") && !isVacant(t) ? [{ label: "✏️ تعديل البيانات", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
                                   { sep: "💰 التحصيل والمدفوعات" } as any,
                                   { label: "🧾 سجل المدفوعات وتصحيحها", run: () => openHistory(t) },
                                   ...(!isVacant(t) && !t.covered_by && (Number(t.paid_periods) > 0 || Number(t.partial_amount) > 0) ? [{ label: "🧾 سند قبض آخر دفعة", run: () => { void openReceipt(t); } }] : []),
@@ -3678,7 +3680,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                       {primaryEdit && <button className="btn btn-gold text-xs" onClick={() => setModal({ kind: "tenant", id: t.id })}>إكمال البيانات</button>}
                       {/* الثانوي — على الشاشة الأوسع فقط؛ على الجوال كله في ⋯ */}
                       {canCollect && !primaryPay && <span className={wide}><QuickBtn title="تسجيل دفعة مستلمة" cls="btn-ghost" onClick={() => setPaying(t)}><span className="whitespace-nowrap">💰 تسجيل دفعة</span></QuickBtn></span>}
-                      {canRemind && <a href={remindLink(t)} target="_blank" rel="noreferrer" className={`btn btn-wa text-xs px-2.5 ${wide}`} title="إرسال تذكير واتساب" onClick={(e) => { e.preventDefault(); openExternal(remindLink(t)); }}><span className="whitespace-nowrap">&#128172; تذكير</span></a>}
+                      {/* (التقييم العاشر F19) المتأخر على الجوال: 💬 بجانب «تسجيل دفعة» — كان مخفيًّا في ⋯ ← التحصيل */}
+                      {canRemind && <a href={remindLink(t)} target="_blank" rel="noreferrer" aria-label="إرسال تذكير واتساب" className={`btn btn-wa text-xs px-2.5 ${key === "late" ? "max-sm:!flex-none max-sm:min-w-[48px]" : wide}`} title="إرسال تذكير واتساب" onClick={(e) => { e.preventDefault(); openExternal(remindLink(t)); }}><span className="whitespace-nowrap">&#128172; تذكير</span></a>}
                       {/* كان 📄 أبيضَ على خلفية بيضاء فيكاد يختفي — الأيقونة ترث لون النص. */}
                       {may("issue_invoices") && <span className={wide}><QuickBtn title="إصدار فاتورة" cls="btn-ghost" onClick={() => openInvoice(t)}>
                         <span className="whitespace-nowrap">🧾 فاتورة</span>
@@ -3692,6 +3695,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                       /* على الجوال: ما خرج من البطاقة يعيش هنا أولًا — لا يضيع إجراء */
                       /* (24 نوفمبر — التقييم الثاني) «سجل المدفوعات» وتصحيح الدفعة كان تحت «مستندات» فلا يُتوقَّع:
                          صار مع التحصيل، والقسم يظهر دائمًا لأن السجل يخصّ الشاغرة أيضًا */
+                      ...(may("edit_tenants") && !isVacant(t) ? [{ label: "✏️ تعديل البيانات", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
                       { sep: "💰 التحصيل والمدفوعات" } as any,
                       ...(key !== "vacant" && key !== "litigation" && canCollect ? [{ label: "💰 تسجيل دفعة", run: () => setPaying(t) }] : []),
                       ...(key !== "vacant" && key !== "litigation" && canRemind ? [{ label: "💬 تذكير واتساب", run: () => openExternal(remindLink(t)) }] : []),
@@ -4050,6 +4054,9 @@ const METHODS: { v: string; l: string }[] = [
 ];
 export const methodLabel = (v?: string | null) => METHODS.find((m) => m.v === v)?.l || (v === "card" ? "بطاقة" : "أخرى");
 
+/** تذييل لاصق أسفل نافذة Shell (حشوتها p-6): يبقى زر الحفظ ظاهرًا في نموذج طويل */
+const PAY_FOOT = "sticky -bottom-6 z-10 -mx-6 px-6 pt-3 pb-6 -mb-6 mt-5 bg-white border-t border-line";
+
 function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, vat = null, init = null, allowCarried = true }: {
   tenant: Tenant; unitWord: string; onClose: () => void;
   /** حالة العقد — لتقول المعاينة على أي دفعة يقع المبلغ (30 سبتمبر 2026) */
@@ -4139,7 +4146,10 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
       const slip = vatInclusiveSlip(amt, rem.remaining, vat);
       setAsk({ kind: "excess", text: slip !== null
         ? `يبدو أنك أدخلت المبلغ شاملًا الضريبة — المتبقي بدون الضريبة ${sar(slip)}`
-        : `المبلغ يزيد على المتبقي من العقد (${sar(Math.max(0, rem.remaining))}) بـ${sar(over)} — متأكد؟` });
+        : amt >= 10 * Math.max(rem.remaining, rent, 1)
+          /* (التقييم العاشر) 500,000 على عقد باقيه 36,000: غالبًا صفر زائد */
+          ? `المبلغ ${sar(amt)} أكبر بكثير من المتبقي من العقد كله (${sar(Math.max(0, rem.remaining))}) — هل زِدت صفرًا؟ راجع الأصفار قبل التسجيل.`
+          : `المبلغ يزيد على المتبقي من العقد (${sar(Math.max(0, rem.remaining))}) بـ${sar(over)} — متأكد؟` });
       return;
     }
     const near = nearDuplicatePayment(amt, paidOn, recent || []);
@@ -4159,8 +4169,18 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
     onSubmit(amt, method, note.trim() || undefined, paidOn, reference.trim() || undefined, covered, toCarried || undefined, receivedBy);
   }
 
+  /* (التقييم العاشر) Enter في حقل يسجّل الدفعة — بنفس الشروط والأسئلة (لا في القوائم ولا الملاحظة متعددة الأسطر) */
+  const onEnter = (e: React.KeyboardEvent) => {
+    if (e.key !== "Enter" || e.shiftKey || (e.nativeEvent as any).isComposing) return;
+    const t = e.target as HTMLElement;
+    if (t.tagName !== "INPUT" || ["checkbox", "radio", "button", "submit"].includes((t as HTMLInputElement).type)) return;
+    e.preventDefault();
+    if (ask || !entered || !tgt || carriedOver || hardErr) return;
+    submit(acked);
+  };
   return (
     <Shell onClose={onClose}>
+      <div onKeyDown={onEnter}>
       <h3 id="pay-title" className="font-display font-bold text-deep text-xl mb-1">💰 تسجيل دفعة</h3>
       <p className="text-sm text-muted mb-4">{tenant.name} · {unitWord} {tenant.unit || "—"}</p>
 
@@ -4287,7 +4307,7 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
 
       {ask ? (
         /* (جولة 4) سؤال داخل النافذة — لا نافذة المتصفح. يسأل ولا يمنع. */
-        <div role="alertdialog" aria-labelledby="pay-ask" className="mt-5 rounded-xl border border-[#F5C6C2] bg-[#FBE9E7] p-3 text-[#8f2b26]">
+        <div className={PAY_FOOT}><div role="alertdialog" aria-labelledby="pay-ask" className="rounded-xl border border-[#F5C6C2] bg-[#FBE9E7] p-3 text-[#8f2b26]">
           <div id="pay-ask" className="text-sm font-semibold leading-relaxed">⚠️ {ask.text}</div>
           <div className="flex gap-2 mt-3">
             {ask.kind === "odd" && ask.sug != null
@@ -4297,17 +4317,22 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
               onClick={() => { const key = `${amt}|${paidOn}`; const next = { ...acked, [ask.kind]: key }; setAcked(next); setAsk(null); submit(next); }}>
               {ask.kind === "dup" ? "نعم، دفعة جديدة" : ask.kind === "early" || ask.kind === "future" ? "سجّلها على أي حال" : ask.kind === "odd" ? `لا، ${sar(amt)} صحيح` : "نعم، سجّله"}</button>
           </div>
-        </div>
+        </div></div>
       ) : (
       <>
       {hardErr && <div role="alert" className="mt-4 rounded-xl border border-[#F5C6C2] bg-[#FBE9E7] p-3 text-sm text-[#8f2b26]">⚠️ {hardErr}</div>}
-      <div className="flex gap-2 mt-5">
-        <button type="button" className="btn btn-ghost flex-1 justify-center" onClick={onClose}>إلغاء</button>
-        <button type="button" className="btn btn-gold flex-1 justify-center" disabled={!entered || !tgt || carriedOver || !!hardErr}
-          title={!tgt ? "اختر على ماذا يُحسب المبلغ" : undefined} onClick={() => submit(acked)}>تسجيل</button>
+      {/* (التقييم العاشر) الأزرار لاصقة أسفل النافذة: كان «تسجيل» تحت الطيّة على الجوال (y≈1067 في شاشة 844) */}
+      <div className={PAY_FOOT}>
+        {String(amount).trim() === "" && <p className="text-xs text-muted text-center mb-2">اكتب المبلغ المستلم لتفعيل «تسجيل»</p>}
+        <div className="flex gap-2">
+          <button type="button" className="btn btn-ghost flex-1 justify-center" onClick={onClose}>إلغاء</button>
+          <button type="button" data-pay-submit className="btn btn-gold flex-1 justify-center" disabled={!entered || !tgt || carriedOver || !!hardErr}
+            title={!tgt ? "اختر على ماذا يُحسب المبلغ" : "تسجيل (Enter)"} onClick={() => submit(acked)}>تسجيل</button>
+        </div>
       </div>
       </>
       )}
+      </div>
     </Shell>
   );
 }
@@ -4909,14 +4934,31 @@ function useFloatingMenu(open: boolean, setOpen: (v: boolean) => void, anchor: R
     const onScroll = (e: Event) => {
       /* تمرير داخل القائمة نفسها ليس سببًا لإغلاقها */
       if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
+      /* (التقييم العاشر F9) كانت تُغلق مع أي تمرير — فبقية زخم التمرير بعد النقر تفتحها وتغلقها فورًا.
+         الآن تتبع الزر ما دام ظاهرًا، وتُغلق فقط إن خرج الزر من الشاشة */
+      const r = anchor.current?.getBoundingClientRect();
+      if (r && r.bottom > 0 && r.top < window.innerHeight) { place(); return; }
       setOpen(false);
     };
     const onResize = () => place();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); anchor.current?.focus(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setOpen(false); anchor.current?.focus(); return; }
+      /* (التقييم العاشر F5) الأسهم تتنقّل بين بنود القائمة وعناوين أقسامها */
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+      const m = menuRef.current; if (!m) return;
+      const list = Array.from(m.querySelectorAll<HTMLElement>("button")); if (!list.length) return;
+      e.preventDefault();
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      const n = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1
+        : e.key === "ArrowDown" ? (i + 1) % list.length : (i <= 0 ? list.length - 1 : i - 1);
+      list[n].focus();
+    };
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", onResize); window.removeEventListener("keydown", onKey); };
+    /* التركيز على أول بند: لوحة المفاتيح وقارئ الشاشة يبدآن داخل القائمة لا على ⋯ */
+    const raf = requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }));
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", onResize); window.removeEventListener("keydown", onKey); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   /* قبل القياس: مرسومة خارج النظر لتُقاس — لا وميض في موضع خاطئ */
