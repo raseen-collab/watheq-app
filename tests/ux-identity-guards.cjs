@@ -23,11 +23,12 @@ const SHOT = "/tmp/ux/"; require("fs").mkdirSync(SHOT, { recursive: true });
     await p.waitForTimeout(2500);
   };
   const editTenant = async (name) => {
-    const card = p.locator(`text=${name}`).first(); await card.scrollIntoViewIfNeeded();
+    const card = p.locator(`text=${name}`).first(); await card.scrollIntoViewIfNeeded(); await p.waitForTimeout(800);
     const cb = await card.boundingBox(); const dots = p.locator("button", { hasText: /^⋯$/ });
-    for (let i = 0; i < await dots.count(); i++) { const bb = await dots.nth(i).boundingBox(); if (bb && bb.y > cb.y && bb.y < cb.y + 260) { await dots.nth(i).click(); break; } }
-    await p.waitForTimeout(700);
-    await clickText("العقد \\(");
+    let btn = null;
+    for (let i = 0; i < await dots.count(); i++) { const bb = await dots.nth(i).boundingBox(); if (bb && bb.y > cb.y && bb.y < cb.y + 260) { btn = dots.nth(i); break; } }
+    /* القائمة تُغلق مع أي تمرير (ملاحظة F9 في التقييم العاشر): نعيد الفتح حتى 3 مرات */
+    for (let k = 0; k < 3; k++) { await btn.click(); await p.waitForTimeout(900); try { await clickText("العقد \\("); break; } catch (e) { if (k === 2) throw e; } }
     await clickText("^تعديل البيانات$");
     await p.waitForSelector("text=اسم المستأجر", { timeout: 5000 });
   };
@@ -79,6 +80,10 @@ const SHOT = "/tmp/ux/"; require("fs").mkdirSync(SHOT, { recursive: true });
   await open(); await editTenant("ناصر الحربي");
   await fieldByLabel(/^رقم (الشقة|شقة|الوحدة)/).fill("شقة 104");
   await save(); const d6 = await dialogText(); log("F same unit spelled differently — dialog:", d6 ? d6.slice(0, 60) : "none");
+  /* 7) مستأجر لم يدفع وعليه متأخرات: يُسأل أيضًا (التقييم العاشر F1) */
+  await open(); await editTenant("نايف العتيبي");
+  await fieldByLabel(/^اسم المستأجر/).fill("خالد السبيعي");
+  await save(); const d7 = await dialogText(); log("G unpaid arrears rename — dialog:", d7 ? d7.slice(0, 200).replace(/\n+/g, " | ") : "NONE ✗");
   log("page errors:", errs.length, errs.slice(0, 3));
   await b.close();
 })().catch(e => { console.log("FAIL", e.message); process.exit(1); });

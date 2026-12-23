@@ -1590,14 +1590,19 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       };
       if (prev && !isVacant(prev) && !reletNew && payload.status !== "vacated"
           && personChanged({ name: prev.name, national_id: (prev as any).national_id }, { name: payload.name, national_id: payload.national_id })) {
-        const hist = (Number(prev.paid_periods) || 0) > 0 || (Number((prev as any).partial_amount) || 0) > 0 || (await recordedCount()) > 0;
+        /* (التقييم العاشر) المال في الاتجاهين: مستأجر لم يدفع شيئًا وعليه متأخرات أو دين مُرحَّل —
+           تغيير اسمه يحمّل الجديد دينه وتذهب له التذكيرات. كان الحارس يسأل عن الدفعات فقط. */
+        const owed = (() => { try { return contractState(prev, { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) }).amountDue || 0; } catch { return 0; } })();
+        const hist = (Number(prev.paid_periods) || 0) > 0 || (Number((prev as any).partial_amount) || 0) > 0
+          || (Number((prev as any).carried_debt) || 0) > 0 || owed > 0.5 || (await recordedCount()) > 0;
         if (hist) {
           const n = await recordedCount();
           const pick = await askChoice({
             title: `غيّرت المستأجر من «${String(prev.name || "").trim()}» إلى «${String(payload.name || "").trim()}»`,
             body: `هذا السطر يحمل عقد «${String(prev.name || "").trim()}»: بدايته، والأقساط المسدَّدة`
               + (n > 0 ? `، و${paysAr(n)}` : "")
-              + `. لو حفظت، ينتقل كل هذا للاسم الجديد كأنه هو من دفع.
+              + (owed > 0.5 ? `، وعليه ${sar(owed)} ريال لم تُسدَّد` : "")
+              + `. لو حفظت، ينتقل كل هذا للاسم الجديد كأنه هو من دفع وعليه ما عليه.
 
 `
               + `مستأجر جديد؟ أنهِ عقد السابق ثم سجّل الجديد — فيبقى حساب كل واحد له.`,
