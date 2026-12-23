@@ -28,6 +28,7 @@ import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FRE
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor, unitTitle } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
 import { whyAmount } from "@/lib/why-amount";
+import { personChanged, unitChanged } from "@/lib/identity-edit";
 import { parseDocQuery, paymentsFilter } from "@/lib/doc-search";
 import { feeInvoiceCalc, feeInvoiceGaps, feeInvoiceExplain, feePeriodLabel } from "@/lib/fee-invoice";
 import OwnerStatementModal from "@/components/OwnerStatementModal";
@@ -1575,6 +1576,57 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           if (pick !== "fix") { setSaving(false); return; }
         }
       }
+      /* (23 ديسمبر 2026 — التميز، عمارة الملحم) نُقلت غرفة من «وصال» لصديقها «لقمان» بتغيير الاسم في السطر،
+         فورث لقمان تاريخ عقدها ودفعتها، ثم «صُحّح» عدّادها فصار عليها 3,820. تغيير الشخص على وحدة لها تاريخ
+         مالي = سؤال: مستأجر جديد (إخلاء ثم «🔑 تأجير جديد») أم تصحيح اسم نفس الشخص؟ تصحيح الإملاء
+         (عائشة/عائشه) وإكمال الاسم لا يُسأل عنهما. lib/identity-edit.ts */
+      let recordedPays: number | null = null;
+      const recordedCount = async () => {
+        if (recordedPays === null) {
+          const { count } = await supabase.from("payments").select("id", { count: "exact", head: true }).eq("tenant_id", id);
+          recordedPays = Number(count) || 0;
+        }
+        return recordedPays;
+      };
+      if (prev && !isVacant(prev) && !reletNew && payload.status !== "vacated"
+          && personChanged({ name: prev.name, national_id: (prev as any).national_id }, { name: payload.name, national_id: payload.national_id })) {
+        const hist = (Number(prev.paid_periods) || 0) > 0 || (Number((prev as any).partial_amount) || 0) > 0 || (await recordedCount()) > 0;
+        if (hist) {
+          const n = await recordedCount();
+          const pick = await askChoice({
+            title: `غيّرت المستأجر من «${String(prev.name || "").trim()}» إلى «${String(payload.name || "").trim()}»`,
+            body: `هذا السطر يحمل عقد «${String(prev.name || "").trim()}»: بدايته، والأقساط المسدَّدة`
+              + (n > 0 ? `، و${n} ${n === 1 ? "دفعة مسجّلة" : "دفعات مسجّلة"}` : "")
+              + `. لو حفظت، ينتقل كل هذا للاسم الجديد كأنه هو من دفع.
+
+`
+              + `مستأجر جديد؟ أنهِ عقد السابق ثم سجّل الجديد — فيبقى حساب كل واحد له.`,
+            options: [
+              { value: "new", label: "مستأجر جديد — لا تحفظ", hint: "من قائمة الوحدة ⋯: «إنهاء العقد وإخلاء»، ثم «🔑 تأجير جديد».", tone: "primary" },
+              { value: "fix", label: "نفس الشخص — تصحيح الاسم فقط، احفظ", tone: "danger" },
+            ],
+          });
+          if (pick !== "fix") {
+            return fail(`لم يُحفظ. للمستأجر الجديد: من قائمة ${ul} ${prev.unit || ""} ⋯ «إنهاء العقد وإخلاء» لـ«${String(prev.name || "").trim()}»، ثم «🔑 تأجير جديد» لـ«${String(payload.name || "").trim()}».`);
+          }
+        }
+      }
+      /* (23 ديسمبر 2026) تغيير رقم وحدة لها دفعات: السندات المسجّلة تبقى برقمها القديم، وتاريخها ينتقل
+         للرقم الجديد. عند التميز بُدّل رقما غرفتين فانعكست أرقام السندات. */
+      if (prev && !reletNew && unitChanged(prev.unit, payload.unit) && (await recordedCount()) > 0) {
+        const n = await recordedCount();
+        if (!(await wqConfirm(
+          `تغيير رقم ${ul} من «${prev.unit}» إلى «${payload.unit}».
+
+`
+          + `عليها ${n} ${n === 1 ? "دفعة مسجّلة" : "دفعات مسجّلة"}: السندات تبقى برقم «${prev.unit}»، وعقدها ودفعاتها تنتقل مع الرقم الجديد.
+
+`
+          + `إن كان المستأجر انتقل فعلًا لوحدة أخرى، فالأصح «إنهاء العقد وإخلاء» ثم «🔑 تأجير جديد» في الوحدة الأخرى.
+
+متابعة؟`
+        ))) { setSaving(false); return; }
+      }
       /**
        * تعديل الإيجار وسط عقد فيه دفعات مسجَّلة يُعيد تقييمها كلها بالسعر
        * الجديد: من دفع شهرين بـ5,000 يصير كأنه دفع بـ8,000، فتتغيّر متأخراته
@@ -1616,12 +1668,22 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       const paidChanged = paidNew !== (Number(init.paid_periods) || 0);
       const carriedChanged = Math.abs((Number(payload.carried_debt) || 0) - (Number(init.carried_debt) || 0)) > 0.005;
       if (prev && paidChanged && !reletNew) {
-        const { count } = await supabase.from("payments")
-          .select("id", { count: "exact", head: true }).eq("tenant_id", id);
-        const recorded = Number(count) || 0;
-        if (recorded > 0 && !(await wqConfirm(
+        const recorded = await recordedCount();
+        /* (23 ديسمبر 2026) الأثر بالريال — كان التحذير عامًّا بلا رقم، فصفّر موظف عدّادًا وقفز الدين 955 ← 3,820.
+           (للوحدة الشاغرة حارسها أعلاه يعرض «ما عليه حتى الإخلاء».) */
+        let moneyLine = "", debtUp = false;
+        if (!isVacant(prev)) {
+          const opts = { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) };
+          const before = contractState(prev, opts).amountDue || 0;
+          const after = contractState({ ...(prev as any), ...payload, paid_periods: paidNew } as any, opts).amountDue || 0;
+          debtUp = after - before > 0.5;
+          if (Math.abs(before - after) > 0.5) moneyLine = `ما على ${String(prev.name || "").trim() || "المستأجر"} الآن: ${sar(before)} ريال ← بعد الحفظ: ${sar(after)} ريال.\n\n`;
+        }
+        /* بلا دفعات مسجّلة لا نسأل إلا إذا ارتفع الدين: رفع «مسدَّد حتى» عند إدخال البيانات أول مرة لا يزعج */
+        if ((recorded > 0 || debtUp) && !(await wqConfirm(
           `تغيير «الدفعات المسدَّدة» من ${Number(init.paid_periods) || 0} إلى ${paidNew}؟\n\n`
-          + `على هذه الوحدة ${recorded} دفعة مسجّلة في السجل.\n`
+          + moneyLine
+          + (recorded > 0 ? `على هذه الوحدة ${recorded} دفعة مسجّلة في السجل.\n` : "")
           + `التعديل اليدوي لا يضيف ولا يحذف دفعة — فقد يختلف العدّاد عن سجل المدفوعات وتقرير المالك.\n\n`
           + `للتراجع عن دفعة سُجّلت خطأً استعمل «↩︎ تراجع عن آخر دفعة».\n\nمتابعة؟`
         ))) { setSaving(false); return; }
