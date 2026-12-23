@@ -12,6 +12,7 @@ import { friendlyError } from "@/lib/friendlyError";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { getOffice } from "@/lib/office";
+import { auditLines, type AuditLine } from "@/lib/audit-diff";
 
 const catLabelAr = (c?: string | null) => ({ maintenance: "صيانة", utilities: "مرافق", cleaning: "نظافة", security: "حراسة", gov: "رسوم حكومية", other: "أخرى" } as any)[String(c || "")] || "مصروف";
 
@@ -53,6 +54,10 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  /* (23 ديسمبر 2026) تبويب «تعديلات البيانات»: من غيّر اسم مستأجر أو وحدته أو إيجاره أو عقده — من audit_log */
+  const [tab, setTab] = useState<"money" | "edits">("money");
+  const [edits, setEdits] = useState<AuditLine[] | null>(null);
+  const [editsErr, setEditsErr] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -106,6 +111,27 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
   const pName: Record<string, string> = {}; const tById: Record<string, any> = {};
   properties.forEach((p) => { pName[p.id] = p.name; (p.tenants || []).forEach((t: any) => { tById[t.id] = t; }); });
 
+  useEffect(() => {
+    if (tab !== "edits" || edits !== null) return;
+    (async () => {
+      const { data, error } = await supabase.from("audit_log")
+        .select("id, table_name, row_id, op, actor, at, old_row, new_row")
+        .in("table_name", ["tenants", "properties"])
+        .order("at", { ascending: false }).limit(600);
+      if (error) { setEditsErr(friendlyError(error.message)); setEdits([]); return; }
+      const lines = auditLines((data || []) as any[], (id) => tById[id] ? { name: tById[id].name, unit: tById[id].unit, property_id: tById[id].property_id }
+        : pName[id] ? { name: pName[id] } : null);
+      /* عقارات المستخدم وحدها (المحذوف منها يبقى ظاهرًا لأنه لم يعد في القائمة) */
+      setEdits(lines.filter((l) => l.table === "properties" || !l.propertyId || pName[l.propertyId] || l.kind === "delete"));
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+  const editsShown = (edits || []).filter((l) => {
+    const needle = q.trim(); if (!needle) return true;
+    return [l.who, l.unit, l.propertyId ? pName[l.propertyId] : "", names[l.actor || ""] || "", ...l.changes.map((c) => `${c.label} ${c.from} ${c.to}`)]
+      .some((x) => String(x || "").includes(needle));
+  });
+
   const who = (id: string | null) => !id ? "—" : id === me ? `${names[id] || "أنا"} (أنا)` : names[id] || "موظف";
   const needle = q.trim();
   const shown = rows.filter((r) => {
@@ -120,17 +146,57 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
         {/* الترويسة لاصقة: زرّ الإغلاق يبقى في متناول الإبهام مهما طال السجل */}
         <div className="flex items-start justify-between gap-3 mb-3 sticky top-0 bg-white z-10 shrink-0">
           <div className="min-w-0">
-            <h2 className="font-display font-bold text-deep text-lg sm:text-xl">🕘 سجل الحركات المالية</h2>
+            <h2 className="font-display font-bold text-deep text-lg sm:text-xl">🕘 سجل العمليات</h2>
             {/* الشرح الطويل يزاحم الزرّ على الشاشة الصغيرة */}
-            <p className="text-xs text-muted hidden sm:block">كل دفعة ومصروف وتراجع — بمن سجّله ولأي وحدة وبأي ساعة. آخر 300 حركة. (تعديلات العقود لا تُدرج هنا.)</p>
+            <p className="text-xs text-muted hidden sm:block">{tab === "money"
+              ? "كل دفعة ومصروف وتراجع وتصحيح عدّاد — بمن سجّله ولأي وحدة وبأي ساعة. آخر 300 حركة."
+              : "كل تعديل على بيانات المستأجرين والعقارات — الاسم والوحدة والإيجار والعقد — بمن غيّره ومتى، وما كان قبله."}</p>
             <p className="text-[11px] text-muted sm:hidden">آخر 300 حركة</p>
           </div>
           <button className="btn btn-ghost text-sm shrink-0 !px-3" onClick={onClose} aria-label="إغلاق">✕</button>
         </div>
+        <div className="flex gap-1.5 mb-3 shrink-0" role="tablist" aria-label="نوع السجل">
+          {([["money", "💰 الحركات المالية"], ["edits", "✏️ تعديلات البيانات"]] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+              className={`btn text-xs min-h-[40px] ${tab === k ? "btn-primary" : "btn-ghost"}`}>{l}</button>
+          ))}
+        </div>
         <input className="fld mb-3 shrink-0" placeholder="ابحث باسم المستأجر أو الوحدة أو العقار أو الموظف…" value={q} onChange={(e) => setQ(e.target.value)} />
 
         <div className="overflow-auto flex-1 border border-line rounded-xl">
-          {loading ? <div className="p-6 text-center text-muted text-sm">جارٍ التحميل…</div>
+          {tab === "edits" ? (
+            edits === null ? <div className="p-6 text-center text-muted text-sm">جارٍ التحميل…</div>
+            : editsErr ? <div className="p-6 text-sm text-late">{editsErr}</div>
+            : editsShown.length === 0 ? <div className="p-6 text-center text-muted text-sm">{needle ? "لا تعديلات مطابقة." : "لا تعديلات مسجّلة بعد. (يظهر هذا السجل لصاحب المكتب والمدير.)"}</div>
+            : (
+            <table className="w-full text-sm">
+              <thead className="bg-paper sticky top-0">
+                <tr className="text-right">
+                  <th className="p-2">الوقت</th><th className="p-2">على</th><th className="p-2">ما تغيّر</th><th className="p-2">بواسطة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {editsShown.map((l) => (
+                  <tr key={l.id} className={`border-t border-line align-top ${l.kind === "delete" ? "bg-[#FBE9E7]" : ""}`}>
+                    <td className="p-2 whitespace-nowrap text-muted" dir="ltr">{fmtTime(l.at)}</td>
+                    <td className="p-2">
+                      <div className="font-semibold">{l.table === "properties" ? `🏢 ${l.who}` : l.who}</div>
+                      <div className="text-[11px] text-muted">{l.table === "tenants" ? [l.unit ? `الوحدة ${l.unit}` : "", l.propertyId ? pName[l.propertyId] : ""].filter(Boolean).join(" · ") : "العقار"}</div>
+                    </td>
+                    <td className="p-2">
+                      {l.kind === "add" ? <span className="font-semibold text-[#137a50]">➕ {l.table === "tenants" ? "أُضيف مستأجر/وحدة" : "أُضيف العقار"}</span>
+                      : l.kind === "delete" ? <span className="font-semibold text-late">🗑️ {l.table === "tenants" ? "حُذفت الوحدة" : "حُذف العقار"}</span>
+                      : <ul className="space-y-0.5">{l.changes.map((c, i) => (
+                          <li key={i}><span className="text-muted">{c.label}:</span> <bdi className="line-through text-muted">{c.from}</bdi> ← <bdi className="font-semibold">{c.to}</bdi></li>
+                        ))}</ul>}
+                    </td>
+                    <td className="p-2 whitespace-nowrap">{who(l.actor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            )
+          ) : loading ? <div className="p-6 text-center text-muted text-sm">جارٍ التحميل…</div>
           : err ? <div className="p-6 text-sm text-late">{err}</div>
           : shown.length === 0 ? <div className="p-6 text-center text-muted text-sm">لا عمليات بعد.</div>
           : (
