@@ -49,6 +49,7 @@ export async function POST(req: Request, { params }: { params: { token: string }
       case "bad_ref": return back(`${base}?m=claim_ref#claim`);
       case "too_many": return back(`${base}?m=claim_many#claim`);
       case "no_fee": return back(`${base}?m=claim_nofee#claim`);
+      case "former_owner": return back(`${base}?m=former_claim#claim`);
       case "invalid_link": return deny();
       default: return back(`${base}?m=claim_err#claim`);
     }

@@ -62,6 +62,7 @@ export async function POST(req: Request, { params }: { params: { token: string }
       case "cancelled": return back(`${base}?m=cancelled`);
       case "not_required": return back(`${docPath}?m=notreq`);
       case "former_owner": return back(`${base}?m=former`);
+      case "unit_signed": return back(`${base}?m=unit_signed`);
       case "bad_name": return back(`${docPath}?m=name`);
       case "invalid_link": case "not_found": return deny();
       default: return back(`${docPath}?m=err`);

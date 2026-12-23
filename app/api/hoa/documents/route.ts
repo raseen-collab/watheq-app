@@ -42,7 +42,7 @@ export async function GET(req: Request) {
     supabase.from("hoa_documents")
       .select("id, kind, title, requires_signature, closes_at, created_at, cancelled_at, body_sha256")
       .eq("association_id", assoc).order("created_at", { ascending: false }).limit(200),
-    supabase.from("owners").select("id, name, unit").eq("association_id", assoc).order("unit").limit(2000),
+    supabase.from("owners").select("id, name, unit, left_on").eq("association_id", assoc).order("unit").limit(2000),
   ]);
   if (docsR.error) return fail(friendly(docsR.error.message), 400);
   if (ownersR.error) return fail(friendly(ownersR.error.message), 400);
@@ -76,11 +76,18 @@ export async function GET(req: Request) {
     /* قرارات ملّاك حُذفوا لاحقًا تبقى دليلًا — تُعرض بالاسم المحفوظ */
     const former = mine.filter((s) => !s.owner_id && s.decision !== "seen")
       .map((s) => ({ owner_id: null, name: s.owner_name, unit: s.unit, seen_at: null, decision: s.decision, decided_at: s.signed_at, typed_name: s.typed_name, comment: s.comment, ip: s.ip, former: true }));
+    /* (محاكاة 24 ديسمبر) صوت واحد لكل وحدة: البائع (left_on) يُعدّ قراره إن صدر قبل البيع، ولا يُعدّ
+       «لم يصوّت» — كانت الوحدة تُعدّ مرتين وتُضخَّم «لم يصوّتوا» بالبائعين */
+    const leftIds = new Set(owners.filter((o: any) => o.left_on).map((o: any) => o.id));
+    const unitKey = (x: any) => String(x.unit || "").trim() || `#${x.owner_id}`;
+    const decidedUnits = new Set<string>();
+    const voters = [...perOwner].sort((a, b) => String(a.decided_at || "").localeCompare(String(b.decided_at || "")))
+      .filter((x) => { if (!x.decision) return false; const k = unitKey(x); if (decidedUnits.has(k)) return false; decidedUnits.add(k); return true; });
     const counts = {
-      approve: perOwner.filter((x) => x.decision === "approve").length,
-      reject: perOwner.filter((x) => x.decision === "reject").length,
-      seen: perOwner.filter((x) => !x.decision && x.seen_at).length,
-      none: perOwner.filter((x) => !x.decision && !x.seen_at).length,
+      approve: voters.filter((x) => x.decision === "approve").length,
+      reject: voters.filter((x) => x.decision === "reject").length,
+      seen: perOwner.filter((x) => !leftIds.has(x.owner_id) && !x.decision && x.seen_at && !decidedUnits.has(unitKey(x))).length,
+      none: perOwner.filter((x) => !leftIds.has(x.owner_id) && !x.decision && !x.seen_at && !decidedUnits.has(unitKey(x))).length,
     };
     return { ...d, counts, owners: [...perOwner, ...former] };
   });
