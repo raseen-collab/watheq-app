@@ -28,7 +28,7 @@ import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FRE
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor, unitTitle } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
 import { whyAmount } from "@/lib/why-amount";
-import { personChanged, unitChanged } from "@/lib/identity-edit";
+import { personChanged, unitChanged, paysAr } from "@/lib/identity-edit";
 import { parseDocQuery, paymentsFilter } from "@/lib/doc-search";
 import { feeInvoiceCalc, feeInvoiceGaps, feeInvoiceExplain, feePeriodLabel } from "@/lib/fee-invoice";
 import OwnerStatementModal from "@/components/OwnerStatementModal";
@@ -1596,19 +1596,30 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           const pick = await askChoice({
             title: `غيّرت المستأجر من «${String(prev.name || "").trim()}» إلى «${String(payload.name || "").trim()}»`,
             body: `هذا السطر يحمل عقد «${String(prev.name || "").trim()}»: بدايته، والأقساط المسدَّدة`
-              + (n > 0 ? `، و${n} ${n === 1 ? "دفعة مسجّلة" : "دفعات مسجّلة"}` : "")
+              + (n > 0 ? `، و${paysAr(n)}` : "")
               + `. لو حفظت، ينتقل كل هذا للاسم الجديد كأنه هو من دفع.
 
 `
               + `مستأجر جديد؟ أنهِ عقد السابق ثم سجّل الجديد — فيبقى حساب كل واحد له.`,
             options: [
-              { value: "new", label: "مستأجر جديد — لا تحفظ", hint: "من قائمة الوحدة ⋯: «إنهاء العقد وإخلاء»، ثم «🔑 تأجير جديد».", tone: "primary" },
+              { value: "new", label: "مستأجر جديد — أنهِ عقد السابق أولًا", hint: `يفتح «إنهاء العقد وإخلاء» لـ«${String(prev.name || "").trim()}» الآن، ثم «🔑 تأجير جديد». لا يُحفظ هذا التعديل.`, tone: "primary" },
               { value: "fix", label: "نفس الشخص — تصحيح الاسم فقط، احفظ", tone: "danger" },
             ],
           });
-          if (pick !== "fix") {
-            return fail(`لم يُحفظ. للمستأجر الجديد: من قائمة ${ul} ${prev.unit || ""} ⋯ «إنهاء العقد وإخلاء» لـ«${String(prev.name || "").trim()}»، ثم «🔑 تأجير جديد» لـ«${String(payload.name || "").trim()}».`);
+          if (pick === "new") {
+            /* مباشرة إلى المسار الصحيح بدل رسالة خطأ ونموذج مفتوح: نغلق التعديل (لا شيء حُفظ)
+               ونفتح «إنهاء العقد وإخلاء» للمستأجر الحالي؛ بعده «🔑 تأجير جديد» على بطاقة الوحدة */
+            const nm = String(payload.name || "").trim();
+            setSaving(false); setModal(null);
+            if (may("move_out")) {
+              setTurnover(prev as any);
+              notify("ok", `لم يتغيّر شيء. أنهِ عقد «${String(prev.name || "").trim()}» هنا، ثم اضغط «🔑 تأجير جديد» على بطاقة ${ul} ${prev.unit || ""} وسجّل «${nm}».`);
+            } else {
+              notify("err", `لم يتغيّر شيء. تسجيل «${nm}» مستأجرًا جديدًا يحتاج «إنهاء العقد وإخلاء» ثم «🔑 تأجير جديد» — اطلبه من صاحب المكتب.`);
+            }
+            return;
           }
+          if (pick !== "fix") { setSaving(false); return; }
         }
       }
       /* (23 ديسمبر 2026) تغيير رقم وحدة لها دفعات: السندات المسجّلة تبقى برقمها القديم، وتاريخها ينتقل
@@ -1619,7 +1630,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           `تغيير رقم ${ul} من «${prev.unit}» إلى «${payload.unit}».
 
 `
-          + `عليها ${n} ${n === 1 ? "دفعة مسجّلة" : "دفعات مسجّلة"}: السندات تبقى برقم «${prev.unit}»، وعقدها ودفعاتها تنتقل مع الرقم الجديد.
+          + `عليها ${paysAr(n)}: السندات تبقى برقم «${prev.unit}»، وعقدها ودفعاتها تنتقل مع الرقم الجديد.
 
 `
           + `إن كان المستأجر انتقل فعلًا لوحدة أخرى، فالأصح «إنهاء العقد وإخلاء» ثم «🔑 تأجير جديد» في الوحدة الأخرى.
@@ -1683,7 +1694,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         if ((recorded > 0 || debtUp) && !(await wqConfirm(
           `تغيير «الدفعات المسدَّدة» من ${Number(init.paid_periods) || 0} إلى ${paidNew}؟\n\n`
           + moneyLine
-          + (recorded > 0 ? `على هذه الوحدة ${recorded} دفعة مسجّلة في السجل.\n` : "")
+          + (recorded > 0 ? `على هذه الوحدة ${paysAr(recorded)} في السجل.\n` : "")
           + `التعديل اليدوي لا يضيف ولا يحذف دفعة — فقد يختلف العدّاد عن سجل المدفوعات وتقرير المالك.\n\n`
           + `للتراجع عن دفعة سُجّلت خطأً استعمل «↩︎ تراجع عن آخر دفعة».\n\nمتابعة؟`
         ))) { setSaving(false); return; }

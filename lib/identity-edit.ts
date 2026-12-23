@@ -14,13 +14,18 @@ import { nameMatchKey } from "./owner-account";
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 const toLatinDigits = (s: string) => s.replace(/[٠-٩]/g, (c) => String(ARABIC_DIGITS.indexOf(c)));
 
+/** «بن/ابن/بنت» لا تميّز شخصًا: «سعد بن علي» = «سعد علي» */
+const NASAB = new Set(["بن", "ابن", "بنت"]);
+
 /** كلمات الاسم بعد التوحيد (ة/ه، ى/ي، الهمزات، التشكيل) بلا الفواصل والرموز */
 function nameTokens(name: string | null | undefined): string[] {
   return nameMatchKey(name)
     .replace(/[\/\\|,،()\[\]\-_.:؛]+/g, " ")
+    /* «عبد الله» = «عبدالله»، «أبو بكر» = «أبوبكر»: الكتابتان شائعتان لنفس الاسم */
+    .replace(/(^|\s)(عبد|ابو|بو)\s+(?=\S)/g, "$1$2")
     .split(" ")
     .map((w) => w.replace(/^ال(?=..)/, "")) // «الحربي» = «حربي» عند المقارنة فقط
-    .filter((w) => w.length >= 2);
+    .filter((w) => w.length >= 2 && !NASAB.has(w));
 }
 
 /**
@@ -33,7 +38,7 @@ function nameTokens(name: string | null | undefined): string[] {
 export function sameName(before: string | null | undefined, after: string | null | undefined): boolean {
   const a = nameTokens(before), b = nameTokens(after);
   if (!a.length || !b.length) return true;
-  if (a.join(" ") === b.join(" ")) return true;
+  if (a.join("") === b.join("")) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   const pool = new Set(long);
   return short.every((w) => pool.has(w));
@@ -66,3 +71,7 @@ export const unitKey = (x: string | null | undefined) =>
 /** تغيّر رقم الوحدة فعلًا (لا مجرد «شقة 5» ← «5») */
 export const unitChanged = (before: string | null | undefined, after: string | null | undefined) =>
   !!unitKey(before) && !!unitKey(after) && unitKey(before) !== unitKey(after);
+
+/** «دفعة مسجّلة» بالعدد العربي الصحيح: دفعة واحدة · دفعتان · 3–10 دفعات · 11+ دفعة */
+export const paysAr = (n: number) =>
+  n === 1 ? "دفعة مسجّلة واحدة" : n === 2 ? "دفعتان مسجّلتان" : n >= 3 && n <= 10 ? `${n} دفعات مسجّلة` : `${n} دفعة مسجّلة`;

@@ -1,6 +1,6 @@
 "use client";
 import { wqConfirm } from "@/lib/confirm";
-import { personChanged } from "@/lib/identity-edit";
+import { personChanged, paysAr } from "@/lib/identity-edit";
 import { LIMIT_MSG, atLimit, type LimitsWire } from "@/lib/entitlements";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -381,7 +381,7 @@ export default function AssociationView({ initial, issuer, limits }: {
       if ((n > 0 || (Number(cur.months_late) || 0) > 0) && !(await wqConfirm(
         `غيّرت المالك من «${cur.name}» إلى «${patch.name}».\n\n`
         + `هذا السطر يحمل سجلّ «${cur.name}»`
-        + (n > 0 ? `: ${n} ${n === 1 ? "دفعة مسجّلة" : "دفعات مسجّلة"}` : "")
+        + (n > 0 ? `: ${paysAr(n)}` : "")
         + ((Number(cur.months_late) || 0) > 0 ? `${n > 0 ? "، و" : ": "}${cur.months_late} ${(Number(cur.months_late) || 0) === 1 ? "شهر متأخر" : "أشهر متأخرة"}` : "")
         + `. لو حفظت، ينتقل كله للاسم الجديد.\n\n`
         + `إن كانت الوحدة بِيعت: ألغِ هذا، ومن قائمة المالك ⋯ اختر «🔑 نقل ملكية الوحدة (بيع)».\n\n`

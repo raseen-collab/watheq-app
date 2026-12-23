@@ -1,7 +1,7 @@
 /* «هل غيّر التعديل الشخص؟» (23 ديسمبر 2026) — حالة التميز: نقل غرفة وصال إلى لقمان بتعديل الاسم
    تشغيل: npx esbuild lib/identity-edit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/identityEdit.js
           node tests/identity-edit.js */
-const { sameName, idChanged, personChanged, unitChanged } = require("/tmp/b/identityEdit.js");
+const { sameName, idChanged, personChanged, unitChanged, paysAr } = require("/tmp/b/identityEdit.js");
 let ok = 0, bad = 0;
 const t = (n, c) => { if (c) ok++; else { bad++; console.log("✗", n); } };
 
@@ -14,6 +14,11 @@ t("إكمال الاسم", sameName("وصال", "وصال احمد ربيع"));
 t("حذف جزء من الاسم", sameName("وصال احمد ربيع", "وصال"));
 t("ال التعريف", sameName("سعد الحربي", "سعد حربي"));
 t("اسم المحل مع الشخص", sameName("عبدالغنى", "محل مكيفات / عبدالغنى"));
+t("عبد الله = عبدالله", sameName("عبد الله العتيبي", "عبدالله العتيبي"));
+t("عبد الرحمن = عبدالرحمن (مع إكمال)", sameName("عبدالرحمن", "عبد الرحمن سعد"));
+t("أبو بكر = ابوبكر", sameName("أبو بكر", "ابوبكر"));
+t("عبدالله ≠ عبدالرحمن", !sameName("عبدالله سعد", "عبدالرحمن سعد"));
+t("سعد بن علي = سعد علي", sameName("سعد بن علي", "سعد علي"));
 t("مسافات زائدة", sameName("  نايف   سعد ", "نايف سعد"));
 t("فارغ قبل = أول إدخال", sameName("", "لقمان"));
 t("فارغ بعد", sameName("لقمان", ""));
@@ -46,5 +51,7 @@ t("أول إدخال", !unitChanged("", "3"));
 t("101 ← 102", unitChanged("101", "102"));
 t("A-1 = a1", !unitChanged("A-1", "a1"));
 
+t("عدد 1", paysAr(1) === "دفعة مسجّلة واحدة"); t("عدد 2", paysAr(2) === "دفعتان مسجّلتان");
+t("عدد 3", paysAr(3) === "3 دفعات مسجّلة"); t("عدد 12", paysAr(12) === "12 دفعة مسجّلة");
 console.log(`identity-edit: ${ok} ✓  ${bad} ✗`);
 if (bad) process.exit(1);
