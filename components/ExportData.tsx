@@ -19,7 +19,7 @@ import { trustKindLabel, isTrustIn, depositBalances, meterBalances } from "@/lib
 // ويبني الملف بـ SheetJS الموجودة أصلًا لقراءة ملفات الرفع.
 // ============================================================
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { getOffice, officeId } from "@/lib/office";
 import { KIND_META as LISTING_KIND, OFFER_LABEL, STATUS_META as LISTING_STATUS } from "@/lib/listings";
@@ -103,22 +103,28 @@ export default function ExportData() {
    * الدفعات. حقٌّ لصاحب المكتب ومديره — لا لمحصّل قد يغادر غدًا ومعه الملف.
    */
   const [allowed, setAllowed] = useState(true);
-  useEffect(() => { getOffice(supabase).then((o) => setAllowed(!o || o.isOwner || o.perms?.export_data !== false)); }, [supabase]);
+  const officeRef = useRef<string | null>(null);
+  useEffect(() => { getOffice(supabase).then((o) => { officeRef.current = o?.officeId || null; setAllowed(!o || o.isOwner || o.perms?.export_data !== false); }); }, [supabase]);
 
   /** Supabase يقصّ عند 1000 صف بصمت — نجلب حتى ينتهي الجدول فعلًا */
   async function all(table: string, select = "*", order = "created_at", tie: string[] = ["id"]): Promise<any[]> {
     const out: any[] = [];
     let ord: string | null = order;
     let ties = tie;
+    /* (محاكاة 15 سنة — 24 ديسمبر 2026) التصفية بالمكتب أولًا: بلا تصفية تمرّ القاعدة على صفوف كل المكاتب
+       فتتجاوز مهلتها في الدفعات وسجل التعديلات (النسخة تخرج بلا دفعات). جدول بلا user_id يرجع لصلاحيات القاعدة */
+    let scoped = !!officeRef.current;
     for (let i = 0; ; i += 1000) {
       /* ترتيب ثانوي بالمعرّف: صفّان بوقت إنشاء واحد عند حدّ صفحة قد يتكرر أحدهما أو يسقط.
          جداول بمفتاح مركّب (الفريق، تخطّيات المتكرر) بلا «id» — تُمرَّر أعمدة مفتاحها */
       let q = supabase.from(table).select(select);
+      if (scoped) q = q.eq("user_id", officeRef.current);
       if (ord) q = q.order(ord, { ascending: true });
       for (const c of ties) q = q.order(c, { ascending: true });
       const { data, error } = await q.range(i, i + 999);
       if (error) {
         if (out.length === 0 && missingTable(error)) return [];
+        if (out.length === 0 && scoped && /user_id/.test(String(error.message || "")) && missingColumn(error)) { scoped = false; i -= 1000; continue; }
         /* عمود الترتيب غير موجود في هذا الجدول: نعيد بالمعرّف وحده — لا نُسقط الجدول */
         if (out.length === 0 && ord && missingColumn(error)) { ord = null; i -= 1000; continue; }
         /* ولا «id» أيضًا: بلا ترتيب ثانوي (جدول صغير) — خير من ورقة فارغة */

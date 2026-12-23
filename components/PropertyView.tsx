@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase-client";
 import { cleanMeters, metersCountLine, METER_TYPE_AR, MAX_METERS, type PropertyMeter } from "@/lib/meters";
 import { officeId, getOffice, ROLE_LABEL, OWNER_PERMS } from "@/lib/office";
 import { snoozeMap, SNOOZE_PREFIX } from "@/lib/monthly-review";
-import { arDate, termRentPaidOf, pastVatOf , startInEnglish } from "@/lib/documents";
+import { arDate, termRentPaidOf, pastVatOf , startInEnglish , toOwnerReportPayment } from "@/lib/documents";
 import { sellerOf, taxInvoiceGaps, isValidVatNo, cleanVatNo } from "@/lib/einvoice";
 import { annualRentRoll } from "@/lib/income";
 import { unitStatus, unitStatusLabel, arrearsOf, firstDueOutOfRange, dateDistanceAr, contractRemaining, excessOverRemaining, nearDuplicatePayment, renewalTooEarly, gregorianAr, recentCovers, vatInclusiveSlip, renewalDue, nearMissAmount } from "@/lib/contract-state";
@@ -175,7 +175,7 @@ function UpcomingLine({ st, rent, imminentDays, due: dueIn }: {
   return (
     <span className="block font-normal text-muted mt-0.5">
       القادمة {rent > 0 ? <b className="text-ink">{sar(rent)} ريال</b> : null} · <span className="whitespace-nowrap">{arDate(st.upcomingDate)}</span>
-      {" · "}{d === 0 ? "اليوم" : d === 1 ? "غدًا" : d === 2 ? "بعد يومين" : `بعد ${d} ${d <= 10 ? "أيام" : "يومًا"}`}
+      {" · "}{d < 0 ? `حلّت قبل ${d === -1 ? "يوم" : d === -2 ? "يومين" : `${-d} ${-d <= 10 ? "أيام" : "يومًا"}`} — ضمن مهلة السداد` : d === 0 ? "اليوم" : d === 1 ? "غدًا" : d === 2 ? "بعد يومين" : `بعد ${d} ${d <= 10 ? "أيام" : "يومًا"}`}
       {soon && rent > 0 && due > 0 && (
         /* المجموع وحده يُخفي أن جزءًا منه متأخر أصلًا — والمكتب يحتاج أن
            يقول للمستأجر «منها 500 متأخرة من الشهر الماضي». */
@@ -1209,8 +1209,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
   /** يفتح سجل دفعات مستأجر معيّن */
   async function openHistory(t: Tenant) {
-    const { data, error } = await supabase.from("payments")
-      .select("*").eq("tenant_id", t.id).order("paid_on", { ascending: false }).limit(200);
+    /* (محاكاة 15 سنة — 24 ديسمبر 2026) كل الدفعات لا آخر 200: الوحدة الشهرية تتجاوز 200 عملية في 15 سنة،
+       فكان «الإجمالي» أعلى النافذة ناقصًا (182,136 بدل 266,586) بلا تنبيه */
+    const { data, error } = await fetchAllRows(supabase as any, "payments", "*", (q: any) => q.eq("tenant_id", t.id).order("paid_on", { ascending: false }))
+      .then((d) => ({ data: d, error: null as any }), (e) => ({ data: null as any, error: e }));
     if (error) { console.error("Watheq history error:", error); return notify("err", friendlyError(error.message)); }
     setHistory({ tenant: t, rows: data || [] });
   }
@@ -1233,6 +1235,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     /* (5 ديسمبر 2026 — اختبار المدخلات) نسبة 150 أو «15%» كانت تُحفظ «لا أتعاب» بصمت فيخرج تقرير المالك بلا خصم */
     if (d.mgmt_fee_mode !== "fixed" && String(d.mgmt_fee_pct ?? "").trim() !== "" && !(Number(d.mgmt_fee_pct) >= 0 && Number(d.mgmt_fee_pct) <= 100)) {
       return notify("err", `نسبة الأتعاب «${d.mgmt_fee_pct}» غير صالحة — اكتب رقمًا من 0 إلى 100 (مثال: 5).`);
+    }
+    /* (محاكاة 24 ديسمبر) أتعاب ثابتة كل 6 أشهر/سنوية/مرة بلا تاريخ استحقاق كانت تُحسب مرة لكل كشف:
+       12 كشفًا شهريًّا = الأتعاب السنوية 12 مرة. التاريخ مطلوب */
+    if (d.mgmt_fee_mode === "fixed" && Number(d.mgmt_fee_amount) > 0 && d.mgmt_fee_period && d.mgmt_fee_period !== "month"
+        && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.mgmt_fee_on || ""))) {
+      return notify("err", "حدّد «تاريخ استحقاق الأتعاب» — بدونه تُحسب الأتعاب الثابتة مرة في كل كشف أيًّا كانت فترته.");
     }
     const payload = {
       name: d.name, address: d.address || null, city: d.city || null,
@@ -2198,7 +2206,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       ...x, tenant_name: (x.tenant_id && nameOf[x.tenant_id]?.name) || x.payer_name || "—", unit: (x.tenant_id && nameOf[x.tenant_id]?.unit) || x.unit_label || null,
     }));
     /* إعدادات الضريبة للمستأجرين السابقين — لضريبة دفعاتهم (بإعدادات من دفع) */
-    const pastQ = await supabase.from("past_tenancies").select("id, snapshot").eq("property_id", active.id).limit(2000);
+    const pastQ = await fetchAllRows(supabase as any, "past_tenancies", "id, snapshot", (q: any) => q.eq("property_id", active.id)).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
     openDoc(propertyStatementHTML(active as any, issuer || {}, mode, period, rowsP as any, (exp.data || []) as any,
       pastQ.error ? undefined : pastVatOf(pastQ.data as any)));
   }
@@ -4637,7 +4645,7 @@ function HistoryModal({ data, unitWord, onClose, canEdit = true, onChanged, db, 
 
   /** إعادة قراءة السجل من القاعدة بعد عملية تُنشئ صفوفًا (نقل/تصحيح) */
   async function reload() {
-    const { data } = await supabase.from("payments").select("*").eq("tenant_id", tenant.id).order("paid_on", { ascending: false }).limit(200);
+    const data = await fetchAllRows(supabase as any, "payments", "*", (q: any) => q.eq("tenant_id", tenant.id).order("paid_on", { ascending: false })).catch(() => null);
     if (data) setRows(data);
   }
   function rpcErr(e: any, v: string) {
@@ -6147,7 +6155,16 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
     else if (k === "quarter") { setFrom(ymd(new Date(n.getFullYear(), n.getMonth() - 2, 1))); setTo(ymd(n)); }
     else if (k === "half") { setFrom(ymd(new Date(n.getFullYear(), n.getMonth() - 5, 1))); setTo(ymd(n)); }
     else if (k === "year") { setFrom(`${n.getFullYear()}-01-01`); setTo(ymd(n)); }
-    else if (k === "all") { setFrom("2000-01-01"); setTo(ymd(n)); }
+    else if (k === "all") {
+      /* (محاكاة 15 سنة — 24 ديسمبر 2026) كانت تبدأ من 2000: الأتعاب الثابتة تُعدّ لكل شهر في الفترة،
+         فعقار من 2021 حُسبت عليه أتعاب 324 شهرًا بدل 66 — ونقص صافي المالك 296,700. البداية الآن
+         أقدم الاثنين: تاريخ إضافة العقار، وأقدم دفعة مسجّلة عليه (للتاريخ المرفوع من قبل وثيق). */
+      const created = String((property as any).created_at || "").slice(0, 10);
+      setFrom(created || ymd(n)); setTo(ymd(n));
+      void supabase.from("payments").select("paid_on").eq("property_id", property.id).order("paid_on", { ascending: true }).limit(1)
+        .then(({ data }: any) => { const first = data?.[0]?.paid_on ? String(data[0].paid_on).slice(0, 10) : null;
+          if (first && (!created || first < created)) setFrom(first); });
+    }
   }
   const valid = !!from && !!to && from <= to;
   const label = preset === "all" ? "منذ البداية حتى اليوم"
@@ -6177,7 +6194,8 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
       fetchAllRows<ExpenseRow>(supabase as any, "expenses", "*",
         (q) => q.eq("property_id", property.id).gte("spent_on", from).lte("spent_on", to).order("spent_on", { ascending: true })),
     ]);
-    const pastQ = await supabase.from("past_tenancies").select("id, snapshot").eq("property_id", property.id).limit(1000);
+    const pastQ = await fetchAllRows(supabase as any, "past_tenancies", "id, snapshot", (q: any) => q.eq("property_id", property.id))
+      .then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
     const pastVat = pastQ.error ? undefined : pastVatOf(pastQ.data as any);
     return { data, expenses, pastVat };
   }
@@ -6264,19 +6282,16 @@ function OwnerReportModal({ property, unitWord, issuer, onClose, db, canFee = tr
 
     const byId: Record<string, Tenant> = {};
     (property.tenants || []).forEach((t) => { byId[t.id] = t; });
-    const payments: OwnerReportPayment[] = data.map((x: any) => ({
-      id: x.id, paid_on: x.paid_on, amount: x.amount, method: x.method, reference: x.reference, created_at: x.created_at,
-      periods_covered: x.periods_covered, note: x.note, tenant_id: x.tenant_id, past_tenancy_id: x.past_tenancy_id,
-      received_by: x.received_by || "office",   // (v107)
-      tenant_name: (x.tenant_id && byId[x.tenant_id]?.name) || x.payer_name || null,
-      unit: (x.tenant_id && byId[x.tenant_id]?.unit) || x.unit_label || null,
-    }));
+    /* (محاكاة 24 ديسمبر) نفس تحويل الكشف المجمّع ورابط المالك: كان النسخ اليدوي يُسقط applies_to
+       وfee_exempt وreverses، فتُضاف ضريبة على دفعة متأخرات شاملة أصلًا وتُحسب أتعاب على المعفى —
+       فيختلف تقرير العقار عن الكشف المجمّع وفاتورة الأتعاب لنفس الفترة. */
+    const payments: OwnerReportPayment[] = data.map((x: any) => toOwnerReportPayment(x, byId));
 
 
     /* أقساط كل ساكن في مدته (كل الأوقات) — لملاحظة الرصيد الافتتاحي؛ وإعدادات
        ضريبة المستأجرين السابقين — لضريبة دفعاتهم. بخطأ جلبٍ يُصدَر التقرير
        بلا الملاحظة وبالإعدادات الحالية (لا برقم خاطئ في الملاحظة). */
-    const pastQ = await supabase.from("past_tenancies").select("id, snapshot").eq("property_id", property.id).limit(1000);
+    const pastQ = await fetchAllRows(supabase as any, "past_tenancies", "id, snapshot", (q: any) => q.eq("property_id", property.id)).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
     const termRentPaid = termRentPaidOf(property.tenants as any, allPaysRows as any);
     const pastVat = pastQ.error ? undefined : pastVatOf(pastQ.data as any);
     /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة */

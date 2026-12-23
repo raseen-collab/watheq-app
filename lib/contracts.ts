@@ -933,9 +933,11 @@ export function applyPayment(t: {
     return { paid_periods: k, partial_amount: pool, completed: done };
   }
 
-  const pool = partial + amount;
-  const completed = Math.floor(pool / rent);
-  const remainder = +(pool - completed * rent).toFixed(2);
+  /* (محاكاة 24 ديسمبر) بالهللات كما تحسب القاعدة (numeric): 8.31 + 1658.36 كانت 1666.6699… فتُعرض
+     «لن تكتمل الدفعة» والقاعدة تكملها (410 اختلافًا في 40 ألف حالة عشوائية) */
+  const poolC = Math.round((partial + amount) * 100), rentC = Math.round(rent * 100);
+  const completed = rentC > 0 ? Math.floor(poolC / rentC) : 0;
+  const remainder = (poolC - completed * rentC) / 100;
 
   return { paid_periods: paid + completed, partial_amount: remainder, completed };
 }

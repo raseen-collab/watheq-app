@@ -1,5 +1,6 @@
 "use client";
 import MonthField from "@/components/MonthField";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { today, riyadhToday, riyadhDate } from "@/lib/utils";
 // ============================================================
 // وثيق — كشف المالك المجمّع: اختر المالك والفترة (من شهر إلى شهر)
@@ -122,7 +123,8 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
         if (error) return { rows: out, error: friendlyError(error.message) };
         out.push(...(data || []));
         if (!data || data.length < PAGE) break;
-        if (out.length > 50000) break; // صمام أمان
+        /* (محاكاة 24 ديسمبر) كان يتوقف بصمت فيخرج كشف ناقص يبدو كاملًا — الآن خطأ صريح */
+        if (out.length > 150000) return { rows: out, error: "الفترة أكبر من حدّ الكشف (150,000 صف) — اختر فترة أقصر" };
       }
       return { rows: out, error: null };
     }
@@ -139,7 +141,7 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
     if (ex.error) return { props, error: ex.error };
 
     /* إعدادات الضريبة للمستأجرين السابقين — لضريبة دفعاتهم */
-    const pastQ = await supabase.from("past_tenancies").select("id, snapshot").in("property_id", props.map((p) => p.id)).limit(5000);
+    const pastQ = await fetchAllRows(supabase as any, "past_tenancies", "id, snapshot", (q: any) => q.in("property_id", props.map((p) => p.id))).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
     const pastVat = pastQ.error ? undefined : pastVatOf(pastQ.data as any);
     const sections: OwnerStatementSection[] = props.map((p) => {
       const byId: Record<string, any> = {};

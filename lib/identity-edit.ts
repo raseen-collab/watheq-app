@@ -40,6 +40,9 @@ export function sameName(before: string | null | undefined, after: string | null
   if (!a.length || !b.length) return true;
   if (a.join("") === b.join("")) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  /* (محاكاة 24 ديسمبر) الاسم الأول يجب أن يبقى: «محمد العتيبي» ← «فهد محمد العتيبي» ابنه لا هو —
+     والبيع للابن هو بالضبط الحالة التي يرث فيها المشتري دين البائع. إكمال الاسم بعد الأول يبقى «نفسه». */
+  if (short[0] !== long[0]) return false;
   const pool = new Set(long);
   return short.every((w) => pool.has(w));
 }

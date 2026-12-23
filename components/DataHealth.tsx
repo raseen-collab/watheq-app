@@ -10,6 +10,7 @@ import { wqConfirm } from "@/lib/confirm";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { fetchAllRows } from "@/lib/fetch-all";
+import { getOffice } from "@/lib/office";
 import { createClient } from "@/lib/supabase-client";
 import { today } from "@/lib/utils";
 import { auditOffice, groupFindings, SEV_META, pastDebtGaps, futureStartUnits, type PastDebtGap, type Finding, type Group, type Severity } from "@/lib/integrity";
@@ -37,16 +38,20 @@ export default function DataHealth({ initial }: { initial: any[] }) {
   async function run() {
     setBusy(true); setRunErr(null);
     try {
+      /* (محاكاة 15 سنة — 24 ديسمبر 2026) مصفّى بالمكتب: بلا تصفية تمرّ القاعدة على كل المكاتب فيتعذّر التحميل */
+      const oid = (await getOffice(supabase as any))?.officeId || null;
+      const mine = (q: any) => (oid ? q.eq("user_id", oid) : q);
       const [pr, pa, ex] = await Promise.all([
-        supabase.from("properties").select("*, tenants(*)").eq("is_demo", false).is("archived_at", null).limit(2000, { referencedTable: "tenants" }),
+        mine(supabase.from("properties").select("*, tenants(*)")).eq("is_demo", false).is("archived_at", null).limit(2000, { referencedTable: "tenants" }),
         /* كل الدفعات والمصروفات على دفعات — فحصٌ على جزء منها يطمئن كذبًا */
-        fetchAllRows(supabase as any, "payments", "id,tenant_id,property_id,amount,paid_on,applies_to,created_at")
+        fetchAllRows(supabase as any, "payments", "id,tenant_id,property_id,amount,paid_on,applies_to,created_at", mine)
           .then((data) => ({ data, error: null as any })).catch((e) => ({ data: null as any, error: e })),
-        fetchAllRows(supabase as any, "expenses", "id,property_id,amount,spent_on")
+        fetchAllRows(supabase as any, "expenses", "id,property_id,amount,spent_on", mine)
           .then((data) => ({ data, error: null as any })).catch((e) => ({ data: null as any, error: e })),
       ]);
       /* الأرشيف (v45): قبل الترحيل لا جدول — فلا فحص ولا خطأ؛ أي خطأ آخر فشلٌ حقيقي */
-      const pt = await supabase.from("past_tenancies").select("*").limit(5000);
+      const pt = await fetchAllRows(supabase as any, "past_tenancies", "*", mine)
+        .then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
       const ptMissing = !!pt.error && /does not exist|relation|schema cache/i.test(String(pt.error.message || ""));
       const failed: string[] = [];
       if (pr.error) failed.push("العقارات والوحدات");

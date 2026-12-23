@@ -9,7 +9,7 @@ import { effectiveVatProperty } from "@/lib/contracts";
 import { limitsFor, productProfile, toWire } from "@/lib/entitlements";
 import { withClockSkewRetry, isClockSkew, isTransient } from "@/lib/db-retry";
 import RetryScreen from "@/components/RetryScreen";
-import { fetchAllRows } from "@/lib/fetch-all";
+import { fetchAllRows, fetchRowsByIds } from "@/lib/fetch-all";
 
 export const metadata = { title: "العقارات — وثيق" };
 
@@ -65,7 +65,7 @@ export default async function PropertyPage() {
     .order("note_date", { ascending: false, referencedTable: "property_notes" })
     .limit(100, { referencedTable: "property_notes" });
 
-  const allTenants = await fetchAllRows(supabase, "tenants", "*",
+  const allTenants = await fetchRowsByIds(supabase, "tenants", "*", "property_id", (propsRaw || []).map((p: any) => p.id),
     (q: any) => q.order("created_at", { ascending: true }));
   const byProp: Record<string, any[]> = {};
   allTenants.forEach((t: any) => { (byProp[t.property_id] ||= []).push(t); });

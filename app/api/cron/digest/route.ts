@@ -333,7 +333,7 @@ async function monthlyReviewNudge(db: any, p: any, props: any[], t0: string): Pr
   const [pays, exps, past, dis] = await Promise.all([
     fetchAllRows<any>(db, "payments", "*", (q) => q.eq("user_id", p.id).is("association_id", null)),
     fetchAllRows<any>(db, "expenses", "*", (q) => q.eq("user_id", p.id)),
-    db.from("past_tenancies").select("id, unit_row_id, archived_at, property_id").eq("user_id", p.id).limit(5000),
+    fetchAllRows(db as any, "past_tenancies", "id, unit_row_id, archived_at, property_id", (q: any) => q.eq("user_id", p.id)).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e })),
     db.from("review_dismissals").select("item_key,until").eq("user_id", p.id).limit(5000),
   ]);
   const review = buildMonthlyReview({

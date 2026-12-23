@@ -105,7 +105,8 @@ function table(store: SandboxStore, name: keyof SandboxStore) {
       return api;
     },
     limit(n: number) { filtered = filtered.slice(0, n); return api; },
-    range() { return api; },
+    /* (محاكاة 24 ديسمبر) كان لا يفعل شيئًا: fetchAllRows على أكثر من ألف صف يدور حتى سقفه ثم يفشل */
+    range(from: number, to: number) { filtered = filtered.slice(Number(from) || 0, (Number(to) || 0) + 1); return api; },
 
     insert(payload: any) { pending = { op: "insert", payload }; return api; },
     update(payload: any) { pending = { op: "update", payload }; return api; },
