@@ -953,7 +953,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const head = part > 0
       ? `تسجيل استلام باقي الدفعة الحالية؟\n\n${sar(amt)} ريال${vatNote} = الدفعة ${sar(rent)} − مدفوع منها سابقًا ${sar(part)}`
       : `تسجيل استلام دفعة كاملة؟\n\n${sar(amt)} ريال${vatNote}`;
-    if ((await wqConfirm(`${head}\nمن ${t.name} — ${ul} ${t.unit || "—"} — ${active?.name}\n\nتاريخ السداد: اليوم (${today()})\nلمبلغ أو تاريخ مختلف أو مرجع حوالة استعمل «💰 تسجيل دفعة».\n\n(تُسجَّل باسمك في سجل الحركات المالية)`))) recordPayment(t, amt);
+    if ((await wqConfirm(`${head}\nمن ${t.name} — ${ul} ${t.unit || "—"} — ${active?.name}\n\nتاريخ السداد: اليوم (${today()})\nلمبلغ أو تاريخ مختلف أو مرجع حوالة استعمل «💰 تسجيل دفعة».\n\n(تُسجَّل باسمك في سجل العمليات)`))) recordPayment(t, amt);
   }
 
   useEffect(() => {
@@ -1021,7 +1021,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       ? `سيُعكس ${sar(last.amount)} ريال (دفعة ${arDate(last.paid_on)}) ويُخصم من المحصَّل`
       : known ? "لا دفعة مسجّلة في الدفتر لهذه المدة — سيُصحَّح عدّاد الدفعات وحده بلا أثر نقدي (رصيد افتتاحي)"
       : "سيُعكس آخر مبلغ إيجار مسجَّل (تجده في «سجل المدفوعات») ويُخصم من المحصَّل";
-    if (!(await wqConfirm(`التراجع عن آخر دفعة مسجّلة؟\n\n${t.name} — ${ul} ${t.unit || "—"} — ${active.name}\n${what}، ويُسجَّل التراجع باسمك في سجل الحركات المالية.`))) return;
+    if (!(await wqConfirm(`التراجع عن آخر دفعة مسجّلة؟\n\n${t.name} — ${ul} ${t.unit || "—"} — ${active.name}\n${what}، ويُسجَّل التراجع باسمك في سجل العمليات.`))) return;
     const amt = last?.amount || 0;
     const { data, error } = await supabase.rpc("watheq_undo_payment", { p_tenant: t.id });
     if (error) {
@@ -1046,7 +1046,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     notify("ok", r.opening_balance
       ? "صُحّح عدّاد الدفعات — كانت دفعة سُدّدت قبل وثيق، فلا تُسجَّل في الدفتر"
       : ((r.reversed || amt) ? `تم التراجع — خُصم ${sar(r.reversed || amt)} ريال` : "تم التراجع")
-        + (r.paid_on ? ` من تحصيل ${arDate(r.paid_on)}` : "") + " وسُجّل في سجل الحركات المالية");
+        + (r.paid_on ? ` من تحصيل ${arDate(r.paid_on)}` : "") + " وسُجّل في سجل العمليات");
     });
   }
 
@@ -3175,7 +3175,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
                 ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
-                ...(may("view_activity") ? [{ label: "سجل الحركات المالية", run: () => setLogOpen(true) }] : []),
+                ...(may("view_activity") ? [{ label: "🕘 سجل العمليات — من فعل ماذا", run: () => setLogOpen(true) }] : []),
                 ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
                 /* (محاكاة 10 ديسمبر) «تسجيل المصروفات» بلا «أرقام المالك» كان بلا طريق للمصروفات */
                 ...(!may("view_financials") && may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
@@ -3209,7 +3209,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
                 ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
-                ...(may("view_activity") ? [{ label: "سجل الحركات المالية", run: () => setLogOpen(true) }] : []),
+                ...(may("view_activity") ? [{ label: "🕘 سجل العمليات — من فعل ماذا", run: () => setLogOpen(true) }] : []),
                 ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
               ]} />
 

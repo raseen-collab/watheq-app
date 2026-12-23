@@ -313,7 +313,7 @@ export function auditOffice(properties: P[], payments: any[] = [], expenses: any
   if (orphanPays) {
     push({ severity: "warn", title: `${orphanPays} دفعة لوحدات محذوفة`,
       why: "مبالغ مسجّلة لا تظهر في أي كشف وحدة — تختلّ بها المطابقة مع البنك.",
-      fix: "راجعها في سجل الحركات المالية." });
+      fix: "راجعها في سجل العمليات." });
   }
   const orphanExp = (expenses || []).filter((x) => x.property_id && !propIds.has(x.property_id)).length;
   if (orphanExp) {

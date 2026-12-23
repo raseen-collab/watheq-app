@@ -181,6 +181,16 @@ function table(store: SandboxStore, name: keyof SandboxStore) {
             return next;
           });
           data = clone(store[name].filter((r) => ids.has(r.id)));
+          /* (23 ديسمبر 2026) مثل audit_log في القاعدة: old كامل وnew بما تغيّر — ليعمل «تعديلات البيانات» في التجربة */
+          if (name === "tenants" || name === "properties") {
+            const log = ((store as any).audit_log ||= []) as Row[];
+            for (const r of rows.filter((x) => ids.has(x.id))) {
+              const changed: Row = {};
+              for (const [k, v] of Object.entries(pending!.payload || {})) if (JSON.stringify(r[k] ?? null) !== JSON.stringify(v ?? null)) changed[k] = v;
+              if (Object.keys(changed).length) log.unshift({ id: `al-${log.length + 1}`, table_name: name, row_id: r.id, op: "UPDATE",
+                actor: r.user_id || null, at: new Date().toISOString(), old_row: clone(r), new_row: changed });
+            }
+          }
           /* (v144) تصحيح اسم المالك: إن لم يبقَ الاسم القديم على عقار آخر يتبعه الرابط والتحويلات والافتتاحي */
           if (name === "properties" && "owner_name" in (pending!.payload || {})) {
             const k = (v: any) => String(v || "").replace(/\s+/g, " ").trim();

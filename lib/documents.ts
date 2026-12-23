@@ -595,7 +595,7 @@ function unitsRegisterHTML(p: any, tenants: any[], g: any, issuer: any = {}): st
   const anyVat = tenants.some((t) => vatOf(p, t).enabled);
   const incomeOf = PROP_THE[String(p.property_type || "")] || "العقار";
   const sorted = [...tenants].sort((a, b) => String(a.unit || "").localeCompare(String(b.unit || ""), "ar", { numeric: true }));
-  const KV = (k: string, v: string) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px dashed #E3E8E6"><span style="color:#5C6B67">${k}</span><span style="text-align:left">${v}</span></div>`;
+  const KV = (k: string, v: string) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px dashed #E3E8E6"><span style="color:#5C6B67;white-space:nowrap">${k}</span><span style="text-align:left">${v}</span></div>`;
   const card = (t: any) => {
     const vac = isVacant(t); const st = contractState(t, win);
     const type = t.unit_type ? (UNIT_TYPE_AR[String(t.unit_type)] || "وحدة") : unitLabel(p.property_type);
@@ -3539,7 +3539,7 @@ ${account ? ownerAccountHTML(account) : ""}
       <td><b>${r.s.property.name}</b><div style="font-size:.72rem;color:#5C6B67">${typeLabel(r.s.property.property_type)}${r.s.property.city ? ` · ${r.s.property.city}` : ""}</div></td>
       <td>${r.units}</td><td>${r.vacant || "—"}</td>
       <td>${sar(r.fin.collected)}</td><td>${sar(r.fin.expenses)}</td>
-      ${anyFee ? `<td>${r.fin.feePct !== null ? `${sar(r.fin.fee)} <span style="font-size:.7rem;color:#5C6B67">(${r.fin.feePct}%)</span>` : (r.fin.fee || 0) > 0 ? `${sar(r.fin.fee)} <span style="font-size:.7rem;color:#5C6B67">(ثابت)</span>` : "—"}</td>` : ""}
+      ${anyFee ? `<td>${r.fin.feePct !== null ? `${sar(r.fin.fee)} <span style="font-size:.7rem;color:#5C6B67">(${r.fin.feePct}%${(r.fin.feeVat || 0) > 0 ? " + ضريبتها" : ""})</span>` : (r.fin.fee || 0) > 0 ? `${sar(r.fin.fee)} <span style="font-size:.7rem;color:#5C6B67">(ثابت)</span>` : "—"}</td>` : ""}
       <td><b>${sar(r.fin.net)}</b></td>
       <td>${r.due ? `<span class="pill l">${sar(r.due)}</span>` : "—"}</td>
     </tr>`).join("")}
@@ -3560,7 +3560,8 @@ ${detail === "full" ? `
 <h3 style="font-size:.85rem;margin:10px 0 4px">الوحدات — وصفها وإيجارها وحالتها</h3>
 ${unitsRegisterHTML(r.s.property, r.s.property.tenants || [], winOf(r.s.property, issuer), issuer)}
 ${propertyMetersHTML(r.s.property, (t) => `<h3 style="font-size:.85rem;margin:10px 0 4px">${t}</h3>`)}` : ""}
-${ownerVisiblePayments(r.s.payments as any[]).length ? `<div class="scrollx"><table>
+${ownerVisiblePayments(r.s.payments as any[]).length ? `<h3 style="font-size:.85rem;margin:12px 0 4px">الدفعات المستلمة خلال الفترة (${ownerVisiblePayments(r.s.payments as any[]).length})</h3>
+<div class="scrollx"><table>
   <thead><tr><th>التاريخ</th><th>المستأجر</th><th>${unitLabel(r.s.property.property_type)}</th><th>المبلغ</th><th>الطريقة</th></tr></thead>
   <tbody>
     ${ownerVisiblePayments(r.s.payments as any[]).map((x: any) => `<tr><td>${arDate(x.paid_on)}</td><td>${x.tenant_name || "—"}</td><td>${x.unit || "—"}</td><td><b>${sar(x.amount)}</b></td><td>${payMethod(x)}</td></tr>`).join("")}
@@ -3573,7 +3574,8 @@ ${ownerVisiblePayments(r.s.payments as any[]).length ? `<div class="scrollx"><ta
     <tr><td colspan="3"><b>صافي الإيجار للمالك</b></td><td colspan="2"><b>${sar(r.fin.collected)}</b></td></tr>` : ""}
   </tbody>
 </table></div>` : `<div class="sub">لا دفعات مسجّلة لهذا العقار خلال الفترة.</div>`}
-${r.s.expenses.length ? `<div class="scrollx" style="margin-top:8px"><table>
+${r.s.expenses.length ? `<h3 style="font-size:.85rem;margin:12px 0 4px">مصروفات الفترة (${r.s.expenses.length})</h3>
+<div class="scrollx"><table>
   <thead><tr><th>التاريخ</th><th>التصنيف</th><th>${unitLabel(r.s.property.property_type)}</th><th>المبلغ</th><th>ملاحظة</th></tr></thead>
   <tbody>
     ${r.s.expenses.map((x) => `<tr><td>${arDate(x.spent_on)}</td><td>${catLabel(x.category)}</td><td>${x.unit || "—"}</td><td><b>${sar(Number(x.amount) || 0)}</b></td><td>${x.note ? escH(x.note) : "—"}</td></tr>`).join("")}
