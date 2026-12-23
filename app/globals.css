@@ -14,6 +14,10 @@ body {
 
 /* أنماط قابلة لإعادة الاستخدام */
 .btn { display:inline-flex; align-items:center; gap:.5rem; font-weight:600; padding:.55rem 1rem; border-radius:.6rem; transition:all .15s ease; }
+/* (التقييم العاشر) الزر المعطّل كان يبدو مفعّلًا (تسجيل الدفعة الذهبي بلا مبلغ) */
+.btn:disabled { opacity:.5; cursor:not-allowed; }
+/* (التقييم العاشر F6) حلقة تركيز ظاهرة على الأزرار الداكنة — الافتراضية 1px داكنة تختفي على الأخضر */
+.btn:focus-visible, [role=menuitem]:focus-visible { outline:2px solid #B8791F; outline-offset:2px; }
 .btn-primary { background:#0E3A37; color:#F6F1E4; }
 .btn-primary:hover { background:#0A2C2A; }
 .btn-gold { background:#B8791F; color:#fff; }
