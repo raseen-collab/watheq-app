@@ -77,11 +77,20 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
     } catch (e) { flash("err", friendly(e)); } finally { setBusy(false); }
   }
   async function toggleTemplate(t: ExpenseTemplate, active: boolean) {
-    const { data, error } = await supabase.from("expense_templates").update({ active }).eq("id", t.id).select("*");
+    /* (محاكاة 24 ديسمبر) إعادة التشغيل لا تُرحّل أشهر الإيقاف: كان الترحيل يبدأ من آخر شهر رُحِّل فتنزل
+       كل الأشهر الموقوفة دفعة واحدة على المالك (7 مصروفات لإيقاف 7 أشهر). يبدأ الآن من الشهر الحالي. */
+    const patch: Record<string, any> = { active };
+    const lp = String((t as any).last_posted || "").slice(0, 10);
+    if (active && lp) {
+      const n = new Date(); const prev = new Date(n.getFullYear(), n.getMonth() - 1, 1);
+      const prevIso = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}-01`;
+      if (lp < prevIso) patch.last_posted = prevIso;
+    }
+    const { data, error } = await supabase.from("expense_templates").update(patch).eq("id", t.id).select("*");
     if (error) return flash("err", friendly(error));
     if (!data || !data.length) return flash("err", "هذا الإجراء يحتاج صلاحية تسجيل المصروفات — اطلبه من صاحب المكتب.");
     setTpls((tpls || []).map((x) => (x.id === t.id ? (data[0] as ExpenseTemplate) : x)));
-    flash("ok", active ? "أُعيد تشغيل المصروف المتكرر" : "أُوقف — ما رُحِّل سابقًا يبقى في السجل");
+    flash("ok", active ? "أُعيد تشغيل المصروف المتكرر — يُرحَّل من هذا الشهر، وأشهر الإيقاف لا تُرحَّل" : "أُوقف — ما رُحِّل سابقًا يبقى في السجل");
   }
   async function removeTemplate(t: ExpenseTemplate) {
     if (!(await wqConfirm(`حذف المصروف المتكرر «${catLabel(t.category)} — ${sar(Number(t.amount))} ريال شهريًّا»؟\n\nما رُحِّل من مصروفات سابقة يبقى في السجل كما هو.`))) return;

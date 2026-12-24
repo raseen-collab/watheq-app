@@ -9,7 +9,7 @@ import { friendlyError } from "@/lib/friendlyError";
 // التراجع يُسجَّل صفًا سالبًا لا حذفًا، فالأثر لا يُمحى أبدًا.
 // ============================================================
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { getOffice } from "@/lib/office";
 import { auditLines, type AuditLine } from "@/lib/audit-diff";
@@ -56,6 +56,7 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
   const [err, setErr] = useState<string | null>(null);
   /* (23 ديسمبر 2026) تبويب «تعديلات البيانات»: من غيّر اسم مستأجر أو وحدته أو إيجاره أو عقده — من audit_log */
   const [tab, setTab] = useState<"money" | "edits">("money");
+  const officeRef = useRef<string | null>(null);
   const [edits, setEdits] = useState<AuditLine[] | null>(null);
   const [editsErr, setEditsErr] = useState<string | null>(null);
 
@@ -65,18 +66,23 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
       setMe(user?.id || null);
       /* الدفعات والمصروفات معًا: الاثنان يؤثران في صافي المالك، ولا يفيد
          أن يرى المكتب أحدهما بلا الآخر عند مراجعة اختلاف في الأرقام. */
+      /* (محاكاة 50 مكتبًا × 15 سنة — 24 ديسمبر 2026) بلا تصفية بالمكتب كانت القاعدة تمرّ على صفوف
+         كل المكاتب وتُسقطها بالصلاحيات صفًّا صفًّا: 22 ثانية على 650 ألف دفعة (تتجاوز مهلة القاعدة).
+         بالتصفية تستعمل الفهرس (user_id, created_at): أجزاء من الثانية. التجربة (db) بلا تصفية. */
+      officeRef.current = office?.officeId || null;
+      const mine = (qb: any) => (!db && office?.officeId ? qb.eq("user_id", office.officeId) : qb);
       const [pay, exp, adj] = await Promise.all([
         /* L3: سجل الإيجارات — دفعات الجمعيات (association_id) لها سجلها في لوحة الجمعيات */
-        supabase.from("payments")
-          .select("*").is("association_id", null)
-          .order("created_at", { ascending: false, nullsFirst: false }).limit(300),
-        supabase.from("expenses")
-          .select("id, created_at, spent_on, amount, category, note, property_id, unit, created_by")
-          .order("created_at", { ascending: false, nullsFirst: false }).limit(150),
+        mine(supabase.from("payments")
+          .select("*").is("association_id", null))
+          .order("created_at", { ascending: false }).limit(300),
+        mine(supabase.from("expenses")
+          .select("id, created_at, spent_on, amount, category, note, property_id, unit, created_by"))
+          .order("created_at", { ascending: false }).limit(150),
         /* تصحيحات لا نقد فيها (v43): التراجع عن رصيد افتتاحي. كانت صامتة —
            لا يُعرف من صحّح ولا متى. الخطأ مُبتلَع لأن الجدول قد لا يوجد بعد. */
-        supabase.from("ledger_adjustments")
-          .select("id, created_at, tenant_id, property_id, kind, delta, amount, note, created_by")
+        mine(supabase.from("ledger_adjustments")
+          .select("id, created_at, tenant_id, property_id, kind, delta, amount, note, created_by"))
           .order("created_at", { ascending: false }).limit(100),
       ]);
       if (pay.error) { setErr(friendlyError(pay.error.message)); setLoading(false); return; }
@@ -114,15 +120,18 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
   useEffect(() => {
     if (tab !== "edits" || edits !== null) return;
     (async () => {
-      const { data, error } = await supabase.from("audit_log")
-        .select("id, table_name, row_id, op, actor, at, old_row, new_row")
+      let aq: any = supabase.from("audit_log")
+        .select("id, table_name, row_id, op, actor, at, old_row, new_row");
+      if (!db && officeRef.current) aq = aq.eq("user_id", officeRef.current);   // الفهرس audit_log_office_at
+      const { data, error } = await aq
         .in("table_name", ["tenants", "properties"])
         .order("at", { ascending: false }).limit(600);
       if (error) { setEditsErr(friendlyError(error.message)); setEdits([]); return; }
       const lines = auditLines((data || []) as any[], (id) => tById[id] ? { name: tById[id].name, unit: tById[id].unit, property_id: tById[id].property_id }
         : pName[id] ? { name: pName[id] } : null);
       /* عقارات المستخدم وحدها (المحذوف منها يبقى ظاهرًا لأنه لم يعد في القائمة) */
-      setEdits(lines.filter((l) => l.table === "properties" || !l.propertyId || pName[l.propertyId] || l.kind === "delete"));
+      /* عقارات المستخدم وحدها: المدير المحدود بعقارات لا يرى تعديلات غيرها (ولا ما لا يُعرف عقاره) */
+      setEdits(lines.filter((l) => !!l.propertyId && !!pName[l.propertyId]));
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
@@ -142,7 +151,7 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
-      <div className="w-full max-w-3xl bg-white rounded-2xl border border-line shadow-xl p-4 sm:p-5 max-h-[88vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-3xl min-w-0 bg-white rounded-2xl border border-line shadow-xl p-4 sm:p-5 max-h-[88vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         {/* الترويسة لاصقة: زرّ الإغلاق يبقى في متناول الإبهام مهما طال السجل */}
         <div className="flex items-start justify-between gap-3 mb-3 sticky top-0 bg-white z-10 shrink-0">
           <div className="min-w-0">
@@ -163,7 +172,7 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
         </div>
         <input className="fld mb-3 shrink-0" placeholder="ابحث باسم المستأجر أو الوحدة أو العقار أو الموظف…" value={q} onChange={(e) => setQ(e.target.value)} />
 
-        <div className="overflow-auto flex-1 border border-line rounded-xl">
+        <div className="overflow-auto flex-1 min-w-0 border border-line rounded-xl">
           {tab === "edits" ? (
             edits === null ? <div className="p-6 text-center text-muted text-sm">جارٍ التحميل…</div>
             : editsErr ? <div className="p-6 text-sm text-late">{editsErr}</div>

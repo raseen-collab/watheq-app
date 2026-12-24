@@ -112,7 +112,7 @@ export default function CollectionStatementModal({ properties: allProperties, is
          لا من بداية الفترة */
       const allTenantPayments = await fetchAllRows(supabase as any, "payments", "*",
         (q) => q.in("property_id", ids).not("tenant_id", "is", null).order("paid_on", { ascending: true }));
-      const pastQ = await supabase.from("past_tenancies").select("id, snapshot").in("property_id", ids).limit(5000);
+      const pastQ = await fetchAllRows(supabase as any, "past_tenancies", "id, snapshot", (q: any) => q.in("property_id", ids)).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
 
       const { rows, expRows, fin } = buildCollection({
         periodPayments: pays || [], allTenantPayments: allTenantPayments || [], expenses: exps || [],

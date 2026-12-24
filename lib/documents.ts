@@ -2305,19 +2305,22 @@ export function associationStatementHTML(a: AssociationDoc, issuer: Issuer = {})
   issuer = hoaIssuer(issuer, a);
   const who = issuer.billing_name as string;
   const rows = a.owners || [];
-  const late = rows.filter((o) => (Number(o.months_late) || 0) > 0);
+  /* (محاكاة 15 سنة — 24 ديسمبر 2026) البائع (left_on) يبقى في الكشف بدينه، لكنه ليس مالكًا حاليًّا:
+     كان يُعدّ في «إجمالي الملّاك» والإيراد المتوقع ونسبة الانتظام (144 مالكًا لجمعية من 120 وحدة) */
+  const current = rows.filter((o: any) => !o.left_on);
+  const late = current.filter((o) => (Number(o.months_late) || 0) > 0);
   const totalDue = Math.round(rows.reduce((s, o) => s + owed(o, fee), 0) * 100) / 100;
-  const expected = Math.round(rows.reduce((s, o) => s + ownerFee(o, fee), 0) * 100) / 100;
-  const pct = rows.length ? Math.round(((rows.length - late.length) / rows.length) * 100) : 0;
+  const expected = Math.round(current.reduce((s, o) => s + ownerFee(o, fee), 0) * 100) / 100;
+  const pct = current.length ? Math.round(((current.length - late.length) / current.length) * 100) : 0;
 
   const body = `
 ${header("كشف حساب جمعية", a.name, issuer)}
 <h1>كشف حساب ${a.name}</h1>
 ${regLine(a)}
-<div class="sub">جمعية ملاك · ${countAr(rows.length, "مالك")}${a.units ? ` من ${countAr(a.units, "وحدة")}` : ""} · ${a.fee_basis === "share" ? `الاشتراك ${perAdj(a)} حسب حصة كل وحدة` : `الاشتراك ${perAdj(a)} ${sar(fee)} ريال`}</div>
+<div class="sub">جمعية ملاك · ${countAr(current.length, "مالك")}${a.units ? ` من ${countAr(a.units, "وحدة")}` : ""} · ${a.fee_basis === "share" ? `الاشتراك ${perAdj(a)} حسب حصة كل وحدة` : `الاشتراك ${perAdj(a)} ${sar(fee)} ريال`}</div>
 
 <div class="tot">
-  <div><div class="v">${rows.length}</div><div class="l">إجمالي الملّاك</div></div>
+  <div><div class="v">${current.length}</div><div class="l">إجمالي الملّاك</div></div>
   <div><div class="v g">${rows.length - late.length}</div><div class="l">منتظم</div></div>
   <div><div class="v r">${late.length}</div><div class="l">متأخر</div></div>
   <div><div class="v">${pct}%</div><div class="l">نسبة السداد</div></div>
@@ -2405,15 +2408,17 @@ export function budgetHTML(
   const reserve = Math.round(annualOps * (reservePct / 100));
   const annualTotal = annualOps + reserve;
 
-  const units = Number(a.units) || (a.owners || []).length || 0;
+  /* (محاكاة 24 ديسمبر) الملاك الحاليون وحدهم: البائع يبقى برسمه المجمّد فكان يُضاف للإيراد الحالي */
+  const curOwners = (a.owners || []).filter((o: any) => !o.left_on);
+  const units = Number(a.units) || curOwners.length || 0;
   const perUnitYear = units ? Math.round(annualTotal / units) : 0;
   const perUnitMonth = units ? Math.round(annualTotal / units / 12) : 0;
   const currentFee = Number(a.fee) || 0;
   /* (30 سبتمبر 2026) الرسم بفترته: السنوي لا يُضرب في 12. وبالحصص: مجموع رسوم الملاك الفعلية */
   const ppy = isAnnual(a) ? 1 : 12;
-  const byShares = a.fee_basis === "share" && (a.owners || []).length > 0;
+  const byShares = a.fee_basis === "share" && curOwners.length > 0;
   const currentAnnual = byShares
-    ? Math.round((a.owners || []).reduce((s, o) => s + ownerFee(o, currentFee), 0) * ppy * 100) / 100
+    ? Math.round(curOwners.reduce((s, o) => s + ownerFee(o, currentFee), 0) * ppy * 100) / 100
     : currentFee * ppy * units;
   const gap = annualTotal - currentAnnual;
 

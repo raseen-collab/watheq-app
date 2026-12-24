@@ -166,7 +166,7 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
     /* إعدادات الضريبة للمستأجرين السابقين — لضريبة دفعاتهم */
     let pastVat: PastVat | undefined;
     try {
-      const { data: pastRows } = await db.from("past_tenancies").select("id, snapshot").in("property_id", props.map((p: any) => p.id)).eq("user_id", link.user_id).limit(5000);
+      const { data: pastRows } = await fetchAllRows(db as any, "past_tenancies", "id, snapshot", (q: any) => q.in("property_id", props.map((p: any) => p.id)).eq("user_id", link.user_id)).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
       pastVat = pastVatOf(pastRows as any);
     } catch { pastVat = undefined; }
     /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة */
@@ -266,7 +266,7 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
 
   let pastVat: PastVat | undefined;
   try {
-    const { data: pastRows } = await db.from("past_tenancies").select("id, snapshot").eq("property_id", link.property_id).eq("user_id", link.user_id).limit(2000);
+    const { data: pastRows } = await fetchAllRows(db as any, "past_tenancies", "id, snapshot", (q: any) => q.eq("property_id", link.property_id).eq("user_id", link.user_id)).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
     pastVat = pastVatOf(pastRows as any);
   } catch { pastVat = undefined; }
 

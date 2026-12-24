@@ -160,7 +160,8 @@ export function ledgerSummary(input: {
       lines.push({ source: "property", kind: "expense", category: key, label: `${pcl(String(x.category || "other"))} — مصروف عقار على المكتب`,
         amount: amt, date: x.spent_on, property: x.property_id ? (pn[x.property_id] || null) : null, unit: x.unit || null,
         party: x.vendor || null, note: x.note || null, id: x.id });
-    } else if (x.paid_by === "office") {
+    } else if (x.paid_by === "office" && (x as any).status !== "due") {
+      /* (محاكاة 24 ديسمبر) المستحق غير المدفوع (status=due) ليس سلفة نقدية بعد */
       advances += amt;
     }
   }

@@ -376,13 +376,16 @@ export default function AssociationView({ initial, issuer, limits }: {
        بيع الوحدة له مسار: «🔑 نقل ملكية الوحدة (بيع)» يحفظ سجلّ البائع ويقرّر من يتحمّل الدين.
        تصحيح الإملاء أو إكمال الاسم لا يُسأل عنه (lib/identity-edit.ts). */
     if (cur && personChanged({ name: cur.name }, { name: patch.name })) {
-      const { count } = await supabase.from("payments").select("id", { count: "exact", head: true }).eq("owner_id", id);
+      /* الدفعات الفعلية وحدها (سطر العكس السالب لا يُعدّ دفعة) */
+      const { count } = await supabase.from("payments").select("id", { count: "exact", head: true }).eq("owner_id", id).gt("amount", 0);
       const n = Number(count) || 0;
-      if ((n > 0 || (Number(cur.months_late) || 0) > 0) && !(await wqConfirm(
+      /* (محاكاة 24 ديسمبر) والرصيد الدائن أيضًا (مقدّم أو جزئي بلا دفعات) ينتقل للاسم الجديد */
+      const credit = (Number((cur as any).prepaid_months) || 0) > 0 || (Number((cur as any).partial_amount) || 0) > 0;
+      if ((n > 0 || credit || (Number(cur.months_late) || 0) > 0) && !(await wqConfirm(
         `غيّرت المالك من «${cur.name}» إلى «${patch.name}».\n\n`
         + `هذا السطر يحمل سجلّ «${cur.name}»`
         + (n > 0 ? `: ${paysAr(n)}` : "")
-        + ((Number(cur.months_late) || 0) > 0 ? `${n > 0 ? "، و" : ": "}${cur.months_late} ${(Number(cur.months_late) || 0) === 1 ? "شهر متأخر" : "أشهر متأخرة"}` : "")
+        + ((Number(cur.months_late) || 0) > 0 ? `${n > 0 ? "، و" : ": "}متأخر ${periodsAr(cur.months_late, periodOf(active as any))}` : "")
         + `. لو حفظت، ينتقل كله للاسم الجديد.\n\n`
         + `إن كانت الوحدة بِيعت: ألغِ هذا، ومن قائمة المالك ⋯ اختر «🔑 نقل ملكية الوحدة (بيع)».\n\n`
         + `هل هو نفس الشخص وتصحّح اسمه فقط؟`

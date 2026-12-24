@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase-client";
-import { fetchAllRows } from "@/lib/fetch-all";
+import { fetchAllRows, fetchRowsByIds } from "@/lib/fetch-all";
 import { getOffice, can, allProperties, type Office } from "@/lib/office";
 import { effectiveVatProperty } from "@/lib/contracts";
 import { loadFeeHistory } from "@/lib/expenses";
@@ -64,12 +64,17 @@ export default function MonthlyReview({ db, demo = false, office: officeDefaults
       const money = demo || can(o, "view_financials");
       /* كل الصفوف على دفعات — مراجعة على جزء منها تطمئن كذبًا. الموظف المقيَّد بعقارات
          تحجب القاعدة (zz_scope) ما سوى عقاراته، فلا يرى إلا بنودها. */
-      const [pr, tenants, pays, exps, pt, dis] = await Promise.all([
-        supabase.from("properties").select("*").limit(2000),
-        fetchAllRows(supabase, "tenants", "*"),
-        fetchAllRows(supabase, "payments", "*"),
-        money ? fetchAllRows(supabase, "expenses", "*") : Promise.resolve([]),
-        supabase.from("past_tenancies").select("id, unit_row_id, archived_at, property_id, snapshot").limit(5000),
+      /* (محاكاة 15 سنة — 24 ديسمبر 2026) كل استعلام مصفّى بالمكتب: بلا تصفية تمرّ القاعدة على صفوف
+         كل المكاتب (تعذّر التحميل على 650 ألف دفعة). التجربة بلا تصفية (لا user_id في بياناتها). */
+      const mine = (q: any) => (demo ? q : q.eq("user_id", officeId));
+      const pr = await mine(supabase.from("properties").select("*")).limit(2000);
+      const propIds = ((pr.data || []) as any[]).map((p) => p.id);
+      const [tenants, pays, exps, pt, dis] = await Promise.all([
+        demo ? fetchAllRows(supabase, "tenants", "*") : fetchRowsByIds(supabase, "tenants", "*", "property_id", propIds),
+        fetchAllRows(supabase, "payments", "*", mine),
+        money ? fetchAllRows(supabase, "expenses", "*", mine) : Promise.resolve([]),
+        fetchAllRows(supabase, "past_tenancies", "id, unit_row_id, archived_at, property_id, snapshot", mine)
+          .then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e })),
         supabase.from("review_dismissals").select("item_key,until").eq("user_id", officeId).limit(5000),
       ]);
       if (pr.error) throw pr.error;

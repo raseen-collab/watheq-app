@@ -85,8 +85,10 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       const ids = real.map((p: any) => p.id);
 
       // 1) قيود المكتب
-      const lq = await supabase.from("office_ledger").select("*").eq("user_id", uid)
-        .gte("entry_on", bounds.from).lte("entry_on", bounds.to).order("entry_on", { ascending: false }).limit(5000);
+      /* (محاكاة 24 ديسمبر) كل القيود لا أول ألف (القاعدة تقصّ عند 1000 بصمت رغم limit(5000)) */
+      const lq = await fetchAllRows(supabase, "office_ledger", "*", (q: any) => q.eq("user_id", uid)
+        .gte("entry_on", bounds.from).lte("entry_on", bounds.to).order("entry_on", { ascending: false }))
+        .then((data) => ({ data, error: null as any }), (e: any) => ({ data: null as any, error: e }));
       if (lq.error) {
         if (/office_ledger/.test(String(lq.error.message)) && /(does not exist|schema cache|relation)/i.test(String(lq.error.message))) { setMissing(true); setSum(null); return; }
         throw lq.error;
@@ -104,7 +106,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
         const pays = await fetchAllRows(supabase, "payments", "*",
           (q: any) => q.in("property_id", ids).gte("paid_on", bounds.from).lte("paid_on", bounds.to).order("paid_on", { ascending: true }));
         const tenants = await fetchAllRows(supabase, "tenants", "*", (q: any) => q.in("property_id", ids));
-        const pastQ = await supabase.from("past_tenancies").select("id, snapshot").in("property_id", ids).limit(5000);
+        const pastQ = await fetchAllRows(supabase as any, "past_tenancies", "id, snapshot", (q: any) => q.in("property_id", ids)).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e }));
         /* (v123) نسبة الأتعاب السارية في آخر يوم من الفترة — كالكشوف */
         const feeHist = await loadFeeHistory(supabase, ids);
         const { fin } = buildCollection({
@@ -141,7 +143,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       const ids = real.map((p: any) => p.id);
       const invoices = ids.length ? await fetchAllRows(supabase, "invoices", "*", (q: any) => q.eq("user_id", uid).in("property_id", ids)) : [];
       const tenants = ids.length ? await fetchAllRows(supabase, "tenants", "id,name,unit,unit_type,vat_mode,property_id", (q: any) => q.in("property_id", ids)) : [];
-      const pastQ = ids.length ? await supabase.from("past_tenancies").select("id,unit_row_id,archived_at,name,unit").in("property_id", ids).limit(5000) : { data: [] as any[] };
+      const pastQ = ids.length ? await fetchAllRows(supabase as any, "past_tenancies", "id,unit_row_id,archived_at,name,unit", (q: any) => q.in("property_id", ids)).then((data) => ({ data, error: null as any }), (e) => ({ data: null as any, error: e })) : { data: [] as any[] };
       const past = ((pastQ as any).error ? [] : (pastQ as any).data || []) as any[];
       /* فاتورة صدرت قبل أرشفة مستأجرٍ من الوحدة هي فاتورته هو — نفس قاعدة التصدير الكامل */
       const holderOf = (inv: any) => past

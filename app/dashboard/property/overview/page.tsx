@@ -1,6 +1,6 @@
 import { effectiveVatProperty } from "@/lib/contracts";
 import { createClient } from "@/lib/supabase-server";
-import { fetchAllRows } from "@/lib/fetch-all";
+import { fetchAllRows, fetchRowsByIds } from "@/lib/fetch-all";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import PortfolioView from "@/components/PortfolioView";
@@ -27,7 +27,7 @@ export default async function OverviewPage() {
   const { data: propsRaw } = await supabase
     .from("properties").select("*, property_notes(id, text, due_date, done_at, unit)").is("archived_at", null)
     .order("created_at", { ascending: false }).limit(200, { referencedTable: "property_notes" });   // (v117) المؤرشف خارج النظرة العامة
-  const allTenants = await fetchAllRows(supabase, "tenants", "*");
+  const allTenants = await fetchRowsByIds(supabase, "tenants", "*", "property_id", (propsRaw || []).map((p: any) => p.id));
   const byProp: Record<string, any[]> = {};
   allTenants.forEach((t: any) => { (byProp[t.property_id] ||= []).push(t); });
   const properties = (propsRaw || []).map((p: any) => effectiveVatProperty({ ...p, tenants: byProp[p.id] || [] }, (profile as any).vat_number || null));

@@ -14,7 +14,7 @@ export async function fetchAllRows<T = any>(
   select: string,
   shape: (q: any) => any = (q) => q,
   page = 1000,
-  hardCap = 50000,
+  hardCap = 150000,
 ): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += page) {
@@ -27,6 +27,24 @@ export async function fetchAllRows<T = any>(
     out.push(...((data || []) as T[]));
     if (!data || data.length < page) break;
     if (out.length >= hardCap) throw new Error(`${table}: أكثر من ${hardCap} صفّ — تجاوز حدّ التحميل`);
+  }
+  return out;
+}
+
+/**
+ * (محاكاة 50 مكتبًا × 15 سنة — 24 ديسمبر 2026) جلب صفوف عقارات بعينها على دفعات من المعرّفات.
+ * بلا تصفية كانت القاعدة تمرّ على وحدات كل المكاتب وتُسقطها بالصلاحيات صفًّا صفًّا (≈600ms
+ * تكبر مع نمو المنصة). التقسيم إلى 120 معرّفًا يُبقي الرابط قصيرًا مهما كثرت العقارات.
+ */
+export async function fetchRowsByIds<T = any>(
+  db: SupabaseClient, table: string, select: string, column: string, ids: string[],
+  shape: (q: any) => any = (q) => q,
+): Promise<T[]> {
+  const out: T[] = [];
+  const uniq = Array.from(new Set(ids.filter(Boolean)));
+  for (let i = 0; i < uniq.length; i += 120) {
+    const part = uniq.slice(i, i + 120);
+    out.push(...(await fetchAllRows<T>(db, table, select, (q) => shape(q.in(column, part)))));
   }
   return out;
 }

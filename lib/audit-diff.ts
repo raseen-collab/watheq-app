@@ -28,7 +28,7 @@ const TENANT_FIELDS: Record<string, string> = {
   rent_amount: "الإيجار", payment_frequency: "دورة السداد", contract_start: "بداية العقد",
   contract_periods: "عدد الدفعات", first_due: "أول استحقاق", calendar: "التقويم",
   carried_debt: "المتأخرات السابقة", status: "الحالة", move_out_date: "تاريخ الإخلاء",
-  last_installment: "الدفعة الأخيرة", contract_no: "رقم عقد إيجار",
+  last_installment: "الدفعة الأخيرة", contract_no: "رقم عقد إيجار", contract_end: "نهاية العقد",
   litigation: "رفع للتنفيذ", unit_type: "نوع الوحدة", deposit_amount: "مبلغ الضمان",
 };
 const PROPERTY_FIELDS: Record<string, string> = {
@@ -56,7 +56,7 @@ function show(field: string, v: any): string {
 }
 
 export type AuditLine = {
-  id: string; at: string; actor: string | null; kind: "add" | "edit" | "delete";
+  id: string; at: string; actor: string | null; kind: "add" | "edit" | "delete"; rowId?: string | null;
   table: "tenants" | "properties"; who: string;      // اسم المستأجر أو العقار وقت التعديل
   unit: string | null; propertyId: string | null;
   changes: { label: string; from: string; to: string }[];
@@ -71,7 +71,7 @@ export function auditLine(r: AuditRow, current?: CurrentRow | null): AuditLine |
   const o = r.old_row || {}; const n = r.new_row || {};
   const base = r.op === "DELETE" ? o : n;
   const line: AuditLine = {
-    id: String(r.id), at: r.at, actor: r.actor, table: tbl,
+    id: String(r.id), at: r.at, actor: r.actor, table: tbl, rowId: r.row_id ?? null,
     kind: r.op === "INSERT" ? "add" : r.op === "DELETE" ? "delete" : "edit",
     who: String(base.name || o.name || current?.name || "—"),
     unit: tbl === "tenants" ? (base.unit ?? o.unit ?? current?.unit ?? null) : null,
@@ -91,5 +91,28 @@ export function auditLine(r: AuditRow, current?: CurrentRow | null): AuditLine |
   return line;
 }
 
-export const auditLines = (rows: AuditRow[], current: (id: string) => CurrentRow | null | undefined = () => null) =>
-  rows.map((r) => auditLine(r, r.row_id ? current(String(r.row_id)) : null)).filter((x): x is AuditLine => !!x);
+/**
+ * (محاكاة 24 ديسمبر) إعادة التأجير والتجديد يكتبان الحقول بعدة أوامر في المعاملة نفسها —
+ * فتصير سطرًا لكل حقل. نضمّ أسطر الصف نفسه بالتوقيت نفسه (توقيت المعاملة) في سطر واحد،
+ * تحت أقدم اسم (اسم من كان قبل التعديل).
+ */
+export function auditLines(rows: AuditRow[], current: (id: string) => CurrentRow | null | undefined = () => null): AuditLine[] {
+  const out: AuditLine[] = [];
+  const byKey = new Map<string, AuditLine>();
+  for (const r of rows) {
+    const l = auditLine(r, r.row_id ? current(String(r.row_id)) : null);
+    if (!l) continue;
+    const key = l.kind === "edit" && l.rowId ? `${l.table}|${l.rowId}|${l.at}` : null;
+    const prev = key ? byKey.get(key) : undefined;
+    if (prev) {
+      // الصفوف مرتّبة من الأحدث: السطر اللاحق في القائمة أقدم — اسمه ووحدته هما «قبل»
+      for (const c of l.changes) if (!prev.changes.some((x) => x.label === c.label)) prev.changes.unshift(c);
+      const oldName = l.changes.find((c) => c.label === "الاسم")?.from;
+      if (oldName && oldName !== "فارغ") prev.who = oldName;
+      continue;
+    }
+    if (key) byKey.set(key, l);
+    out.push(l);
+  }
+  return out;
+}

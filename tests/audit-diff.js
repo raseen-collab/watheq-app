@@ -44,5 +44,16 @@ t("auditLines يُسقط العدّاد", L.length === 1 && L[0].who === "وصا
 l = auditLine(U({ name: "وصال", unit: "6", phone: "05", rent_amount: 955, status: "vacated" }, { unit: "1" }), null);
 t("old كامل/new جزئي: سطر واحد", l && l.changes.length === 1 && l.changes[0].label === "رقم الوحدة" && l.who === "وصال" && l.unit === "6");
 t("old كامل/new عدّاد فقط: لا سطر", auditLine(U({ name: "وصال", paid_periods: 0 }, { paid_periods: 4 }), null) === null);
+/* ضمّ أسطر الصف نفسه بالتوقيت نفسه (إعادة التأجير تكتب حقلًا حقلًا) */
+{ const at = "2026-12-01T10:00:00Z"; const base = { table_name: "tenants", row_id: "T9", op: "UPDATE", actor: "A", at };
+  const L2 = auditLines([
+    { ...base, id: 3, old_row: { name: "سعد", unit: "5", phone: "050" }, new_row: { phone: "055" } },
+    { ...base, id: 2, old_row: { name: "سعد", unit: "5", rent_amount: 900 }, new_row: { rent_amount: 1000 } },
+    { ...base, id: 1, old_row: { name: "سعد", unit: "5" }, new_row: { name: "خالد" } },
+    { ...base, id: 0, at: "2026-11-01T10:00:00Z", old_row: { name: "سعد", unit: "5" }, new_row: { unit: "6" } },
+  ]);
+  t("ضمّ: سطران فقط", L2.length === 2);
+  t("ضمّ: الأول فيه 3 تغييرات تحت الاسم القديم", L2[0].changes.length === 3 && L2[0].who === "سعد");
+  t("ضمّ: توقيت مختلف منفصل", L2[1].changes[0].label === "رقم الوحدة"); }
 console.log(`audit-diff: ${ok} ✓  ${bad} ✗`);
 if (bad) process.exit(1);
