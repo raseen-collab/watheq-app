@@ -126,5 +126,17 @@ t("huge amount → null", E.parseEjarSms("سداد المستأجر مبلغ ب�
 t("garbage bank → nulls", (() => { const r = E.parseBankSms("؟؟؟"); return r.amount === null && r.receivedOn === null && !r.fromEjar; })());
 t("empty input safe", E.parseEjarSms("").amount === null && E.parseBankSms("").amount === null);
 
+/* (25 ديسمبر) رقم العملية من رسالة ملصوقة */
+const R = E.extractTransferRef;
+t("ref: رقم العملية", R("حوالة صادرة محلية\nمبلغ SAR 1500\nرقم العملية: 2635912345\nفي 20/12/26") === "2635912345");
+t("ref: الرقم المرجعي", R("الرقم المرجعي 99887766A") === "99887766A");
+t("ref: المرجع FT", R("المرجع: FT26359ABC12") === "FT26359ABC12");
+t("ref: Ref No", R("Transfer SAR 200 Ref No. 1234-5678") === "1234-5678");
+t("ref: FT standalone", R("حوالة واردة FT2635900112233 من فلان") === "FT2635900112233");
+t("ref: Arabic digits", R("رقم الحوالة: ٤٥٦٧٨٩١٢") === "45678912");
+t("ref: none in plain al-rajhi msg", R("حوالة صادرة داخلية ب 4500 SAR\nل0110* عزام عون\nمن2507* مكتب الأولى\n15/12/26 15:31") === null);
+t("ref: not a word after مرجع", R("مرجع الحوالة سيصلك لاحقًا") === null);
+t("ref: empty", R("") === null && R(null) === null);
+
 console.log(`ejar-sms: ${ok} ✓ · ${bad} ✗`);
 process.exit(bad ? 1 : 0);

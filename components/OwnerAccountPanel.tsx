@@ -8,6 +8,7 @@ import { officeId } from "@/lib/office";
 import { openDoc, ownerTransferVoucherHTML, type OwnerAccountBlock } from "@/lib/documents";
 import { ownerKeyOf, type OwnerOpening, type OwnerTransfer } from "@/lib/owner-account";
 import { friendlyError } from "@/lib/friendlyError";
+import { TransferNote, LEDGER_NOTE_MAX } from "@/components/TransferNote";
 import { today } from "@/lib/utils";
 import { wqConfirm } from "@/lib/confirm";
 
@@ -170,7 +171,8 @@ export default function OwnerAccountPanel({ supabase, owner, issuer, state, load
               <input className="fld" placeholder="رقم الحوالة/المرجع" maxLength={80} value={reference} onChange={(e) => setReference(e.target.value)} />
             </div>
           )}
-          <input className="fld" placeholder="ملاحظة (اختياري)" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+          <TransferNote value={note} max={LEDGER_NOTE_MAX} onChange={setNote} refValue={reference} onRef={setReference}
+            placeholder="ملاحظة (اختياري) — أو الصق رسالة التحويل للمالك كاملة" ariaLabel="ملاحظة" />
           {amount && !amtOk && <p className="text-late text-xs">اكتب مبلغًا صحيحًا (حتى منزلتين عشريتين).</p>}
           {!dateOk && <p className="text-late text-xs">التاريخ لا يكون في المستقبل.</p>}
           <div className="flex gap-2">

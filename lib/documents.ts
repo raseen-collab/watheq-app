@@ -4227,7 +4227,7 @@ ${header("سند صرف", e.voucher_no || "—", issuer, e.spent_on)}
   <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
   <div class="r"><span>المبلغ بالحروف</span><span>${riyalsInWords(amount)}</span></div>
   <div class="r"><span>البند</span><span>${catLabel(e.category)}</span></div>
-  ${e.note ? `<div class="r"><span>البيان</span><span style="overflow-wrap:anywhere">${e.note}</span></div>` : ""}
+  ${e.note ? `<div class="r"><span>البيان</span><span style="overflow-wrap:anywhere;white-space:pre-line">${e.note}</span></div>` : ""}
   ${e.vendor ? `<div class="r"><span>المورّد</span><span>${e.vendor}</span></div>` : ""}
   ${e.invoice_no ? `<div class="r"><span>رقم الفاتورة</span><span dir="ltr">${e.invoice_no}</span></div>` : ""}
   <div class="r"><span>مصدر الصرف</span><span>${PAID_BY[String(e.paid_by || "collections")] || PAID_BY.collections}${isBillable(e) ? (p.owner_name ? ` — يُخصم من صافي ${p.owner_name}` : " — يُخصم من صافي المالك") : " — على المكتب"}</span></div>
@@ -4282,7 +4282,7 @@ ${header(title, r.doc_no || "—", issuer, r.entry_on)}
   ${applied ? "" : `<div class="r"><span>طريقة ${incoming ? "الدفع" : "الصرف"}</span><span>${methodAr(r.method)}</span></div>`}
   ${r.reference ? `<div class="r"><span>المرجع</span><span dir="ltr">${r.reference}</span></div>` : ""}
   <div class="r"><span>البيان</span><span style="overflow-wrap:anywhere">${statement}</span></div>
-  ${r.note ? `<div class="r"><span>ملاحظة</span><span style="overflow-wrap:anywhere">${r.note}</span></div>` : ""}
+  ${r.note ? `<div class="r"><span>ملاحظة</span><span style="overflow-wrap:anywhere;white-space:pre-line">${r.note}</span></div>` : ""}
 </div>
 
 <div class="note">مبلغ أمانة — ليس إيجارًا ولا يُحتسب من الأجرة${isDepositKind(r.kind) ? "" : "، ويُسدَّد به المستحق لجهة الخدمة"}.</div>

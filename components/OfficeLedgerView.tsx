@@ -2,6 +2,7 @@
 import MonthField from "@/components/MonthField";
 import { wqConfirm } from "@/lib/confirm";
 import { friendlyError } from "@/lib/friendlyError";
+import { TransferNote, LEDGER_NOTE_MAX } from "@/components/TransferNote";
 /**
  * 📒 دفتر حسابات المكتب (schema-v84) — دخل المكتب ومصروفاته وصافيه، منفصلًا عن حساب المالك.
  *
@@ -468,14 +469,17 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
             {d.property_id && <input className="fld !w-24" value={d.unit} maxLength={40} onChange={(e) => setD({ ...d, unit: e.target.value })} placeholder="الوحدة" title="رقم الوحدة — اختياري" />}
           </div></label>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">{kind === "income" ? "من (الطرف الدافع)" : "لمن (المستفيد)"} <span className="text-muted text-xs font-normal">— اختياري</span></span>
           <input className="fld disabled:opacity-60" value={d.party} maxLength={160} disabled={!!docNo} onChange={(e) => setD({ ...d, party: e.target.value })} placeholder={kind === "income" ? "اسم المستأجر أو المالك" : "اسم الجهة"} /></label>
-        <label className="block"><span className="block text-sm font-semibold mb-1">البيان <span className="text-muted text-xs font-normal">— اختياري</span></span>
-          <input className="fld" value={d.note} maxLength={300} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder={kind === "income" ? "سعي تأجير شقة 3" : "إيجار المكتب — نوفمبر"} /></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">مرجع <span className="text-muted text-xs font-normal">— رقم عقد/فاتورة/حوالة</span></span>
-          <input className="fld" value={d.reference} maxLength={80} onChange={(e) => setD({ ...d, reference: e.target.value })} /></label>
+          <input className="fld" dir="ltr" value={d.reference} maxLength={80} onChange={(e) => setD({ ...d, reference: e.target.value })} /></label>
       </div>
+      {/* (25 ديسمبر — مكتب الأولى) البيان سطر كامل متعدد الأسطر: تُلصق فيه رسالة التحويل كما هي، ويُستخرج رقم العملية للمرجع */}
+      <label className="block"><span className="block text-sm font-semibold mb-1">البيان / نص رسالة التحويل <span className="text-muted text-xs font-normal">— اختياري، يُطبع في السند</span></span>
+        <TransferNote value={d.note || ""} max={LEDGER_NOTE_MAX} onChange={(v) => setD((x: any) => ({ ...x, note: v }))}
+          refValue={d.reference} onRef={(r) => setD((x: any) => ({ ...x, reference: r }))}
+          placeholder={kind === "income" ? "سعي تأجير شقة 3 — أو الصق رسالة التحويل كاملة" : "إيجار المكتب — نوفمبر — أو الصق رسالة التحويل كاملة"} /></label>
       <div className="flex gap-2 justify-end">
         <button className="btn btn-ghost text-sm" onClick={onCancel} disabled={busy}>إلغاء</button>
         <button className="btn btn-gold text-sm" disabled={!ready || busy} onClick={() => onSave({

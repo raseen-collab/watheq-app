@@ -174,3 +174,17 @@ export function matchBank(bank: { amount: number; receivedOn: string | null }, p
   walk(0, 0, []);
   return { exact: [], combos };
 }
+
+/**
+ * (25 ديسمبر 2026 — طلب مكتب الأولى) رقم العملية / المرجع من رسالة تحويل ملصوقة،
+ * ليُملأ حقل «المرجع» تلقائيًّا ولا يضيع آخر الرسالة. يرجع null إن لم يجد رقمًا واضحًا —
+ * لا نخمّن رقم حساب أو جوال أو عقد.
+ */
+export function extractTransferRef(text: string): string | null {
+  const s = latinDigits(String(text || "")).replace(/[\u200e\u200f\u202a-\u202e]/g, "");
+  const LBL = "(?:الرقم\\s*المرجعي|رقم\\s*مرجعي|رقم\\s*المرجع|المرجع|مرجع|رقم\\s*العملية|رقم\\s*العمليه|رقم\\s*الحوالة|رقم\\s*الحواله|رقم\\s*التحويل|رقم\\s*العملية\\s*المرجعي|Reference\\s*(?:No\\.?|Number)?|Ref\\.?\\s*(?:No\\.?)?|Transaction\\s*(?:ID|No\\.?)|RRN)";
+  const m = s.match(new RegExp(LBL + "\\s*[:：#.\\-]?\\s*([A-Za-z0-9][A-Za-z0-9\\-/]{3,39})", "i"));
+  if (m && /\d/.test(m[1])) return m[1].replace(/[\-/]+$/, "");
+  const ft = s.match(/(?<![A-Za-z0-9])(FT[A-Z0-9]{8,24})(?![A-Za-z0-9])/);
+  return ft ? ft[1] : null;
+}

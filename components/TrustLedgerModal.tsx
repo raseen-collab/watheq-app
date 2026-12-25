@@ -1,5 +1,6 @@
 "use client";
 import { wqConfirm } from "@/lib/confirm";
+import { TransferNote, LEDGER_NOTE_MAX } from "@/components/TransferNote";
 import { systemGap } from "@/lib/friendlyError";
 /**
  * 🛡️ الأمانات — تأمين المستأجرين وحصص العدادات المشتركة (schema-v87).
@@ -399,7 +400,9 @@ function TrustForm({ kind, tenants, propertyType, busy, meterHints, defaultTenan
         <label className="block"><span className="block text-xs font-semibold mb-1">المرجع <span className="font-normal text-muted">— اختياري</span></span>
           <input className="fld" dir="ltr" value={d.reference} onChange={(e) => set({ reference: e.target.value })} maxLength={80} /></label>
         <label className="block sm:col-span-2"><span className="block text-xs font-semibold mb-1">ملاحظة <span className="font-normal text-muted">— اختياري</span></span>
-          <input className="fld" value={d.note} onChange={(e) => set({ note: e.target.value })} maxLength={300} placeholder={kind === "deposit_out" ? "مثل: خُصم 500 ريال إصلاح باب" : ""} /></label>
+          <TransferNote value={d.note || ""} max={LEDGER_NOTE_MAX} onChange={(v) => set({ note: v })}
+            refValue={d.reference} onRef={(r) => set({ reference: r })}
+            placeholder={kind === "deposit_out" ? "مثل: خُصم 500 ريال إصلاح باب — أو الصق رسالة التحويل" : "اختياري — الصق رسالة التحويل كاملة"} /></label>
       </div>
       <div className="flex gap-2 mt-3">
         <button className="btn btn-gold text-sm" disabled={busy} onClick={() => onSave(d)}>حفظ وإصدار السند</button>
@@ -429,7 +432,7 @@ function TrustEdit({ r, busy, onSave, onCancel }: {
       {util && <label className="block"><span className="block text-xs font-semibold mb-1">فترة الفاتورة</span>
         <input className="fld" value={p.bill_period} maxLength={40} onChange={(e) => set({ bill_period: e.target.value })} /></label>}
       <label className={`block ${util ? "" : "sm:col-span-2"}`}><span className="block text-xs font-semibold mb-1">ملاحظة</span>
-        <input className="fld" value={p.note} maxLength={300} onChange={(e) => set({ note: e.target.value })} /></label>
+        <TransferNote value={p.note || ""} max={LEDGER_NOTE_MAX} onChange={(v) => set({ note: v })} refValue={p.reference} onRef={(r) => set({ reference: r })} /></label>
       <div className="flex gap-1 sm:col-span-3">
         <button className="btn btn-primary text-xs" disabled={busy} onClick={() => onSave(p)}>حفظ</button>
         <button className="btn btn-ghost text-xs" onClick={onCancel}>إلغاء</button>

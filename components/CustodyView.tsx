@@ -13,6 +13,7 @@ import { arDate, openDoc, custodyReportHTML, custodyVoucherHTML } from "@/lib/do
 import { EXPENSE_CATS, catIcon, type ExpenseCategory } from "@/lib/expenses";
 import { summarize, spendLabel, validateEntry, normAmount, KIND_LABEL, METHOD_LABEL, type CustodyFund, type CustodyEntry, type CustodyKind } from "@/lib/custody";
 import { friendlyError, systemGap } from "@/lib/friendlyError";
+import { TransferNote, LEDGER_NOTE_MAX } from "@/components/TransferNote";
 import { wqConfirm } from "@/lib/confirm";
 import DateField from "@/components/DateField";
 
@@ -324,7 +325,8 @@ function NewFundForm({ props, givers, busy, onCancel, onSave }: {
           </select>
           <input className="fld" maxLength={80} value={d.reference} onChange={(e) => setD({ ...d, reference: e.target.value })} placeholder="رقم الحوالة/المرجع" />
         </div>
-        <input className="fld" maxLength={300} value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder="ملاحظة (اختياري) — الغرض من العهدة" />
+        <TransferNote value={d.note || ""} max={LEDGER_NOTE_MAX} onChange={(v) => setD((x: any) => ({ ...x, note: v }))}
+          refValue={d.reference} onRef={(r) => setD((x: any) => ({ ...x, reference: r }))} placeholder="ملاحظة (اختياري) — الغرض من العهدة، أو الصق رسالة التحويل" ariaLabel="ملاحظة" />
       </div>
       {d.amount && bad && <p className="text-late text-xs">{bad}</p>}
       <div className="flex gap-2 justify-end">
@@ -396,8 +398,9 @@ function EntryForm({ kind, fund, props, remaining, busy, onCancel, onSave }: {
           <input className="fld" maxLength={80} value={d.reference} onChange={(e) => setD({ ...d, reference: e.target.value })} placeholder="رقم الحوالة/المرجع" />
         </div>
       )}
-      <input className="fld" maxLength={300} value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })}
-        placeholder={kind === "spend" ? "البيان: تغيير خلاط مطبخ، تنظيف خزان…" : "ملاحظة (اختياري)"} />
+      <TransferNote value={d.note || ""} max={LEDGER_NOTE_MAX} onChange={(v) => setD((x: any) => ({ ...x, note: v }))}
+        refValue={d.reference} onRef={(r) => setD((x: any) => ({ ...x, reference: r }))}
+        placeholder={kind === "spend" ? "البيان: تغيير خلاط مطبخ، تنظيف خزان… — أو الصق رسالة التحويل" : "ملاحظة (اختياري) — أو الصق رسالة التحويل"} ariaLabel="البيان" />
 
       {kind !== "in" && (
         <p className={`text-[11.5px] leading-relaxed rounded-lg border p-2 ${exceeds ? "border-[#EAD9A8] bg-[#FDF6E3] text-[#7a5c12]" : "border-line bg-white text-muted"}`}>

@@ -1,6 +1,7 @@
 "use client";
 import { withUnitWord } from "@/lib/domain";
 import { wqConfirm } from "@/lib/confirm";
+import { TransferNote } from "@/components/TransferNote";
 import { friendlyError, systemGap } from "@/lib/friendlyError";
 import { LIMIT_MSG, atLimit, type LimitsWire } from "@/lib/entitlements";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -4272,10 +4273,9 @@ function PaymentModal({ tenant, unitWord, onClose, onSubmit, st, recent = null, 
           ويُطبع في سند القبض. البحث في «كل العقارات» يجد السند بأي جزء منها. */}
       <div className="mt-3">
         <Field label="ملاحظة / نص رسالة التحويل" hint={tgt === "carried" ? "سداد الدين يُحفظ بملاحظة «سداد دين مرحَّل»" : tgt === "both" ? "تُحفظ على جزء الأقساط" : "اختياري — الصق رسالة البنك كاملة، تظهر في سند القبض"}>
-          <textarea className="fld min-h-[72px] leading-relaxed" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)}
+          <TransferNote value={note} max={1000} minRows={3} onChange={setNote} refValue={reference} onRef={setReference}
             placeholder="سداد شهر رجب — أو الصق رسالة التحويل: «حوالة واردة 1,500 ر.س من … مرجع …»" />
         </Field>
-        {note.length > 800 && <div className="text-[11px] text-muted mt-1 tabular-nums">{note.length} / 1000</div>}
       </div>
 
       {tgt && tgt !== "rent" && entered > 0 && (

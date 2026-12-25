@@ -1,6 +1,7 @@
 "use client";
 import MonthField from "@/components/MonthField";
 import { wqConfirm } from "@/lib/confirm";
+import { TransferNote } from "@/components/TransferNote";
 /**
  * 💸 مصروفات العقار — ما دفعه المكتب نيابة عن المالك (سباك، فواتير،
  * رسوم…). هذه الأرقام هي النصف الثاني من تقرير المالك: بدونها يعرف
@@ -347,7 +348,9 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                   <span className="text-lg" aria-hidden>{catIcon(x.category)}</span>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold">{catLabel(x.category)}{x.unit ? ` — ${unitWord} ${x.unit}` : ""}</div>
-                    <div className="text-xs text-muted">{arDate(x.spent_on)}{x.note ? ` · ${x.note}` : ""}{(x as any).recurring_id ? " · 🔁 شهري" : ""}{x.status === "due" ? " · مستحقة لم تُدفع" : ""}</div>
+                    <div className="text-xs text-muted">{arDate(x.spent_on)}{(x as any).recurring_id ? " · 🔁 شهري" : ""}{x.status === "due" ? " · مستحقة لم تُدفع" : ""}</div>
+                    {/* (25 ديسمبر — مكتب الأولى) الملاحظة بأسطرها كما لُصقت — كانت تُدمج في سطر واحد بعد التاريخ */}
+                    {x.note && <div className="text-xs text-muted mt-0.5 whitespace-pre-line break-words">{x.note}</div>}
                     {x.voucher_no && (
                       <div className="text-xs text-deep mt-0.5">🧾 سند <span dir="ltr" className="font-mono">{x.voucher_no}</span>{Number((x as any).voucher_rev) > 0 ? <span className="text-late"> (معدّل)</span> : null} · المستلم: <b>{x.payee_name}</b></div>
                     )}
@@ -476,7 +479,7 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
       </label>}
 
       <label className="block"><span className="block text-sm font-semibold mb-1">{d.voucher ? "البيان" : "ملاحظة"} <span className="text-muted text-xs font-normal">— {d.voucher ? "يُطبع في السند" : "اختياري"}</span></span>
-        <textarea className="fld min-h-[64px] leading-relaxed" rows={2} maxLength={1000} value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder="إصلاح تسريب دورة مياه شقة 12 — أو الصق رسالة التحويل للفني" /></label>
+        <TransferNote value={d.note || ""} max={1000} minRows={3} onChange={(v) => setD((x: any) => ({ ...x, note: v }))} placeholder="إصلاح تسريب دورة مياه شقة 12 — أو الصق رسالة التحويل للفني كاملة" /></label>
 
       {/* أمر صرف مع سند (v74): المبلغ يُسلَّم لشخص يُكتب اسمه يدويًا، ويصدر سند مرقّم للتوقيع */}
       <div className={`rounded-lg border p-3 ${d.voucher ? "border-gold bg-[#FBF1DF]" : "border-line bg-white"}`}>
