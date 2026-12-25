@@ -150,6 +150,49 @@ begin
     end if;
   end loop;
 end $seq$;`);
+/* (محاكاة 15 سنة — 24 ديسمبر 2026) عدّادات الأرقام المتسلسلة: النسخة لا تحمل ملف المكتب (profiles)
+   ولا جداول العدّادات، فكان المكتب المسترجَع يبدأ من RC-00001 ويصطدم بأول سند موجود — فتفشل كل دفعة بعدها.
+   نرفع كل عدّاد إلى أكبر رقم مسترجَع (ولا يُنقَص عدّاد أكبر). جدول/عمود غير موجود يُتخطّى. */
+out.push(`do $ctr$
+declare r record;
+begin
+  -- profiles: عمود العدّاد ← (جدول، عمود الرقم، البادئة)
+  for r in select * from (values
+      ('receipt_counter', 'payments', 'receipt_no', 'RC-'),
+      ('invoice_counter', 'invoices', 'invoice_no', 'INV-'),
+      ('office_receipt_counter', 'office_ledger', 'receipt_no', 'OR-'),
+      ('office_voucher_counter', 'office_ledger', 'voucher_no', 'OV-'),
+      ('owner_transfer_counter', 'owner_transfers', 'voucher_no', 'OT-'),
+      ('custody_counter', 'custody_entries', 'voucher_no', 'CU-')) v(ctr, tbl, col, pfx) loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = r.ctr)
+       and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = r.tbl and column_name = r.col) then
+      execute format($q$update public.profiles p set %1$I = greatest(coalesce(p.%1$I, 0), x.mx)
+        from (select user_id, max((regexp_match(%3$I, '(\\d+)$'))[1]::bigint) mx from public.%2$I
+               where %3$I like %4$L and user_id is not null group by user_id) x
+       where x.user_id = p.id and x.mx is not null$q$, r.ctr, r.tbl, r.col, r.pfx || '%');
+    end if;
+  end loop;
+  -- سندات قبض الجمعيات: عدّاد لكل جمعية
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'associations' and column_name = 'receipt_counter') then
+    update public.associations a set receipt_counter = greatest(coalesce(a.receipt_counter, 0), x.mx)
+      from (select association_id, max((regexp_match(receipt_no, '(\\d+)$'))[1]::bigint) mx from public.payments
+             where association_id is not null and receipt_no is not null group by association_id) x
+     where x.association_id = a.id and x.mx is not null;
+  end if;
+  -- سندات الصرف وسندات الأمانات: جداول عدّادات مستقلة
+  if to_regclass('public.expense_voucher_counters') is not null then
+    insert into public.expense_voucher_counters (user_id, last_no)
+    select user_id, max((regexp_match(voucher_no, '(\\d+)$'))[1]::bigint) from public.expenses
+     where voucher_no like 'PV-%' group by user_id
+    on conflict (user_id) do update set last_no = greatest(public.expense_voucher_counters.last_no, excluded.last_no);
+  end if;
+  if to_regclass('public.trust_doc_counters') is not null then
+    insert into public.trust_doc_counters (user_id, pfx, n)
+    select user_id, (regexp_match(doc_no, '^([A-Z]+-)'))[1], max((regexp_match(doc_no, '(\\d+)$'))[1]::bigint) from public.trust_ledger
+     where doc_no ~ '^[A-Z]+-\\d+$' group by 1, 2
+    on conflict (user_id, pfx) do update set n = greatest(public.trust_doc_counters.n, excluded.n);
+  end if;
+end $ctr$;`);
 out.push("commit;");
 
 /* التحقق بعد الالتزام */
