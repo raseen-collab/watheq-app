@@ -4,6 +4,8 @@
 // بديل <input type="month">: كان يظهر بلغة الجهاز («December 2026») لا بلغة التطبيق،
 // وبعض متصفحات الحاسب لا تعرضه كقائمة أصلًا. قائمتان عربيتان: الشهر والسنة.
 // القيمة كما كانت: "YYYY-MM".
+// (21 ديسمبر 2026 — الجودة) في خانة ضيقة على الجوال كان اسم الشهر يُقصّ («ينا»، «ديـ»):
+// للشهر عرض أدنى يسع أطول اسم، وتنزل السنة لسطر ثانٍ إن لم يتّسع السطر.
 // ============================================================
 const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 
@@ -27,11 +29,11 @@ export default function MonthField({ value, onChange, max, label = "الشهر",
     onChange(`${yy}-${String(mm).padStart(2, "0")}`);
   };
   return (
-    <span className={`inline-flex gap-1.5 ${className}`}>
-      <select className="fld !w-auto min-w-0 flex-1" aria-label={label} value={m} onChange={(e) => emit(y, Number(e.target.value))}>
+    <span className={`inline-flex flex-wrap gap-1.5 ${className}`}>
+      <select className="fld !w-auto min-w-[6.5rem] flex-1" aria-label={label} value={m} onChange={(e) => emit(y, Number(e.target.value))}>
         {MONTHS.map((n, i) => <option key={n} value={i + 1} disabled={!!(maxY && maxM && y === maxY && i + 1 > maxM)}>{n}</option>)}
       </select>
-      <select className="fld !w-auto" aria-label={`${label} — السنة`} value={y} onChange={(e) => emit(Number(e.target.value), m)}>
+      <select className="fld !w-auto min-w-[4.75rem] flex-1" aria-label={`${label} — السنة`} value={y} onChange={(e) => emit(Number(e.target.value), m)}>
         {years.map((k) => <option key={k} value={k}>{k}</option>)}
       </select>
     </span>
