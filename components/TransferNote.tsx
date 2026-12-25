@@ -10,7 +10,7 @@ import { useState } from "react";
 import { extractTransferRef } from "@/lib/ejar-sms";
 
 /** حدّ ملاحظة القيود المالية في القاعدة (حسابات المكتب، الأمانات، تحويلات المالك، العهد) */
-export const LEDGER_NOTE_MAX = 300;
+export const LEDGER_NOTE_MAX = 1000;
 
 export function TransferNote({
   value, onChange, max = 1000, placeholder, onRef, refValue, className = "", minRows = 2, ariaLabel,

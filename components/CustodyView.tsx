@@ -325,7 +325,7 @@ function NewFundForm({ props, givers, busy, onCancel, onSave }: {
           </select>
           <input className="fld" maxLength={80} value={d.reference} onChange={(e) => setD({ ...d, reference: e.target.value })} placeholder="رقم الحوالة/المرجع" />
         </div>
-        <TransferNote value={d.note || ""} max={LEDGER_NOTE_MAX} onChange={(v) => setD((x: any) => ({ ...x, note: v }))}
+        <TransferNote value={d.note || ""} max={300} onChange={(v) => setD((x: any) => ({ ...x, note: v }))}
           refValue={d.reference} onRef={(r) => setD((x: any) => ({ ...x, reference: r }))} placeholder="ملاحظة (اختياري) — الغرض من العهدة، أو الصق رسالة التحويل" ariaLabel="ملاحظة" />
       </div>
       {d.amount && bad && <p className="text-late text-xs">{bad}</p>}

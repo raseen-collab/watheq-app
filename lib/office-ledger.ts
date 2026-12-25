@@ -64,7 +64,7 @@ export function validateEntry(e: Partial<LedgerEntry>): string | null {
   if (!e.entry_on || !/^\d{4}-\d{2}-\d{2}$/.test(e.entry_on)) return "التاريخ مطلوب";
   /* (تدقيق 9 ديسمبر) لا قيد بتاريخ مستقبلي — مثل الأمانات (lib/trust.ts). اليوم بتوقيت الرياض */
   if (e.entry_on > ymdRiyadh()) return "التاريخ في المستقبل — سجّل القيد يوم حدوثه";
-  if (e.note && e.note.length > 300) return "البيان طويل (300 حرف كحد أقصى)";
+  if (e.note && e.note.length > 1000) return "البيان طويل (1000 حرف كحد أقصى)";
   if (e.party && e.party.length > 160) return "اسم الطرف طويل";
   return null;
 }
@@ -223,7 +223,7 @@ export function prefillFromQuery(q: URLSearchParams | Record<string, string | nu
   return {
     kind, category: cat && cats[cat] ? cat : Object.keys(cats)[0],
     amount: amount > 0 ? Math.round(amount * 100) / 100 : undefined,
-    note: (g("note") || "").slice(0, 300) || null, reference: (g("ref") || "").slice(0, 80) || null,
+    note: (g("note") || "").slice(0, 1000) || null, reference: (g("ref") || "").slice(0, 80) || null,
     property_id: g("property") || null, unit: (g("unit") || "").slice(0, 40) || null, party: (g("party") || "").slice(0, 160) || null,
   };
 }
