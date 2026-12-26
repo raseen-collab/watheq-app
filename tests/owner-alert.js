@@ -19,7 +19,7 @@ const c = M.ownerAlertText({ ...base, endDate: "2026-10-01", daysToEnd: -5, over
 ck("لا متأخرات حالية لكن دين مرحَّل", /3,000 ريال مرحَّلة/.test(c) && !/متأخرات/.test(c), c);
 
 const d = M.ownerAlertText({ ...base, endDate: "2026-10-01", daysToEnd: -5, overdue: 15000, unpaid: 5, carried: 3000, hijri: true, attempts: "3 تذكيرات واتساب" });
-ck("5 دفعات + منها مرحَّلة + هجري + المحاولات", /\(5 دفعات\)/.test(d) && /منها 3,000 ريال مرحَّلة/.test(d) && /\(3 تذكيرات واتساب\)/.test(d) && /\(.*14\d\d.*\)/.test(d), d);
+ck("5 دفعات + المرحَّل فوقها والإجمالي + هجري + المحاولات", /\(5 دفعات\)/.test(d) && /و3,000 ريال مرحَّلة من مدة سابقة، والإجمالي 18,000 ريال/.test(d) && !/منها/.test(d) && /\(3 تذكيرات واتساب\)/.test(d) && /\(.*14\d\d.*\)/.test(d), d);
 ck("11 دفعة (جمع العدد الكبير)", /\(11 دفعة\)/.test(M.ownerAlertText({ ...base, overdue: 1, unpaid: 11 })));
 
 console.log(fails.length ? `\n❌ ${fails.length} فشل` : "\n✅ owner-alert: كل الاختبارات نجحت");

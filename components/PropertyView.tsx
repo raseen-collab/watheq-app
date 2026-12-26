@@ -31,7 +31,7 @@ import { pickMsg, normLang, suggestLang, MSG_LANGS, langLabel, type MsgLang } fr
 import { unitWordEn } from "@/lib/docEn";
 import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FREQUENCIES, freqLabel, freqShort, freqMonths, periodsPerYear, customMonths, normalizeFreq, derivedEndDate, renewContract, needsRenewal, applyPayment, splitVat, isCommercial, isVacant, settleDeposit, depositPlan, type DepositPlan, unitVatApplies,
   vacancyDays, TURNOVER_CHECKLIST, defaultTermPeriods, parseDate, dueWithVat, rentWithVat, withVat, unitVat, firstDueGap, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
-import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor, unitTitle } from "@/lib/domain";
+import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor, unitTitle, unitInMsg } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
 import { whyAmount } from "@/lib/why-amount";
 import { personChanged, unitChanged, paysAr } from "@/lib/identity-edit";
@@ -2372,7 +2372,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
        البوت أُصلح بهذا سابقًا (lib/reports.ts: signer) وبقيت هذه الرسالة. */
     const who = (issuer as any)?.billing_name || orgName || active.manager || "إدارة الأملاك";
     const ul = unitWordFor(t.unit_type, active.property_type);
-    const unit = `${ul} (${t.unit || "—"})`;
+    const unit = unitInMsg(ul, t.unit);
     const v = { enabled: !!active.vat_enabled, rate: Number(active.vat_rate) || 15, inclusive: active.vat_inclusive !== false };
     const vUnit = active && unitVatApplies(t, active) ? v : { ...v, enabled: false };
     /* (تدقيق R4) الدفعة القادمة بقيمتها الفعلية: القسط الأخير المختلف بقيمته، والمسدَّد منها مقدّمًا يُذكر */
@@ -2386,7 +2386,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
     /* (24 نوفمبر 2026) النص في lib/tenant-messages بالعربي والإنجليزي — يُختار بلغة المستأجر (v105) */
     const ri: ReminderInput = {
-      tenantName: t.name, unitText: unit, unitTextEn: `${unitWordEn(t.unit_type, active.property_type)} (${t.unit || "—"})`,
+      tenantName: t.name, unitText: unit, unitTextEn: unitInMsg(unitWordEn(t.unit_type, active.property_type), t.unit),
       propertyName: active.name, hijri: t.calendar === "hijri",
       unpaid: st.unpaid, nextDueDate: st.nextDueDate, daysToNextDue: st.daysToNextDue, upcomingDate: st.upcomingDate,
       instalment: one.total, instalmentVat: one.vat, instalmentLeft: st.unpaid === 0 ? oneLeft.total : undefined, partial: st.hasPartial ? st.partial : 0,
@@ -2401,8 +2401,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   function acDripLink(t: Tenant) {
     if (!active) return "#";
     const who = (issuer as any)?.billing_name || orgName || active.manager || "إدارة الأملاك";
-    const ai = { tenantName: t.name || "", unitText: `${unitWordFor(t.unit_type, active.property_type)} (${t.unit || "—"})`,
-      unitTextEn: `${unitWordEn(t.unit_type, active.property_type)} (${t.unit || "—"})`, propertyName: active.name, days: 7, signer: who };
+    const ai = { tenantName: t.name || "", unitText: unitInMsg(unitWordFor(t.unit_type, active.property_type), t.unit),
+      unitTextEn: unitInMsg(unitWordEn(t.unit_type, active.property_type), t.unit), propertyName: active.name, days: 7, signer: who };
     return waLink(t.phone || "", pickMsg(t.msg_lang, () => acDripNoticeText(ai), () => acDripNoticeTextEn(ai)));
   }
 
@@ -2423,8 +2423,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const ni = {
       mode: "end",
       tenantName: t.name || "",
-      unitText: `${unitWordFor(t.unit_type, active.property_type)} (${t.unit || "—"})`,
-      unitTextEn: `${unitWordEn(t.unit_type, active.property_type)} (${t.unit || "—"})`,
+      unitText: unitInMsg(unitWordFor(t.unit_type, active.property_type), t.unit),
+      unitTextEn: unitInMsg(unitWordEn(t.unit_type, active.property_type), t.unit),
       propertyName: active.name,
       endDate: st.endDate, daysToEnd: st.daysToEnd,
       hijri: t.calendar === "hijri",
@@ -2460,7 +2460,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     const vUnit = unitVatApplies(t, active) ? v : { ...v, enabled: false };
     openExternal(waLink(active.owner_phone, ownerAlertText({
       ownerName: active.owner_name, tenantName: t.name || "",
-      unitText: `${unitWordFor(t.unit_type, active.property_type)} (${t.unit || "—"})`,
+      unitText: unitInMsg(unitWordFor(t.unit_type, active.property_type), t.unit),
       propertyName: active.name, endDate: st.endDate, daysToEnd: st.daysToEnd, hijri: t.calendar === "hijri",
       overdue: vUnit.enabled ? splitVat(st.amountDue, vUnit).total : st.amountDue, unpaid: st.unpaid,
       carried: Math.max(0, Number((t as any).carried_debt) || 0), signer: who,
@@ -2477,8 +2477,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     /* يُفتح واتساب أولًا وبنقرة المستخدم نفسها — بعد انتظار الشبكة يحجبه المتصفح */
     const mi = {
       tenantName: t.name || "",
-      unitText: `${unitWordFor(t.unit_type, active.property_type)} (${t.unit || "—"})`,
-      unitTextEn: `${unitWordEn(t.unit_type, active.property_type)} (${t.unit || "—"})`,
+      unitText: unitInMsg(unitWordFor(t.unit_type, active.property_type), t.unit),
+      unitTextEn: unitInMsg(unitWordEn(t.unit_type, active.property_type), t.unit),
       propertyName: active.name,
       account: String(t.elec_account || "").trim(),
       days: 7, signer: who,

@@ -202,7 +202,7 @@ select.fld{width:100%;border:1px solid #D9D1BE;border-radius:10px;padding:11px 1
 .item .h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
 .mk{display:inline-block;font-size:11px;font-weight:700;color:#137A50;margin-top:2px}
 details.more summary{cursor:pointer;font-weight:700;color:#0E3A37;min-height:44px;display:flex;align-items:center}
-.btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
 @media print{.noprint{display:none!important}body{background:#fff}.card{border-color:#ccc}}
 `;
 

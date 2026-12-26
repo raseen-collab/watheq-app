@@ -5,7 +5,7 @@
  *  ============================================================ */
 
 import { searchTenants as matchTenants } from "@/lib/tenant-search";
-import { unitTitle } from "./domain";
+import { unitTitle, unitInMsg, unitWordFor } from "./domain";
 import { productState, LIMIT_MSG } from "./entitlements";
 import { groupedLines, unitText, shortName, dueWhen, paymentsAr, contractsAr, type DigestItem } from "@/lib/digest";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -577,7 +577,7 @@ export async function buildNotice(db: DB, profile: any, tenantId: string, kind: 
     if (!phoneOk(normalizeSaudi(t.phone))) return { ok: false, text: `رقم جوال ${esc(t.name || "المستأجر")} غير صالح (${esc(t.phone)}) — صحّحه من اللوحة ثم أعد المحاولة.` };
 
     const st = contractState(t, statusWindows(prop, profile));
-    const unit = t.unit ? `الوحدة (${t.unit})` : "الوحدة";
+    const unit = unitInMsg(unitWordFor(t.unit_type, prop.property_type), t.unit);
     const who = signer(profile, prop);
     const digits = normalizeSaudi(t.phone);
     const ow = owedFor(t, prop, st, profile?.vat_number || null);
@@ -640,7 +640,7 @@ export async function buildReminder(db: DB, profile: any, contractId: string): P
       const st = contractState(t, statusWindows(prop, profile));
       const ow = owedFor(t, prop, st, profile?.vat_number || null);
       name = t.name || "المستأجر"; phone = t.phone || "";
-      unit = t.unit ? `الوحدة (${t.unit})` : "الوحدة";
+      unit = unitInMsg(unitWordFor(t.unit_type, prop.property_type), t.unit);
       who = signer(profile, prop);
       if (ow.total <= 0) {
         lines = [`تذكير ودّي بأن الدفعة القادمة عن ${unit} بعقار ${prop.name || ""} تستحق بتاريخ ${arDate(st.nextDueDate)}.`];

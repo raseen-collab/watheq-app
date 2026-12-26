@@ -315,9 +315,10 @@ export function ownerAlertText(i: OwnerAlertInput): string {
   L.push(`نفيدكم بخصوص ${where}، المستأجر: ${i.tenantName || "—"}:`);
   if (ended) L.push(`• انتهى عقد الإيجار بتاريخ ${date} ولم يُجدَّد.`);
   else if (i.endDate && (i.daysToEnd ?? 0) >= 0) L.push(`• ينتهي عقد الإيجار بتاريخ ${date}.`);
-  if (owed > 0) L.push(`• عليه متأخرات ${sar(owed)} ريال (${payCount(i.unpaid)})${carried > 0 ? `، منها ${sar(carried)} ريال مرحَّلة من مدة سابقة` : ""}.`);
+  /* (27 ديسمبر 2026) المرحَّل خارج «المتأخر» (contractState): كانت «منها» تنقص الإجمالي أمام المالك */
+  if (owed > 0) L.push(`• عليه متأخرات ${sar(owed)} ريال (${payCount(i.unpaid)})${carried > 0 ? `، و${sar(carried)} ريال مرحَّلة من مدة سابقة، والإجمالي ${sar(round2(owed + carried))} ريال` : ""}.`);
   else if (carried > 0) L.push(`• عليه ${sar(carried)} ريال مرحَّلة من مدة سابقة.`);
-  L.push(`• تواصلنا معه${i.attempts ? ` (${i.attempts})` : " أكثر من مرة"} ولم يتجاوب للسداد${ended ? " أو الإخلاء" : ""}.`);
+  L.push(`• تواصلنا معه${i.attempts ? ` (${i.attempts})` : ""} ولم يتجاوب للسداد${ended ? " أو الإخلاء" : ""}.`);
   L.push("");
   L.push(ended
     ? "نرجو توجيهكم بالخطوة التالية: الإمهال، أو التجديد بشروط جديدة، أو البدء في إجراءات الإخلاء النظامية."
