@@ -11,7 +11,7 @@ t("بلا نسخ", B.latestCopy(null, null) === null);
 t("نسخة واحدة", B.latestCopy(null, "2026-12-01") === "2026-12-01" && B.latestCopy("2026-12-01", null) === "2026-12-01");
 const h = D.collectionStatementHTML([], [{ note: "سباكة", amount: 50, spent_on: "2026-12-03", property: "عمارة أ", unit: "محل 3" }], { label: "ديسمبر", from: "2026-12-01", to: "2026-12-31" }, {});
 t("المصروف بتاريخه وعقاره", h.includes("3 ديسمبر 2026") && h.includes("عمارة أ · محل 3"));
-t("خط المستند بعد المحتوى لا قبله", h.indexOf("fonts.googleapis.com/css2") > h.indexOf("إجمالي المصروفات"));
+t("لا ملف خارجي يوقف عرض المستند، والخط من موقعنا", !/<link[^>]+stylesheet/.test(h) && !/googleapis|gstatic/.test(h) && h.includes("https://app.watheqapp.com/fonts/plex-1/arabic-400.woff2") && /font-src data: https:\/\/app\.watheqapp\.com/.test(h));
 const shell = fs.readFileSync(path.join(root, "components/BackupReminder.tsx"), "utf8");
 t("«تصدير الآن» يفتح تبويب بياناتي", shell.includes("/settings#data"));
 console.log(`audit-26dec: ${ok} ✓ · ${bad} ✗`); if (bad) process.exit(1);

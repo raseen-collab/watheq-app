@@ -5,8 +5,9 @@ const config: Config = {
     extend: {
       colors: {
         ink: "#0B211F", deep: "#0E3A37", deep2: "#0A2C2A",
-        paper: "#FBF8F1", paper2: "#F3EEE2", line: "#E4DDCD",
-        muted: "#5C6B67", gold: "#B8791F", goldSoft: "#E7C877",
+        /* (26 ديسمبر 2026) المرحلة الأولى: رمادي دافئ محايد بدل الكريمي، والبطاقات بيضاء فوقه */
+        paper: "#F2F1ED", paper2: "#EAE8E2", line: "#DDDBD3",
+        muted: "#4E5D5A", gold: "#B8791F", goldSoft: "#E7C877",
         /* ذهبي داكن للنصوص الصغيرة: #B8791F على أبيض = 3.63 (دون معيار AA)،
            وهذا 5.4 — يُستعمل لكل نصّ ذهبي أصغر من 18px */
         goldInk: "#8A5A11",
@@ -14,9 +15,10 @@ const config: Config = {
         paid: "#137A50", late: "#A5322C",
       },
       fontFamily: {
-        sans: ['"IBM Plex Sans Arabic"', "system-ui", "sans-serif"],
-        display: ['"Readex Pro"', '"IBM Plex Sans Arabic"', "sans-serif"],
+        sans: ["-apple-system", "BlinkMacSystemFont", '"IBM Plex Sans Arabic"', "system-ui", "sans-serif"],
+        display: ["-apple-system", "BlinkMacSystemFont", '"IBM Plex Sans Arabic"', "system-ui", "sans-serif"],
       },
+      borderRadius: { md: "8px", lg: "10px", xl: "14px", "2xl": "20px" },
     },
   },
   plugins: [],
