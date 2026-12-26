@@ -13,6 +13,7 @@
  * متابعة فقط: لا تغيّر دفعة ولا رقمًا ماليًّا. الدفعة نفسها تُسجَّل بالدالة المعتادة.
  * ============================================================
  */
+import { unitTitle } from "@/lib/domain";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sar, today, daysAr } from "@/lib/utils";
 import { arDate } from "@/lib/documents";
@@ -73,7 +74,7 @@ export default function EjarTransfers({ db, officeUserId, unitWord, properties, 
     const u = unitOf(r.tenant_id);
     /* (17 ديسمبر 2026) الاسم المحفوظ لحظة التسجيل أولًا: إن أُعيد تأجير الوحدة بعدها فصفّها
        يحمل اسم الجديد — وتحويل السابق المنتظر لا يُنسب له */
-    return u ? `${r.sms_name || u.t.name} — ${unitWord} ${u.t.unit || "—"} — ${u.p.name}` : (r.sms_name || "—");
+    return u ? `${r.sms_name || u.t.name} — ${unitTitle(unitWord, u.t.unit, "plain")} — ${u.p.name}` : (r.sms_name || "—");
   };
 
   const load = useCallback(async () => {
@@ -115,7 +116,7 @@ export default function EjarTransfers({ db, officeUserId, unitWord, properties, 
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
       <div className="w-full max-w-2xl bg-white rounded-2xl shadow-xl p-5 sm:p-6 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="تحويلات منصة إيجار">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -272,14 +273,14 @@ function EjarStep({ db, officeUserId, units, unitWord, rows, canAct, onRecord, o
           {futureDate && <p className="text-sm text-late">التاريخ بعد اليوم — راجعه (الرسالة تكتبه يوم/شهر/سنة).</p>}
 
           {matches.length === 1 && chosen ? (
-            <div className="text-sm bg-[#E7F3EC] border border-[#BFE0CB] rounded-xl px-3 py-2">✓ الوحدة: <b>{chosen.t.name}</b> — {unitWord} {chosen.t.unit || "—"} — {chosen.p.name}</div>
+            <div className="text-sm bg-[#E7F3EC] border border-[#BFE0CB] rounded-xl px-3 py-2">✓ الوحدة: <b>{chosen.t.name}</b> — {unitTitle(unitWord, chosen.t.unit, "plain")} — {chosen.p.name}</div>
           ) : (
             <div className="text-sm bg-paper border border-line rounded-xl px-3 py-2 space-y-2">
               <div>{matches.length > 1 ? `رقم العقد هذا مكتوب في ${matches.length} وحدات — اختر الوحدة:` : cno ? "ما لقيت وحدة برقم العقد هذا. اختر الوحدة، واكتب رقم العقد في بياناتها (⋯ ← «تعديل البيانات») حتى تُعرف تلقائيًّا المرة الجاية:" : "اختر الوحدة:"}</div>
               <select className="fld" value={pick} onChange={(e) => setPick(e.target.value)}>
                 <option value="">— اختر —</option>
                 {(matches.length > 1 ? matches : units).filter((u) => String(u.t.name || "").trim()).map((u) => (
-                  <option key={u.t.id} value={u.t.id}>{u.t.name} — {unitWord} {u.t.unit || "—"} — {u.p.name}</option>
+                  <option key={u.t.id} value={u.t.id}>{u.t.name} — {unitTitle(unitWord, u.t.unit, "plain")} — {u.p.name}</option>
                 ))}
               </select>
             </div>

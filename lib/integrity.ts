@@ -263,10 +263,11 @@ export function auditOffice(properties: P[], payments: any[] = [], expenses: any
     const inst = v.enabled ? splitVat(rent, v).total : rent;
     const reflected = num(t.paid_periods) * inst + num(t.partial_amount);
     if (trp[t.id] > reflected + Math.max(1, inst * 0.01)) {
-      push({ severity: "critical", title: "دفعات مسجّلة لا يعكسها «المسدَّد»", propertyId: p.id, propertyName: p.name, unit: t.unit, tenant: t.name,
+      push({ severity: "critical", title: "دفعات مسجّلة لا يعكسها «المسدَّد»", propertyId: p.id, propertyName: p.name, unit: t.unit, tenantId: t.id, tenantName: t.name,
+        why: "المستندات تُظهر المستأجر دافعًا والوحدة تُظهره غير دافع — فيختلف كشفه عن المتأخر في لوحتك.",
         detail: `سُجّل ${Math.round(trp[t.id]).toLocaleString("en-US")} ريال إيجارًا في مدة هذا العقد، و«المسدَّد» ${num(t.paid_periods)} دفعة (${Math.round(reflected).toLocaleString("en-US")}). `
           + `فتُظهره المستندات دافعًا وتُظهره الوحدة غير دافع — غالبًا عُدّل «مسدَّد حتى» بعد تسجيل الدفعة.`,
-        fix: "افتح الوحدة ← «تعديل البيانات» ← «مسدَّد حتى»: اختر آخر دفعة سُدّدت فعلًا. وإن كانت الدفعة خطأً فاعكسها من «سجل الدفعات»." } as any);
+        fix: "افتح الوحدة ← «تعديل البيانات» ← «مسدَّد حتى»: اختر آخر دفعة سُدّدت فعلًا. وإن كانت الدفعة خطأً فاعكسها من «سجل المدفوعات»." });
     }
   }
 

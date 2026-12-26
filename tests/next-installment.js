@@ -52,7 +52,7 @@ const all = Array.from({ length: 12 }, (_, i) => ({ id: "x" + i, tenant_id: "a",
 const prop = { id: "p1", name: "عمارة", property_type: "residential", mgmt_fee_pct: 0, tenants: [ten] };
 const col = C.buildCollection({ periodPayments: all.slice(11), allTenantPayments: all, expenses: [], tenants: [ten], properties: [prop], from: "2026-12-01", to: "2026-12-31" });
 const r12 = (col.rows || []).find((r) => r.amount === 1663);
-t("كشف التحصيل: «القسط 12» لا «إكمال»", r12 && /12/.test(r12.statement) && !/إكمال/.test(r12.statement));
+t("كشف التحصيل: «القسط الثاني عشر» لا «إكمال»", r12 && /الثاني عشر/.test(r12.statement) && !/إكمال/.test(r12.statement));
 /* قسط أخير 796: السداد الأخير 796 = القسط 12 كاملًا */
 const ten2 = { ...ten, id: "b", last_installment: 796 };
 const all2 = all.map((x, i) => ({ ...x, id: "y" + i, tenant_id: "b", amount: i === 11 ? 796 : 1667 }));

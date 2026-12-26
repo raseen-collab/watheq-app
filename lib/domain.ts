@@ -76,7 +76,7 @@ export function trialDaysLeft(endsAt?: string | null): number | null {
  */
 export function withUnitWord(word: string, unit?: string | null): string {
   const u = String(unit ?? "").trim();
-  if (!u) return `${word} —`;
   const w = String(word || "").trim();
+  if (!u) return `${w} بلا رقم`;
   return w && (u === w || u.startsWith(w + " ") || u.startsWith("ال" + w)) ? u : `${w} ${u}`.trim();
 }

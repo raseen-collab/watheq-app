@@ -150,7 +150,7 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
       <div className="w-full max-w-3xl min-w-0 bg-white rounded-2xl border border-line shadow-xl p-4 sm:p-5 max-h-[88vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         {/* الترويسة لاصقة: زرّ الإغلاق يبقى في متناول الإبهام مهما طال السجل */}
         <div className="flex items-start justify-between gap-3 mb-3 sticky top-0 bg-white z-10 shrink-0">

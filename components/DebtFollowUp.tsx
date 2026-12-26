@@ -1,4 +1,5 @@
 "use client";
+import { unitTitle } from "@/lib/domain";
 import { pastDebtMsg, pastDebtMsgEn } from "@/lib/tenant-messages";
 import { pickMsg } from "@/lib/msg-lang";
 // ============================================================
@@ -273,14 +274,14 @@ export default function DebtFollowUp({ properties, orgName, onClose, db, officeV
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 grid place-items-center p-3" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 bg-black/45 grid place-items-center p-3" onClick={onClose}>
       <div className="bg-paper rounded-2xl border border-line w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="bg-deep text-[#EAF1EE] px-5 py-3 flex items-center justify-between">
           <div>
             <div className="font-display font-bold text-goldSoft">💼 المتأخرات السابقة</div>
             <div className="text-[11px] opacity-75">مبالغ على مستأجرين سابقين أو من عقود منتهية — مرتّبة بالأقدم</div>
           </div>
-          <button className="text-sm opacity-80 hover:opacity-100" onClick={onClose}>إغلاق ✕</button>
+          <button className="text-sm opacity-95 hover:opacity-100" onClick={onClose}>إغلاق ✕</button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3">
@@ -306,7 +307,7 @@ export default function DebtFollowUp({ properties, orgName, onClose, db, officeV
               className={`text-xs px-3 py-1.5 rounded-full border ${filter === k ? "bg-deep text-goldSoft border-deep" : "border-line text-muted hover:text-deep"}`}>{l}</button>
           ))}
           {properties.length > 1 && (
-            <select className="fld !w-auto !py-1 text-xs ms-auto" value={prop} onChange={(e) => setProp(e.target.value)}>
+            <select aria-label="العقار" className="fld !w-auto !py-1 text-xs ms-auto" value={prop} onChange={(e) => setProp(e.target.value)}>
               <option value="">كل العقارات</option>
               {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
@@ -337,7 +338,7 @@ export default function DebtFollowUp({ properties, orgName, onClose, db, officeV
                             {r.source === "past" && <span className="ms-1 text-[11px] text-muted">· مستأجر سابق{r.legacyFlag ? " (بلا جوال محفوظ)" : ""}</span>}
                           </div>
                           <div className="text-[11px] text-muted mt-0.5">
-                            {r.property_name}{r.unit ? ` · وحدة ${r.unit}` : ""}
+                            {r.property_name}{r.unit ? ` · ${unitTitle("وحدة", r.unit, "plain")}` : ""}
                             {r.debt_since ? <> · نشأ {r.debt_since} <span className={age.tone}>(منذ {age.txt})</span></> : " · بلا تاريخ نشوء"}
                           </div>
                           {r.debt_note && <div className="text-xs text-ink mt-1.5 bg-paper rounded-lg px-2.5 py-1.5">{r.debt_note}</div>}

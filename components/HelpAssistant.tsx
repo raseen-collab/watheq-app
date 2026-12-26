@@ -214,7 +214,7 @@ export default function HelpAssistant() {
           <div className="font-display font-bold text-goldSoft text-sm">{view === "support" ? "الدعم الفني" : "مساعد وثيق"}</div>
           <div className="text-[11px] opacity-75">{view === "support" ? "نرد عليك هنا داخل وثيق" : "اسأل عن أي شيء في المنصة"}</div>
         </div>
-        <button className="text-sm opacity-80 hover:opacity-100 min-w-[44px] min-h-[44px] -m-2 grid place-items-center" onClick={() => setOpen(false)} aria-label="إغلاق المساعدة">✕</button>
+        <button className="text-sm opacity-95 hover:opacity-100 min-w-[44px] min-h-[44px] -m-2 grid place-items-center" onClick={() => setOpen(false)} aria-label="إغلاق المساعدة">✕</button>
       </div>
 
       <div className="flex border-b border-line text-xs font-semibold shrink-0" role="tablist">

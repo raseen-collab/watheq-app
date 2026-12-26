@@ -17,6 +17,7 @@
 // دوال نقية بلا شبكة: تستدعيها الصفحة ومهمة الملخّص اليومي، وتختبرها tests/monthly-review.js.
 // ============================================================
 
+import { unitTitle } from "./domain";
 import { auditOffice, groupFindings } from "./integrity";
 import { contractState, isVacant, unitVatApplies, splitVat, installmentsSum, defaultTermPeriods, type Frequency, type VatSettings } from "./contracts";
 import { nearMissAmount, contractRemaining, statusWindows } from "./contract-state";
@@ -163,13 +164,13 @@ function dataItems(props: any[], payments: any[], expenses: any[], past: any[], 
     .filter((f) => !(f.title === OVER_CONTRACT_TITLE && f.tenantId && overTenants.has(String(f.tenantId))));
   return groupFindings(findings).map((g) => {
     const n = g.items.length, f = g.items[0];
-    const place = (x: any) => [x.propertyName, x.unit ? `وحدة ${x.unit}` : "", x.tenantName].filter(Boolean).join(" · ");
+    const place = (x: any) => [x.propertyName, x.unit ? `${unitTitle("وحدة", x.unit, "plain")}` : "", x.tenantName].filter(Boolean).join(" · ");
     const sig = g.items.map((x) => `${x.id}|${x.detail || ""}|${x.title}`).sort().join(";");
     return {
       key: `d:${fp(g.key)}:${fp(sig)}`,
       severity: g.severity as ReviewSeverity,
       title: n === 1 ? f.title : `${g.title.replace(/#/g, "…")} — ${countAr(n, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}`,
-      detail: n === 1 ? [place(f), f.detail || f.why].filter(Boolean).join(" — ") : `${g.why} ما تفعله: ${g.fix}`,
+      detail: n === 1 ? [place(f), f.detail || f.why].filter(Boolean).join(" — ") : [g.why, g.fix ? `ما تفعله: ${g.fix}` : ""].filter(Boolean).join(" "),
       propertyId: n === 1 ? f.propertyId : undefined,
       tenantId: n === 1 ? f.tenantId : undefined,
       fix: n === 1 && f.propertyId ? { label: "افتح الوحدة", href: unitHref(f.propertyId, f.unit) } : { label: "افتح فحص البيانات", href: "/dashboard/health" },
@@ -366,7 +367,7 @@ function staleItems(props: any[], payments: any[], todayISO: string, snooze: Rec
     key: `s:${t.id}:${fp(`${num(t.paid_periods)}|${num(t.partial_amount)}|${num(t.carried_debt)}|${num(t.rent_amount)}|${day(t.contract_start)}`)}`,
     severity: "warn" as const,
     title: `لا دفعة منذ 3 أشهر وعليه متأخر — ${t.name || "مستأجر"}`,
-    detail: `${p.name} · وحدة ${t.unit || "—"} — متأخر ${sar(st.amountDue)} ريال (${countAr(st.unpaid, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}). فعلًا لم يدفع، أم استلمت ولم تسجّل؟`,
+    detail: `${p.name} · ${unitTitle("وحدة", t.unit, "plain")} — متأخر ${sar(st.amountDue)} ريال (${countAr(st.unpaid, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}). فعلًا لم يدفع، أم استلمت ولم تسجّل؟`,
     propertyId: p.id, tenantId: t.id,
     fix: { label: "سجّل الدفعة", href: unitHref(p.id, t.unit) },
   }));

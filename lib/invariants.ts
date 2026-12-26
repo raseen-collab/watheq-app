@@ -1,3 +1,4 @@
+import { unitTitle } from "./domain";
 /**
  * فحص السلامة الليلي — صياغة نتيجة watheq_invariants() (schema-v142) سطورًا لنبض الصباح.
  *
@@ -51,7 +52,7 @@ export function invariantLines(rows: InvariantRow[] | null | undefined, orgOf: (
   for (const [k, list] of by) {
     L.push(`• <b>${esc(INVARIANT_TITLES[k] || k)}</b> (${list.length})`);
     for (const r of list.slice(0, maxPerCheck)) {
-      const where = [r.office ? orgOf(String(r.office)) || "مكتب" : null, r.property, r.unit ? `وحدة ${r.unit}` : null]
+      const where = [r.office ? orgOf(String(r.office)) || "مكتب" : null, r.property, r.unit ? `${unitTitle("وحدة", r.unit, "plain")}` : null]
         .filter(Boolean).map(esc).join(" — ");
       L.push(`   ◦ ${where ? `${where}: ` : ""}${esc(r.detail || "")}`);
     }

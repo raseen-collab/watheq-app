@@ -118,7 +118,7 @@ export default function OwnerLinkModal({ propertyId, propertyName, ownerPhoneHin
     `السلام عليكم، هذا رابط تقرير عقارك «${propertyName}» — يعرض التحصيل والمصروفات والصافي محدّثًا أولًا بأول:\n${urlOf(t)}`;
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
       <div className="w-full max-w-2xl bg-white rounded-2xl shadow-xl p-6 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>

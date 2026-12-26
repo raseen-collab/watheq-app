@@ -34,8 +34,8 @@ export type CollectionRowX = {
   _from?: number; _to?: number; _kind?: "rent" | "carried" | "past" | "old_term" | "adjust";
 };
 
-const ORD = ["", "الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر"];
-const ord = (n: number) => (n <= 10 ? `القسط ${ORD[n]}` : `القسط ${n}`);
+const ORD = ["", "الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر", "الحادي عشر", "الثاني عشر"];
+const ord = (n: number) => (ORD[n] ? `القسط ${ORD[n]}` : `القسط رقم ${n}`);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const sarF = (n: number) => { const v = Math.abs(Number(n) || 0); return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 const inTerm = (x: any, t: any) => {
@@ -122,7 +122,7 @@ export function buildCollection(input: {
 
   // ── المصروفات والصافي بمعادلة تقرير المالك، لكل عقار ثم المجموع ──
   const billable = (expenses || []).filter((e: any) => e.billable !== false);
-  const expRows = billable.map((e: any) => ({ note: e.note, category: e.category, amount: Number(e.amount) || 0 }));
+  const expRows = billable.map((e: any) => ({ note: e.note, category: e.category, amount: Number(e.amount) || 0, spent_on: e.spent_on ?? null, property: pName[e.property_id] || null, unit: e.unit ?? null }));
   const fin = { gross: 0, vat: 0, collected: 0, expenses: 0, fee: 0, feeVat: 0, net: 0, ownerPaid: 0, direct: 0, feePcts: [] as number[],
     /** (تدقيق الجزء 2 #7) المستحق لكل مالك على حدة — نطاق «كل العقارات» كان يقاصّ بين ملّاك مختلفين في رقم واحد */
     byOwner: [] as { owner: string; value: number }[] };

@@ -16,7 +16,7 @@ import { createClient } from "@/lib/supabase-client";
 import { officeId } from "@/lib/office";
 import { sar, today, countAr } from "@/lib/utils";
 import { arDate, openDoc, trustDocHTML } from "@/lib/documents";
-import { unitWordFor } from "@/lib/domain";
+import { unitWordFor, unitTitle } from "@/lib/domain";
 import type { PropertyMeter } from "@/lib/meters";
 import { TRUST_KINDS, trustKindLabel, trustKindIcon, isTrustIn, isDepositKind, depositBalances, depositKey, meterBalances, trustTotals, checkTrustDraft,
   type TrustRow, type TrustKind, type DepositBalance } from "@/lib/trust";
@@ -161,7 +161,7 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
   const kindsAllowed = TRUST_KINDS.filter((k) => (isTrustIn(k.v) ? canIn : canOut));
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3 sm:p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3 sm:p-4" onClick={onClose}>
       <div data-testid="trust-modal" className="w-full max-w-3xl bg-white rounded-2xl shadow-xl p-4 sm:p-6 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0">
@@ -198,7 +198,7 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
             <div className="flex flex-col gap-1 mt-2">
               {unrecorded.slice(0, 30).map((t) => (
                 <div key={t.id} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate">{uw(t)} {t.unit || "—"}{t.name ? ` · ${t.name}` : ""} — <b className="tabular-nums">{sar(Number(t.deposit_amount))}</b></span>
+                  <span className="min-w-0 truncate">{unitTitle(uw(t), t.unit, "plain")}{t.name ? ` · ${t.name}` : ""} — <b className="tabular-nums">{sar(Number(t.deposit_amount))}</b></span>
                   <button type="button" className="btn btn-ghost text-[11px] px-2 py-1 shrink-0" onClick={() => {
                     const cs = String(t.contract_start || "").slice(0, 10);
                     setPreset({ tenant_id: t.id, amount: String(t.deposit_amount), party: String(t.name || ""),
@@ -244,7 +244,7 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
                     return (
                       <button type="button" key={k} className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-right hover:bg-paper ${onlyKey === k ? "bg-paper2" : ""}`}
                         onClick={() => { setOnlyKey(onlyKey === k || k.startsWith("u:") ? null : k); setTab("deposit"); }}>
-                        <span className="min-w-0 truncate">{d.past_tenancy_id ? <span className="text-muted">سابق · </span> : null}{uw(t)} {d.unit || "—"}{(d.past_tenancy_id ? d.party : t?.name || d.party) ? ` · ${d.past_tenancy_id ? d.party : t?.name || d.party}` : ""}</span>
+                        <span className="min-w-0 truncate">{d.past_tenancy_id ? <span className="text-muted">سابق · </span> : null}{unitTitle(uw(t), d.unit, "plain")}{(d.past_tenancy_id ? d.party : t?.name || d.party) ? ` · ${d.past_tenancy_id ? d.party : t?.name || d.party}` : ""}</span>
                         <span className="shrink-0 tabular-nums"><b>{sar(d.held)}</b>{d.refunded > 0 ? <span className="text-muted"> (رُدّ {sar(d.refunded)})</span> : null}{d.applied > 0 ? <span className="text-muted"> (خُصم {sar(d.applied)})</span> : null}
                           {agreed > 0 && Math.abs(agreed - d.received) > 0.005 ? <span className="text-[#8a5a11]"> · المتفق {sar(agreed)}</span> : null}</span>
                       </button>
@@ -276,7 +276,7 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
           ))}
           {(focusT || onlyKey?.startsWith("p:")) && (
             <span className="inline-flex items-center gap-1 text-xs bg-paper2 rounded-full px-2.5 py-1">
-              {focusT ? <>{uw(focusT)} {focusT.unit || "—"}{focusT.name ? ` · ${focusT.name}` : ""}</>
+              {focusT ? <>{unitTitle(uw(focusT), focusT.unit, "plain")}{focusT.name ? ` · ${focusT.name}` : ""}</>
                 : (() => { const p = deps.find((x) => `p:${x.past_tenancy_id}` === onlyKey); return <>سابق · {p?.unit || "—"}{p?.party ? ` · ${p.party}` : ""}</>; })()}
               <button className="text-muted" onClick={() => setOnlyKey(null)} aria-label="إظهار كل الوحدات">✕</button>
             </span>
@@ -300,7 +300,7 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
                   <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
                     <span className="text-lg" aria-hidden>{trustKindIcon(r.kind)}</span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold">{trustKindLabel(r.kind)}{(t || r.unit) ? ` — ${uw(t)} ${t?.unit || r.unit}` : ""}{r.party ? ` · ${r.party}` : ""}</div>
+                      <div className="text-sm font-semibold">{trustKindLabel(r.kind)}{(t || r.unit) ? ` — ${unitTitle(uw(t), t?.unit || r.unit, "plain")}` : ""}{r.party ? ` · ${r.party}` : ""}</div>
                       <div className="text-xs text-muted">
                         {arDate(r.entry_on)} · {methodL(r.method)}{r.meter ? ` · عداد ${r.meter}` : ""}{r.bill_period ? ` · ${r.bill_period}` : ""}{r.reference ? ` · مرجع ${r.reference}` : ""}{r.note ? ` · ${r.note}` : ""}
                       </div>
@@ -368,7 +368,7 @@ function TrustForm({ kind, tenants, propertyType, busy, meterHints, defaultTenan
                 amount: kind === "deposit_in" && !d.amount && Number(nt?.deposit_amount) > 0 ? String(nt?.deposit_amount) : kind === "deposit_out" && !d.amount && heldOf(nt?.id) > 0 ? String(heldOf(nt?.id)) : d.amount });
             }}>
               <option value="">— اختر —</option>
-              {occupied.map((x) => <option key={x.id} value={x.id}>{unitWordFor(x.unit_type, propertyType)} {x.unit || "—"}{x.name ? ` · ${x.name}` : ""}</option>)}
+              {occupied.map((x) => <option key={x.id} value={x.id}>{unitTitle(unitWordFor(x.unit_type, propertyType), x.unit, "plain")}{x.name ? ` · ${x.name}` : ""}</option>)}
               {pastHeld.length > 0 && (
                 <optgroup label="مستأجرون سابقون لهم ضمان">
                   {pastHeld.map((x) => <option key={x.past_tenancy_id!} value={`p:${x.past_tenancy_id}`}>{x.unit || "—"}{x.party ? ` · ${x.party}` : ""} — {sar(x.held)}</option>)}

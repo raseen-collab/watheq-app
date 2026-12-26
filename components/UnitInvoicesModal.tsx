@@ -119,7 +119,7 @@ export default function UnitInvoicesModal({ tenant, property, issuer, onClose, d
   const total = live.reduce((a, v) => a + (Number(v.amount) || 0), 0);
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div className="bg-white w-full sm:max-w-3xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 bg-white border-b border-line px-5 py-4 flex items-center justify-between gap-3">
           <div>

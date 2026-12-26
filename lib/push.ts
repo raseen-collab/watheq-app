@@ -8,6 +8,7 @@
  * لا يُسقط حدثًا أبدًا: البلاغ حُفظ قبل الاستدعاء، وأي فشل هنا يُسجَّل فقط.
  * الاشتراك المنتهي (404/410 من خادم الدفع) يُحذف؛ وغيره يُعدّ فشله ويُحذف بعد 5 مرات متتالية.
  */
+import { unitTitle } from "./domain";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type PushPayload = { title: string; body: string; url?: string; tag?: string };
@@ -15,11 +16,11 @@ export type PushTarget = { id: string; endpoint: string; p256dh: string; auth: s
 
 /** نص الإشعار: بلا أسماء أشخاص (يظهر على شاشة القفل) — العقار والوحدة والمبلغ فقط */
 export function claimPushText(info: { place?: string | null; unit?: string | null }, amount: number): PushPayload {
-  const where = [info.place, info.unit ? `وحدة ${info.unit}` : null].filter(Boolean).join(" · ");
+  const where = [info.place, info.unit ? `${unitTitle("وحدة", info.unit, "plain")}` : null].filter(Boolean).join(" · ");
   return { title: "💳 بلاغ حوالة جديد", body: `${Number(amount || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} ريال${where ? ` — ${where}` : ""}. طابقه مع البنك ثم اعتمده.`, url: "/dashboard/property", tag: "claim" };
 }
 export function requestPushText(info: { place?: string | null; unit?: string | null }, urgent?: boolean): PushPayload {
-  const where = [info.place, info.unit ? `وحدة ${info.unit}` : null].filter(Boolean).join(" · ");
+  const where = [info.place, info.unit ? `${unitTitle("وحدة", info.unit, "plain")}` : null].filter(Boolean).join(" · ");
   return { title: urgent ? "🚨 طلب صيانة عاجل" : "🛠 طلب صيانة جديد", body: where || "من رابط المستأجر", url: "/dashboard/property/maintenance", tag: "request" };
 }
 

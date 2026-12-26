@@ -15,3 +15,10 @@ export function backupDue(o: { lastBackup?: string | null; since?: string | null
   if (!Number.isFinite(since)) return null;
   return (now - since) / 86400000 >= FIRST_BACKUP_AFTER_DAYS ? { days: null } : null;
 }
+
+/** (26 ديسمبر 2026) النسخة الشهرية التي تصل تليجرام نسخة كاملة أيضًا — كان المكتب المربوط يُقال له «لم تحفظ نسخة بعد» */
+export function latestCopy(a?: string | null, b?: string | null): string | null {
+  const ta = a ? Date.parse(a) : NaN, tb = b ? Date.parse(b) : NaN;
+  if (!Number.isFinite(ta)) return Number.isFinite(tb) ? b! : null;
+  return Number.isFinite(tb) && tb > ta ? b! : a!;
+}

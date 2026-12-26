@@ -37,8 +37,8 @@ self.addEventListener("push", (event) => {
   const title = String(d.title || "وثيق").slice(0, 80);
   event.waitUntil(self.registration.showNotification(title, {
     body: String(d.body || "").slice(0, 240),
-    icon: "/icons/icon-192.png",
-    badge: "/icons/icon-192.png",
+    icon: "/icons/icon-v2-192.png",
+    badge: "/icons/icon-v2-192.png",
     tag: d.tag || undefined,
     renotify: !!d.tag,
     dir: "rtl",

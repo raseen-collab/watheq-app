@@ -3,6 +3,7 @@
 // دوال نقية بلا شبكة: الترتيب والفلترة وعمر الطلب ونصوص واتساب.
 // تُستعمل في صفحة الصيانة وتُختبر في tests/maintenance.js.
 // ============================================================
+import { unitTitle } from "./domain";
 import { requestCatAr, requestLocAr } from "./hoaMoney";
 
 export type MaintStatus = "new" | "in_progress" | "done" | "rejected";
@@ -162,7 +163,7 @@ export function techText(r: MaintRequest, o: { property: string; tenantPhone?: s
 /** وصف مصروف الصيانة كما يظهر في سند الصرف وتقرير المالك */
 export function expenseNote(r: MaintRequest): string {
   const d = r.description.replace(/\s+/g, " ").trim();
-  return `صيانة: ${requestCatAr(r.category)}${r.unit ? ` — وحدة ${r.unit}` : ""} — ${d.length > 80 ? d.slice(0, 80) + "…" : d}`.slice(0, 200);
+  return `صيانة: ${requestCatAr(r.category)}${r.unit ? ` — ${unitTitle("وحدة", r.unit, "plain")}` : ""} — ${d.length > 80 ? d.slice(0, 80) + "…" : d}`.slice(0, 200);
 }
 
 /** مسار صور الطلب في دلو maintenance-photos */

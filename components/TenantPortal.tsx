@@ -1,4 +1,5 @@
 "use client";
+import { unitTitle } from "@/lib/domain";
 import { portalLinkMsg, portalLinkMsgEn } from "@/lib/tenant-messages";
 import { pickMsg } from "@/lib/msg-lang";
 import { unitWordEn } from "@/lib/docEn";
@@ -99,7 +100,7 @@ export function TenantLinkModal({ tenant, propertyName, unitWord, orgName, db, d
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="font-display font-bold text-deep text-lg">🔑 رابط المستأجر</h2>
-          <p className="text-sm text-muted mt-0.5">{tenant.name} · {unitWord} {tenant.unit || "—"} · {propertyName}</p>
+          <p className="text-sm text-muted mt-0.5">{tenant.name} · {unitTitle(unitWord, tenant.unit, "plain")} · {propertyName}</p>
         </div>
         <button className="btn btn-ghost text-xs" onClick={onClose}>إغلاق</button>
       </div>
@@ -210,7 +211,7 @@ export function TenantPortalInbox({ db, enabled, propertyName, canDecide, canEdi
 
   if (!enabled || (!claims.length && !reqs.length && !open)) return null;
   const where = (x: { property_id: string; unit: string | null; tenant_name: string | null }) =>
-    `${x.tenant_name || "—"} · ${x.unit ? `وحدة ${x.unit}` : "—"} · ${propertyName(x.property_id)}`;
+    `${x.tenant_name || "—"} · ${x.unit ? `${unitTitle("وحدة", x.unit, "plain")}` : "—"} · ${propertyName(x.property_id)}`;
 
   return (
     <>

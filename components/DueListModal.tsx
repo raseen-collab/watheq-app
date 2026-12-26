@@ -86,7 +86,7 @@ export default function DueListModal({ properties, issuer, onClose, db }: {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 grid place-items-center p-3" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 bg-black/45 grid place-items-center p-3" onClick={onClose}>
       <div className="bg-white rounded-2xl border border-line w-full max-w-md p-5" onClick={(e) => e.stopPropagation()}>
         <h3 className="font-display font-bold text-deep text-lg mb-1">كشف المستحقات</h3>
         <p className="text-xs text-muted mb-4 leading-relaxed">

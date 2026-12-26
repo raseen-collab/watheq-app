@@ -4,6 +4,7 @@
  *    فتتطابق أرقام تليجرام مع الشاشة تمامًا. مسار الجمعيات يبقى على months_late.
  *  ============================================================ */
 
+import { unitTitle } from "./domain";
 import { productState, LIMIT_MSG } from "./entitlements";
 import { groupedLines, unitText, shortName, dueWhen, paymentsAr, contractsAr, type DigestItem } from "@/lib/digest";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -118,7 +119,7 @@ async function enrichedTenants(db: DB, profile: any): Promise<{ properties: any[
 const dueOf = (r: Enriched) => withVat(r.st.amountDue || 0, r.t, r.p);
 
 const rowLabel = (r: Enriched) => {
-  const unit = r.t.unit ? `وحدة ${r.t.unit}` : "";
+  const unit = r.t.unit ? `${unitTitle("وحدة", r.t.unit, "plain")}` : "";
   return [r.propName, unit].filter(Boolean).join(" · ") || (r.t.name || "عقد");
 };
 
@@ -329,7 +330,7 @@ export async function getUnpaid(db: DB, profile: any, scope: string): Promise<Un
   const late = owners.filter((o: any) => (Number(o.months_late) || 0) > 0);
   return late.map((o: any) => ({
     id: o.id, amount: ownerOwed(o, assocById), due: "",
-    unit: o.unit ? `وحدة ${o.unit}` : (assocById[o.association_id]?.name || ""),
+    unit: o.unit ? `${unitTitle("وحدة", o.unit, "plain")}` : (assocById[o.association_id]?.name || ""),
     tenant: o.name || "—", phone: o.phone || "", contractId: o.id,
     kind: "owner" as const, fee: ownerFeeOf(o, assocById[o.association_id]),
     period: periodWord(assocById[o.association_id]),
@@ -547,7 +548,7 @@ export async function renewContract(db: DB, profile: any, tenantId: string): Pro
     if (error) return { ok: false, msg: "تعذّر الحفظ: " + error.message };
     await db.from("property_notes").insert({
       property_id: prop.id, note_date: todayISO(),
-      text: `تجديد عقد ${t.name} (وحدة ${t.unit || "—"}) — إلى ${fields.contract_end} بقيمة ${sar(fields.rent_amount)} ريال / ${freqShort(fields.payment_frequency as Frequency)} — عبر البوت`,
+      text: `تجديد عقد ${t.name} (${unitTitle("وحدة", t.unit, "plain")}) — إلى ${fields.contract_end} بقيمة ${sar(fields.rent_amount)} ريال / ${freqShort(fields.payment_frequency as Frequency)} — عبر البوت`,
     });
     return { ok: true, msg: `تم تجديد العقد حتى ${fields.contract_end}.${moved > 0 ? ` ورُحّلت متأخرات المدة المنتهية (${sar(moved)} ريال) دينًا عليه — تسويتها من اللوحة.` : ""}` };
   } catch (e: any) { return { ok: false, msg: e.message }; }

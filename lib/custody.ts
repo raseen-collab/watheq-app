@@ -7,6 +7,7 @@
 // القيد ثابت: العكس قيد بمبلغ سالب يلغي أصله ويبقى في السجل.
 // دوال نقية بلا شبكة — تُستعمل في الصفحة والتقرير والاختبار.
 // ============================================================
+import { unitTitle } from "./domain";
 import { catLabel } from "./expenses";
 
 export type CustodyFund = {
@@ -82,7 +83,7 @@ export function summarize(entries: CustodyEntry[], range?: { from?: string | nul
 
 /** وصف سطر الصرف: «صيانة · وحدة 12 · تغيير خلاط» */
 export function spendLabel(e: Pick<CustodyEntry, "category" | "unit" | "note">) {
-  return [catLabel(e.category), e.unit ? `وحدة ${e.unit}` : "", e.note || ""].filter(Boolean).join(" · ");
+  return [catLabel(e.category), e.unit ? `${unitTitle("وحدة", e.unit, "plain")}` : "", e.note || ""].filter(Boolean).join(" · ");
 }
 
 /** تحقق مدخلات قيد قبل الإرسال — رسالة واحدة واضحة أو null */

@@ -4,6 +4,7 @@ import FloatingMenu from "@/components/FloatingMenu";
 import HelpAssistant from "@/components/HelpAssistant";
 import WqAnalytics from "@/components/WqAnalytics";
 import ConfirmHost from "@/components/ConfirmHost";
+import ModalKeys from "@/components/ModalKeys";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase-server";
 import "./globals.css";
@@ -17,8 +18,8 @@ export const metadata: Metadata = {
   // النسخة الحديثة من الوسم؛ apple-mobile-web-app-capable وحدها صارت مهجورة
   other: { "mobile-web-app-capable": "yes" },
   icons: {
-    icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
-    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    icon: [{ url: "/icons/icon-v2-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/apple-touch-icon-v2.png", sizes: "180x180", type: "image/png" }],
   },
 };
 
@@ -164,6 +165,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <WqAnalytics />
         {/* (24 نوفمبر 2026) نوافذ التأكيد والتنبيه بتصميم وثيق بدل نوافذ المتصفح */}
         <ConfirmHost />
+        <ModalKeys />
       </body>
     </html>
   );

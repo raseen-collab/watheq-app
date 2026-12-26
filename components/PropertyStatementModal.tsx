@@ -58,7 +58,7 @@ export default function PropertyStatementModal({ propertyName, onClose, onIssue 
   const invalid = preset !== "none" && from > to;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 grid place-items-center p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 bg-black/45 grid place-items-center p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl border border-line max-w-lg w-full p-5" onClick={(e) => e.stopPropagation()}>
         <h3 className="font-display font-bold text-deep text-lg mb-1">كشف حساب {propertyName}</h3>
         <p className="text-xs text-muted mb-4">اختر الفترة ومستوى التفصيل — أو أصدره بالحالة اللحظية بلا فترة.</p>
@@ -97,8 +97,8 @@ export default function PropertyStatementModal({ propertyName, onClose, onIssue 
 
         <label className="block text-sm font-semibold mb-1.5">مستوى التفصيل</label>
         <div className="inline-flex border border-line rounded-lg p-0.5 text-xs mb-2">
-          <button type="button" onClick={() => setMode("full")} className={`px-3 py-1.5 rounded-md ${mode === "full" ? "bg-deep text-goldSoft" : "text-muted"}`}>شامل</button>
-          <button type="button" onClick={() => setMode("brief")} className={`px-3 py-1.5 rounded-md ${mode === "brief" ? "bg-deep text-goldSoft" : "text-muted"}`}>مختصر</button>
+          <button type="button" onClick={() => setMode("full")} className={`px-3 py-1.5 max-sm:min-h-[40px] rounded-md ${mode === "full" ? "bg-deep text-goldSoft" : "text-muted"}`}>شامل</button>
+          <button type="button" onClick={() => setMode("brief")} className={`px-3 py-1.5 max-sm:min-h-[40px] rounded-md ${mode === "brief" ? "bg-deep text-goldSoft" : "text-muted"}`}>مختصر</button>
         </div>
         <p className="text-[11px] text-muted mb-4">
           {mode === "full"

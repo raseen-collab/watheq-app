@@ -3,6 +3,7 @@
  * «أكمل أرقام عقود إيجار» — 14 ديسمبر 2026 (البند 4 من المخطط).
  * العقود القائمة في العقار بلا رقم عقد، كل واحد بخانة، وحفظ كل سطر وحده مع تراجع.
  */
+import { unitTitle } from "@/lib/domain";
 import { useMemo, useState } from "react";
 import { normContractNo, sameContractNo } from "@/lib/ejar";
 
@@ -48,7 +49,7 @@ export default function EjarNumbersModal({ propertyName, tenants, allTenants, un
   const left = rows.filter((t) => !saved[t.id]).length;
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div className="bg-white w-full sm:max-w-xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}
         role="dialog" aria-modal="true" aria-label="أرقام عقود إيجار">
         <div className="sticky top-0 bg-white border-b border-line px-5 py-4 flex items-center justify-between gap-3 z-10">
@@ -66,7 +67,7 @@ export default function EjarNumbersModal({ propertyName, tenants, allTenants, un
               const dup = !done ? sameContractNo(known, vals[t.id], t.id) : [];
               return (
                 <li key={t.id} className={`border rounded-xl p-3 ${done ? "border-[#B7DFC7] bg-[#E6F4EC]" : "border-line"}`}>
-                  <div className="text-sm font-semibold text-deep">{t.unit ? `${unitWord} ${t.unit} · ` : ""}{t.name}</div>
+                  <div className="text-sm font-semibold text-deep">{t.unit ? `${unitTitle(unitWord, t.unit, "plain")} · ` : ""}{t.name}</div>
                   {done ? (
                     <div className="text-sm text-[#137a50] mt-1">✓ <span dir="ltr">{done}</span></div>
                   ) : (<>

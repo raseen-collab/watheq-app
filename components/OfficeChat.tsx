@@ -11,6 +11,7 @@
 // بلا تحديث للصفحة. والزر يحمل عدّاد الجديد منذ آخر فتح.
 // ============================================================
 
+import { unitTitle } from "@/lib/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { getOffice } from "@/lib/office";
@@ -82,7 +83,7 @@ export default function OfficeChat() {
         const props: Record<string, string> = {}; const tenants: Record<string, string> = {};
         (data || []).forEach((p: any) => {
           props[p.id] = p.name;
-          (p.tenants || []).forEach((t: any) => { tenants[t.id] = `${t.unit ? `وحدة ${t.unit} — ` : ""}${t.name}`; });
+          (p.tenants || []).forEach((t: any) => { tenants[t.id] = `${t.unit ? `${unitTitle("وحدة", t.unit, "plain")} — ` : ""}${t.name}`; });
         });
         setLookup({ props, tenants });
       });
@@ -193,7 +194,7 @@ export default function OfficeChat() {
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setOpen(false)}>
+        <div data-wq-modal className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setOpen(false)}>
           <div className="bg-paper w-full sm:max-w-lg h-[85vh] sm:h-[80vh] rounded-t-2xl sm:rounded-2xl border border-line flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}>
             {/* الرأس */}
@@ -202,7 +203,7 @@ export default function OfficeChat() {
                 <div className="font-display font-bold text-goldSoft">💬 تواصل الفريق</div>
                 <div className="text-[11px] opacity-75">الرسائل تبقى في سجل المكتب — ومربوطة بالوحدة التي تخصّها</div>
               </div>
-              <button className="text-sm opacity-80 hover:opacity-100" onClick={() => setOpen(false)}>إغلاق ✕</button>
+              <button className="text-sm opacity-95 hover:opacity-100" onClick={() => setOpen(false)}>إغلاق ✕</button>
             </div>
 
             <div className="flex gap-1 px-3 py-2 border-b border-line bg-white">

@@ -1,4 +1,5 @@
 "use client";
+import { unitTitle } from "@/lib/domain";
 import MonthField from "@/components/MonthField";
 import { wqConfirm } from "@/lib/confirm";
 import { TransferNote } from "@/components/TransferNote";
@@ -260,7 +261,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
       <div className="w-full max-w-2xl bg-white rounded-2xl shadow-xl p-6 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
@@ -311,7 +312,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                       <div key={t.id} className={`flex items-center gap-2 flex-wrap rounded-lg border px-2.5 py-1.5 text-sm ${t.active ? "border-line bg-paper" : "border-dashed border-line opacity-60"}`}>
                         <span aria-hidden>{catIcon(t.category)}</span>
                         <div className="min-w-0 flex-1">
-                          <div className="font-semibold">{catLabel(t.category)}{t.unit ? ` — ${unitWord} ${t.unit}` : ""}{t.note ? ` · ${t.note}` : ""}</div>
+                          <div className="font-semibold">{catLabel(t.category)}{t.unit ? ` — ${unitTitle(unitWord, t.unit, "plain")}` : ""}{t.note ? ` · ${t.note}` : ""}</div>
                           <div className="text-[11px] text-muted">يوم {t.day_of_month} من كل شهر · {t.billable === false ? "على المكتب" : "تُخصم من المالك"} · {PAID_BY[t.paid_by] || ""}{t.vendor ? ` · ${t.vendor}` : ""}{t.last_posted ? ` · آخر ترحيل ${ymLabel(String(t.last_posted).slice(0, 7))}` : " · لم يُرحَّل بعد"}{!t.active ? " · متوقف" : ""}</div>
                         </div>
                         <b className="shrink-0">{sar(Number(t.amount))}<span className="text-[10px] font-normal text-muted"> /شهر</span></b>
@@ -347,7 +348,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                 <div className="flex items-center gap-3 flex-wrap">
                   <span className="text-lg" aria-hidden>{catIcon(x.category)}</span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold">{catLabel(x.category)}{x.unit ? ` — ${unitWord} ${x.unit}` : ""}</div>
+                    <div className="text-sm font-semibold">{catLabel(x.category)}{x.unit ? ` — ${unitTitle(unitWord, x.unit, "plain")}` : ""}</div>
                     <div className="text-xs text-muted">{arDate(x.spent_on)}{(x as any).recurring_id ? " · 🔁 شهري" : ""}{x.status === "due" ? " · مستحقة لم تُدفع" : ""}</div>
                     {/* (25 ديسمبر — مكتب الأولى) الملاحظة بأسطرها كما لُصقت — كانت تُدمج في سطر واحد بعد التاريخ */}
                     {x.note && <div className="text-xs text-muted mt-0.5 whitespace-pre-line break-words">{x.note}</div>}
