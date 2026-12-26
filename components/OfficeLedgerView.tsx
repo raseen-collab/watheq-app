@@ -1,4 +1,5 @@
 "use client";
+import PropertySelect from "@/components/PropertySelect";
 import MonthField from "@/components/MonthField";
 import { wqConfirm } from "@/lib/confirm";
 import { friendlyError } from "@/lib/friendlyError";
@@ -462,10 +463,7 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
           {docNo ? <div className="fld opacity-60" dir="ltr">{d.entry_on}</div> : <DateField value={d.entry_on} onChange={(iso) => setD({ ...d, entry_on: iso })} />}</label>
         <label className="block"><span className="block text-sm font-semibold mb-1">يخص عقارًا <span className="text-muted text-xs font-normal">— اختياري، للإشارة فقط</span></span>
           <div className="flex gap-2">
-            <select className="fld" value={d.property_id} onChange={(e) => setD({ ...d, property_id: e.target.value, unit: e.target.value ? d.unit : "" })}>
-              <option value="">— بلا عقار (المكتب عامةً) —</option>
-              {props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <PropertySelect list={props} value={d.property_id} emptyLabel="— بلا عقار (المكتب عامةً) —" onChange={(id) => setD({ ...d, property_id: id, unit: id ? d.unit : "" })} />
             {d.property_id && <input className="fld !w-24" value={d.unit} maxLength={40} onChange={(e) => setD({ ...d, unit: e.target.value })} placeholder="الوحدة" title="رقم الوحدة — اختياري" />}
           </div></label>
       </div>

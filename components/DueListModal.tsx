@@ -1,4 +1,5 @@
 "use client";
+import PropertySelect from "@/components/PropertySelect";
 import { friendlyError } from "@/lib/friendlyError";
 // ============================================================
 // وثيق — كشف المستحقات القادمة (ورقة المحصّل)
@@ -121,9 +122,7 @@ export default function DueListModal({ properties, issuer, onClose, db }: {
               ))}
             </div>
             {scopeKind === "property" && (
-              <select className="fld mb-3" value={scope} onChange={(e) => setScope(e.target.value)}>
-                {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
+              <PropertySelect className="fld mb-3" list={properties} value={scope} onChange={setScope} />
             )}
             {scopeKind === "owner" && (
               <select className="fld mb-3" value={scope} onChange={(e) => setScope(e.target.value)}>

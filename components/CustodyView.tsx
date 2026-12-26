@@ -4,6 +4,7 @@
  * منفصل تمامًا: لا يكتب في الدفعات ولا المصروفات، ولا يظهر في تقرير المالك ولا حسابات المكتب.
  * القيد ثابت: الخطأ يُصحَّح بـ«عكس» يصدر له سند ويبقى الأصل في السجل.
  */
+import PropertySelect from "@/components/PropertySelect";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 import { getOffice, can, type Office } from "@/lib/office";
@@ -309,10 +310,7 @@ function NewFundForm({ props, givers, busy, onCancel, onSave }: {
           <input className="fld" list="wq-custody-givers" maxLength={120} value={d.giver} onChange={(e) => setD({ ...d, giver: e.target.value })} placeholder="المالك أو الجهة" />
           <datalist id="wq-custody-givers">{givers.map((g) => <option key={g} value={g} />)}</datalist></label>
         <label className="block"><span className="block text-sm font-semibold mb-1">العقار <span className="text-muted text-xs font-normal">— اختياري</span></span>
-          <select className="fld" value={d.property_id} onChange={(e) => setD({ ...d, property_id: e.target.value })}>
-            <option value="">لأكثر من عقار / غير محدد</option>
-            {props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select></label>
+          <PropertySelect list={props} value={d.property_id} emptyLabel="لأكثر من عقار / غير محدد" onChange={(id) => setD({ ...d, property_id: id })} /></label>
         <div className="grid grid-cols-2 gap-2">
           <label className="block"><span className="block text-sm font-semibold mb-1">المبلغ المستلم</span>
             <input className="fld tabular-nums" inputMode="decimal" dir="ltr" value={d.amount} onChange={(e) => setD({ ...d, amount: e.target.value })} placeholder="20000" /></label>
@@ -379,10 +377,7 @@ function EntryForm({ kind, fund, props, remaining, busy, onCancel, onSave }: {
       {kind === "spend" ? (
         <>
           <div className="grid grid-cols-[2fr_1fr] gap-2">
-            <select className="fld" value={d.property_id} onChange={(e) => setD({ ...d, property_id: e.target.value })}>
-              <option value="">العقار — غير محدد</option>
-              {props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <PropertySelect list={props} value={d.property_id} emptyLabel="العقار — غير محدد" onChange={(id) => setD({ ...d, property_id: id })} />
             <input className="fld" maxLength={40} value={d.unit} onChange={(e) => setD({ ...d, unit: e.target.value })} placeholder="الوحدة" />
           </div>
           <div className="grid grid-cols-2 gap-2">

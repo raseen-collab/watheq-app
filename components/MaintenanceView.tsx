@@ -1,4 +1,5 @@
 "use client";
+import PropertySelect from "@/components/PropertySelect";
 import { wqConfirm } from "@/lib/confirm";
 import { systemGap } from "@/lib/friendlyError";
 /**
@@ -226,10 +227,7 @@ export default function MaintenanceView({ orgName }: { orgName?: string | null }
             <input className="fld text-sm" style={{ paddingInlineStart: "2.25rem" }} value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })}
               placeholder="ابحث باسم المستأجر أو الوحدة أو المشكلة أو الفني" />
           </label>
-          <select className="fld text-sm" value={f.property} onChange={(e) => setF({ ...f, property: e.target.value })} aria-label="العقار">
-            <option value="">كل العقارات</option>
-            {props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          <PropertySelect className="fld text-sm" list={props} value={f.property} emptyLabel="كل العقارات" onChange={(id) => setF({ ...f, property: id })} />
         </div>
       </div>
 
@@ -746,9 +744,7 @@ function CreateModal({ db, props, tenants, onClose, onDone }: {
       </div>
       <div className="space-y-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">العقار</span>
-          <select className="fld text-sm" value={d.property} onChange={(e) => setD({ ...d, property: e.target.value, tenant: "" })}>
-            {props.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select></label>
+          <PropertySelect className="fld text-sm" list={props} value={d.property} onChange={(id) => setD({ ...d, property: id, tenant: "" })} /></label>
         <div className="grid grid-cols-2 gap-2">
           <label className="block"><span className="block text-sm font-semibold mb-1">المستأجر</span>
             <select className="fld text-sm" value={d.tenant} onChange={(e) => setD({ ...d, tenant: e.target.value })}>

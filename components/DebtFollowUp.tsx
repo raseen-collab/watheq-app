@@ -1,4 +1,5 @@
 "use client";
+import PropertySelect from "@/components/PropertySelect";
 import { unitTitle } from "@/lib/domain";
 import { pastDebtMsg, pastDebtMsgEn } from "@/lib/tenant-messages";
 import { pickMsg } from "@/lib/msg-lang";
@@ -307,10 +308,7 @@ export default function DebtFollowUp({ properties, orgName, onClose, db, officeV
               className={`text-xs px-3 py-1.5 rounded-full border ${filter === k ? "bg-deep text-goldSoft border-deep" : "border-line text-muted hover:text-deep"}`}>{l}</button>
           ))}
           {properties.length > 1 && (
-            <select aria-label="العقار" className="fld !w-auto !py-1 text-xs ms-auto" value={prop} onChange={(e) => setProp(e.target.value)}>
-              <option value="">كل العقارات</option>
-              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <PropertySelect className="fld !w-auto max-w-[220px] !py-1 text-xs ms-auto" list={properties} value={prop} emptyLabel="كل العقارات" onChange={setProp} />
           )}
         </div>
 
