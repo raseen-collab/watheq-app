@@ -1,4 +1,6 @@
 "use client";
+import EndedContracts from "@/components/EndedContracts";
+import { contractEnded } from "@/lib/contract-ended";
 import { searchTenants } from "@/lib/tenant-search";
 import { PropertyPicker, PICK_MIN } from "@/components/PropertySelect";
 import { withUnitWord } from "@/lib/domain";
@@ -270,9 +272,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       /* (26 ديسمبر 2026) آخر عقار مفتوح: كان كل تحديث للصفحة أو رجوع من قسم آخر يعيد المكتب إلى أول عقار فيبحث من جديد */
       else if (!demo) { const last = localStorage.getItem(LAST_PROP); if (last && initial.some((x) => x.id === last)) setActiveId(last); }
       if (qq) setQ(qq);
+      if (sp.get("ended")) { setEndedOpen(true); setTodayOpen(true); sp.delete("ended"); }
       /* (5 ديسمبر 2026 — شكوى مكتب: «مستأجرون لا يظهرون») كان ?q=103 يبقى في العنوان، فكل تحديث
          للصفحة (أو سحب للأسفل على الجوال) يعيد رقم الوحدة إلى خانة البحث بعد مسحها ويُخفي البقية. */
-      if (pid || qq) { sp.delete("p"); sp.delete("q"); const rest = sp.toString();
+      if (pid || qq || window.location.search.includes("ended=")) { sp.delete("p"); sp.delete("q"); const rest = sp.toString();
         window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash); }
     } catch { /* */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -500,6 +503,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     })();
   }
   const [renewing, setRenewing] = useState<Tenant | null>(null);
+  /* «انتهى العقد، وش صار؟» — تُفتح أيضًا من «نظرة عامة» (?ended=1) */
+  const [endedOpen, setEndedOpen] = useState(false);
   const [enforcing, setEnforcing] = useState<Tenant | null>(null);
   const [paying, setPaying0] = useState<Tenant | null>(null);
   /* (13 نوفمبر 2026) الوحدة ضمن عقد وحدة أخرى لا تُسجَّل عليها دفعة: الدفعة على الرئيسية */
@@ -2079,6 +2084,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           : `جُدّد العقد — وشُطبت المتأخرات (${sar(moved)} ريال) وحُفظ أثرها.`);
       }
     } else if (carriedNow > 0) notify("ok", `جُدّد العقد — ورُحّل دين ${sar(carriedNow)} ريال يظهر على الوحدة حتى يُسدَّد.`);
+    else notify("ok", `جُدّد عقد ${t.name} حتى ${arDate(fields.contract_end)}.`);
     // توثيق التجديد في سجل العقار
     /* الملاحظة توثيق لا شرط: إن رفضتها الصلاحيات نُكمل ونُعلم بلا إفشال العملية */
     const noteRes = await supabase.from("property_notes").insert({
@@ -2708,8 +2714,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /* (محاكاة 10 ديسمبر) الأقرب انتهاءً مما يمكن التصرّف فيه أولًا (0 فأكثر)، وإلا الأحدث انتهاءً —
      كان يعرض «انتهى منذ 98 يومًا» ويخفي «ينتهي بعد 4 أيام» */
   const renewRows = allRows.filter((r) => renewalDue(r.t, r.st) && !r.t.litigation);
-  const expiringSoon = renewRows.filter((r) => (r.st.daysToEnd ?? 0) >= 0).sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0))[0]
-    || renewRows.slice().sort((a, b) => (b.st.daysToEnd || 0) - (a.st.daysToEnd || 0))[0];
+  /* (26 ديسمبر 2026) المنتهي سؤال مستقل: كان يختفي خلف أي عقد يقترب من نهايته، وإيجاره بعد النهاية لا يُحسب */
+  const expiringSoon = renewRows.filter((r) => (r.st.daysToEnd ?? 0) >= 0).sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0))[0];
+  const endedRows = renewRows.filter((r) => contractEnded(r.t, r.st) && !(snooze[`end:${r.t.id}`] > today()))
+    .sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0));
   const editingBase = modal?.kind === "tenant" && modal.id ? tenants.find((t) => t.id === modal.id) : undefined;
   /* عند التأجير الجديد نمرّر الدين المرحَّل مُهيّأً في النموذج فلا يُنسى */
   const editing = editingBase && (modal as any)?.preset
@@ -2888,7 +2896,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         const stale = paidRecently ? allRows.filter(({ t, st }) => st.amountDue > 0 && st.unpaid >= 1 && !isVacant(t) && !t.covered_by && !t.litigation
           && String((t as any).created_at || "").slice(0, 10) !== "" && String((t as any).created_at).slice(0, 10) <= since90
           && !paidRecently.has(String(t.id)) && !(snooze[t.id] && snooze[t.id] > t0)) : [];
-        const any = overdue > 0 || lateCount > 0 || arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0 || soonN > 0 || expN > 0 || !!expiringSoon || dueTasks.length > 0 || stale.length > 0;
+        const any = overdue > 0 || lateCount > 0 || arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0 || soonN > 0 || expN > 0 || !!expiringSoon || endedRows.length > 0 || dueTasks.length > 0 || stale.length > 0;
         if (!tenants.length && !dueTasks.length) return null;
         const goList = (f: any) => { setFilter(f); setTimeout(() => document.getElementById("units-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 30); };
         const Row = ({ tone, icon, children, actions }: { tone: "red" | "amber" | "plain" | "slate"; icon: string; children: React.ReactNode; actions?: React.ReactNode }) => (
@@ -2943,14 +2951,20 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                     متأخر قيد المطالبة <b className="tabular-nums">{sar(overdue)}</b> ريال على {plural(lateCount, "وحدة واحدة", "وحدتين", "وحدات", "وحدة")}
                   </Row>
                 )}
+                {endedRows.length > 0 && (
+                  <Row tone="red" icon="📅" actions={<button type="button" className="btn btn-gold text-xs min-h-[36px]" onClick={() => setEndedOpen(true)}>جاوب{endedRows.length > 1 ? ` (${endedRows.length})` : ""}</button>}>
+                    {endedRows.length === 1
+                      ? <>انتهى عقد {endedRows[0].t.name} ({unitTitle(ul, endedRows[0].t.unit, "plain")}) منذ <b>{plural(-(endedRows[0].st.daysToEnd ?? 0), "يوم واحد", "يومين", "أيام", "يومًا")}</b>، وش صار؟</>
+                      : <>انتهت <b>{plural(endedRows.length, "عقد واحد", "عقدان", "عقود", "عقدًا")}</b> والمستأجرون ساكنون، وش صار فيها؟</>}
+                    <span className="block text-xs text-muted">الإيجار بعد نهاية العقد لا يُحسب حتى تجاوب.</span>
+                  </Row>
+                )}
                 {expiringSoon && (
                   <Row tone={(expiringSoon.st.daysToEnd || 0) <= 30 ? "red" : "amber"} icon="📅" actions={<>
-                    <button type="button" className={act} onClick={() => askRenew(expiringSoon.t)}>تجديد الآن</button>
+                    {may("renew_contracts") && <button type="button" className={act} onClick={() => askRenew(expiringSoon.t)}>تجديد الآن</button>}
                     {expN > 1 && <button type="button" className={`${act} max-sm:!hidden`} onClick={() => goList("expiring")}>كل العقود ({expN})</button>}
                   </>}>
-                    عقد {expiringSoon.t.name} ({unitTitle(ul, expiringSoon.t.unit, "plain")}) {(expiringSoon.st.daysToEnd ?? 0) < 0
-                      ? <>انتهى منذ <b>{plural(-(expiringSoon.st.daysToEnd ?? 0), "يوم واحد", "يومين", "أيام", "يومًا")}</b> (<span className="whitespace-nowrap">{arDate(expiringSoon.st.endDate)}</span>) ولم يُجدَّد. جدّده أو سجّل الإخلاء.</>
-                      : <>ينتهي خلال <b>{plural(expiringSoon.st.daysToEnd ?? 0, "يوم واحد", "يومين", "أيام", "يومًا")}</b> (<span className="whitespace-nowrap">{arDate(expiringSoon.st.endDate)}</span>). جهّز التجديد أو الإخلاء.</>}
+                    عقد {expiringSoon.t.name} ({unitTitle(ul, expiringSoon.t.unit, "plain")}) {<>ينتهي خلال <b>{plural(expiringSoon.st.daysToEnd ?? 0, "يوم واحد", "يومين", "أيام", "يومًا")}</b> (<span className="whitespace-nowrap">{arDate(expiringSoon.st.endDate)}</span>). جهّز التجديد أو الإخلاء.</>}
                   </Row>
                 )}
                 {stale.length > 0 && (
@@ -3993,6 +4007,21 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           onRenew={needsRenewal(why) && may("renew_contracts") ? () => { const x = why; setWhy(null); askRenew(x); } : undefined}
           onSchedule={() => { const x = why; setWhy(null); setSchedule(x); }} />
       ); })()}
+      {/* خارج «اليوم»: على الجوال قد يكون مطويًّا فتختفي النافذة معه */}
+      {endedOpen && (
+        <Shell onClose={() => setEndedOpen(false)}>
+          <h3 className="font-display font-bold text-deep text-lg mb-1">انتهى العقد، وش صار؟</h3>
+          <p className="text-sm text-muted mb-3 leading-relaxed">وثيق يوقف حساب الإيجار عند نهاية العقد. جاوب على كل واحد ليكمل الحساب صحيحًا.</p>
+          <EndedContracts canRenew={may("renew_contracts")} canMoveOut={may("move_out")}
+            rows={endedRows.map((r) => ({ t: r.t, st: r.st, title: unitTitle(ul, r.t.unit, "plain"), vat: unitVat(r.t, active), stateOpts: grace, dueOf: (st: any, t: any) => dueWithVat(st, t, active) }))}
+            onSame={(t, o) => doRenew(t, o)}
+            onOther={(t) => { setEndedOpen(false); setRenewing(t); }}
+            onOut={(t) => { setEndedOpen(false); setTurnover(t); }}
+            onLater={(t) => { const d = new Date(today() + "T12:00:00"); d.setDate(d.getDate() + 7); snoozeTenant(`end:${t.id}`, d.toISOString().slice(0, 10));
+              notify("ok", `تمام، نسألك عن ${t.name} بعد أسبوع.`, () => snoozeTenant(`end:${t.id}`, null)); }} />
+          <button type="button" className="btn btn-ghost w-full justify-center mt-4" onClick={() => setEndedOpen(false)}>إغلاق</button>
+        </Shell>
+      )}
       {renewing && <RenewModal key={renewing.id} tenant={renewing} unitWord={ul} onClose={() => setRenewing(null)} onRenew={(o) => doRenew(renewing, o)} />}
       {enforcing && <EnforcementModal tenant={enforcing} unitWord={ul}
         onClose={() => setEnforcing(null)}
