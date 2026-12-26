@@ -18,6 +18,8 @@ const config: Config = {
         sans: ["-apple-system", "BlinkMacSystemFont", '"IBM Plex Sans Arabic"', "system-ui", "sans-serif"],
         display: ["-apple-system", "BlinkMacSystemFont", '"IBM Plex Sans Arabic"', "system-ui", "sans-serif"],
       },
+      /* شاشات الكمبيوتر: عمود الأقسام الجانبي */
+      screens: { wide: "1340px" },
       borderRadius: { md: "8px", lg: "10px", xl: "14px", "2xl": "20px" },
     },
   },

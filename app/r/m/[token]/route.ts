@@ -1,3 +1,4 @@
+import { iconizeHtml } from "@/lib/emoji-icons";
 import { portalHeaders, denyHeaders } from "@/lib/hoaPortal";
 import { portalDb, newNonce } from "@/lib/hoaPortalServer";
 import { renderTechPage, renderTechStatePage, TECH_TOKEN_RE, TECH_FLASH, type TechPageData } from "@/lib/techLink";
@@ -19,7 +20,7 @@ export async function GET(req: Request, { params }: { params: { token: string } 
   const token = String(params?.token || "");
   const nonce = newNonce();
   const base = `/r/m/${token}`;
-  if (!TECH_TOKEN_RE.test(token)) return new Response(renderTechStatePage(null, { nonce, base }), { status: 404, headers: stateHeaders(nonce) });
+  if (!TECH_TOKEN_RE.test(token)) return new Response(iconizeHtml(renderTechStatePage(null, { nonce, base })), { status: 404, headers: stateHeaders(nonce) });
   const db = portalDb();
   if (!db) return new Response("الخدمة غير مهيأة", { status: 500, headers: denyHeaders });
   try {
@@ -29,13 +30,13 @@ export async function GET(req: Request, { params }: { params: { token: string } 
     const flash = m && TECH_FLASH[m] ? m : null;
     const d = data as TechPageData | null;
     if (!d || d.state !== "ok" || !d.request || !d.property || !d.office_id || !d.request_id) {
-      return new Response(renderTechStatePage(d, { nonce, base, flash }), { status: d ? 200 : 404, headers: stateHeaders(nonce) });
+      return new Response(iconizeHtml(renderTechStatePage(d, { nonce, base, flash })), { status: d ? 200 : 404, headers: stateHeaders(nonce) });
     }
     const photos = await signedRequestPhotos(db, d.office_id, d.request_id);
-    return new Response(renderTechPage(d, { nonce, base, flash, photos }), { headers: imagePageHeaders(portalHeaders(nonce)) });
+    return new Response(iconizeHtml(renderTechPage(d, { nonce, base, flash, photos })), { headers: imagePageHeaders(portalHeaders(nonce)) });
   } catch (e: any) {
     console.error("tech link page failed", e?.message);
-    return new Response(renderTechStatePage(null, { nonce, base }).replace("هذا الرابط غير متاح", "تعذّر تحميل الصفحة الآن — أعد فتح الرابط بعد قليل"),
+    return new Response(iconizeHtml(renderTechStatePage(null, { nonce, base }).replace("هذا الرابط غير متاح", "تعذّر تحميل الصفحة الآن — أعد فتح الرابط بعد قليل")),
       { status: 503, headers: stateHeaders(nonce) });
   }
 }

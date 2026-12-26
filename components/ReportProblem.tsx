@@ -8,6 +8,7 @@
 // ============================================================
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 
@@ -54,7 +55,8 @@ export default function ReportProblem({ className = "" }: { className?: string }
         title="بلّغ عن مشكلة — تُرفق الصفحة والجهاز تلقائيًّا">
         🐞 بلّغ عن مشكلة
       </button>
-      {open && (
+      {/* خارج الترويسة: صارت عمودًا ثابتًا على الشاشات العريضة، وما بداخلها يُرسم تحت المحتوى */}
+      {open && createPortal(
         <div className="fixed inset-0 z-[80] bg-black/40 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby="rp-title"
           onClick={(e) => { if (e.target === e.currentTarget && !busy) setOpen(false); }}>
           <div className="w-full max-w-md bg-white text-ink rounded-2xl shadow-xl p-5" dir="rtl">
@@ -82,7 +84,7 @@ export default function ReportProblem({ className = "" }: { className?: string }
               </>
             )}
           </div>
-        </div>
+        </div>, document.body,
       )}
     </>
   );

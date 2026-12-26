@@ -27,6 +27,10 @@ body {
 }
 * { box-sizing: border-box; }
 
+/* أيقونات الرموز (lib/jsx): تكبر مع النص وترث لونه */
+.wq-i { display:inline-block; width:1.2em; height:1.2em; vertical-align:-.24em; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+.wq-dot { stroke:none; }
+
 /* أنماط قابلة لإعادة الاستخدام */
 .btn { display:inline-flex; align-items:center; gap:.5rem; font-weight:600; padding:.55rem 1rem; border-radius:12px; transition:all .15s ease; }
 /* (التقييم العاشر) الزر المعطّل كان يبدو مفعّلًا (تسجيل الدفعة الذهبي بلا مبلغ) */
@@ -483,3 +487,85 @@ html:not([data-theme="dark"]) .fld::placeholder, html:not([data-theme="dark"]) i
 .wq-logo-waw { stroke: #B8791F; }
 html[data-theme="dark"] .wq-logo-word { fill: #F2F7F5; }
 html[data-theme="dark"] .wq-logo-waw { stroke: #E7C877; }
+
+/* ══════════════════════════════════════════════════════════
+   (26 ديسمبر 2026) شكل اللوحة: أسطح بيضاء بلا إطارات على رمادي دافئ، قوائم مجمّعة
+   بفواصل، والزجاج للطبقة العائمة وحدها (الترويسة والشريط السفلي والقوائم).
+   ══════════════════════════════════════════════════════════ */
+.btn { border-radius: 999px; }
+.btn-ghost { border-color: transparent; background: #E9EFED; }
+.btn-ghost:hover { background: #DDE6E3; }
+.btn-ghost.bg-white { background: #E9EFED; }
+.wq-tint { background: #E9EFED; color: #0E3A37; }
+.wq-tint:hover { background: #DDE6E3; }
+.bg-white.border-line.rounded-2xl { border-color: transparent; }
+.bg-white.border-line.rounded-2xl.shadow-sm { box-shadow: none; }
+.bg-white.shadow-lg.rounded-xl, .bg-white.shadow-2xl.rounded-2xl { box-shadow: 0 12px 40px rgba(11,33,31,.18), 0 0 0 .5px rgba(11,33,31,.08); border-color: transparent; border-radius: 16px; }
+
+.wq-chrome { background: rgba(250,249,246,.82); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); box-shadow: inset 0 -.5px 0 rgba(11,33,31,.12); }
+@media (min-width: 1340px) { header.wq-chrome { box-shadow: inset .5px 0 0 rgba(11,33,31,.12); } }
+
+/* مقطّع الاختيار */
+.wq-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 11px; background: #E6E4DE; font-size: 12px; }
+.wq-seg > button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; min-height: 30px; padding: 0 12px; border-radius: 9px; color: #0B211F; font-weight: 500; white-space: nowrap; }
+.wq-seg > button[aria-pressed="true"], .wq-seg-on { background: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(11,33,31,.16); }
+.wq-seg-lg { font-size: 13px; }
+.wq-seg-lg > button { min-height: 34px; padding: 0 14px; }
+
+/* مربّع الأيقونة الملوّن */
+.wq-tile { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: #fff; font-size: 16px; flex: none; }
+.wq-ti, .wq-ti .wq-t { display: inline-flex; line-height: 0; }
+
+/* قائمة مجمّعة: فاصل يبدأ بعد الأيقونة */
+.wq-row { position: relative; }
+.wq-row + .wq-row::before { content: ""; position: absolute; top: 0; inset-inline-start: 46px; inset-inline-end: 0; height: 1px; background: #E7E5DF; }
+
+.wq-unit { display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0 7px; border-radius: 999px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table .wq-unit { min-width: 36px; height: 30px; max-width: 120px; }
+.wq-unit-red { background: #FBE9E7; color: #A5322C; } .wq-unit-amber { background: #FBF1DF; color: #8A5A11; }
+.wq-unit-green { background: #E6F4EC; color: #137A50; } .wq-unit-slate { background: #ECEEEC; color: #475569; }
+
+/* أدوات العقار: كبسولة واحدة */
+.wq-cap { display: inline-flex; align-items: stretch; background: #fff; border-radius: 999px; padding: 3px; }
+.wq-cap-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 500; color: #0E3A37; white-space: nowrap; }
+.wq-cap-btn:hover { background: #EEF2F0; }
+.wq-cap-btn:focus-visible, .wq-seg > button:focus-visible, .wq-pill:focus-visible, .wq-tab:focus-visible, .wq-tab-add:focus-visible { outline: 2px solid #B8791F; outline-offset: 2px; }
+
+.wq-pill { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 38px; padding: 0 11px; border-radius: 999px; background: #E9EFED; color: #0E3A37; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.wq-pill-round { width: 38px; padding: 0; font-size: 16px; }
+
+/* الشريط السفلي على الجوال */
+.wq-tabbar { position: fixed; inset-inline: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 38; display: flex; gap: 10px; align-items: center; transition: transform .2s ease, opacity .2s ease; }
+.wq-tabbar nav { flex: 1; min-width: 0; display: flex; border-radius: 999px; padding: 4px; background: rgba(255,255,255,.78); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); box-shadow: 0 8px 28px rgba(11,33,31,.18), inset 0 0 0 .5px rgba(255,255,255,.7), 0 0 0 .5px rgba(11,33,31,.1); }
+.wq-tab { position: relative; flex: 1 1 0; min-width: 0; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 999px; color: #0E3A37; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.wq-tab .wq-ti, .wq-tab-add .wq-ti { font-size: 19px; }
+.wq-tab:active { background: rgba(14,58,55,.08); }
+.wq-badge { position: absolute; top: 2px; inset-inline-start: calc(50% - 26px); min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: #C4392F; color: #fff; font-size: 11px; line-height: 19px; text-align: center; font-variant-numeric: tabular-nums; }
+.wq-badge-dot { position: absolute; top: 7px; inset-inline-start: calc(50% - 18px); width: 9px; height: 9px; border-radius: 50%; background: #C4392F; }
+.wq-tab-add { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; flex: none; background: #0E3A37; color: #fff; box-shadow: 0 8px 24px rgba(11,33,31,.28); }
+body.wq-guide-open .wq-tabbar, body.wq-help-open .wq-tabbar { transform: translateY(160%); opacity: 0; pointer-events: none; }
+@media (max-width: 639px) {
+  /* صفحة العقار: أزرارها العائمة داخل «أدوات» */
+  body.wq-prop:not(.wq-demo-ov) .wq-fab, body.wq-prop:not(.wq-demo-ov) .wq-chat-fab { display: none; }
+  body.wq-demo-ov .wq-tabbar { display: none; }
+  .wq-cap { width: 100%; border-radius: 18px; padding: 4px; }
+  .wq-cap-btn { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; min-height: 52px; padding: 4px 2px; border-radius: 14px; font-size: 17px; }
+  .wq-seg > button { min-height: 40px; padding: 0 11px; }
+}
+@media (prefers-reduced-transparency: reduce) { .wq-chrome { background: #FAF9F6; } .wq-tabbar nav { background: #fff; } }
+
+html[data-theme="dark"] .wq-chrome { background: rgba(12,28,26,.86); color: var(--d-text); box-shadow: inset 0 -.5px 0 var(--d-line); }
+html[data-theme="dark"] .wq-tint, html[data-theme="dark"] .wq-pill, html[data-theme="dark"] .btn-ghost { background: #1A3530 !important; color: #DCE8E4 !important; border-color: transparent !important; }
+html[data-theme="dark"] .wq-seg { background: #0A1917; }
+html[data-theme="dark"] .wq-seg > button { color: var(--d-text); }
+html[data-theme="dark"] .wq-seg > button[aria-pressed="true"], html[data-theme="dark"] .wq-seg-on { background: #24453F; }
+html[data-theme="dark"] .wq-row + .wq-row::before { background: var(--d-line); }
+html[data-theme="dark"] .wq-cap { background: var(--d-card); }
+html[data-theme="dark"] .wq-cap-btn { color: var(--d-text); }
+html[data-theme="dark"] .wq-cap-btn:hover { background: #1A3530; }
+html[data-theme="dark"] .wq-unit-red { background: #3A1F1F; color: #F3A9A2; } html[data-theme="dark"] .wq-unit-amber { background: #33280F; color: #E7C877; }
+html[data-theme="dark"] .wq-unit-green { background: #0E3226; color: #6FD3A4; } html[data-theme="dark"] .wq-unit-slate { background: #1A2B28; color: #B6C6C1; }
+html[data-theme="dark"] .wq-tabbar nav { background: rgba(20,42,38,.84); box-shadow: 0 8px 28px rgba(0,0,0,.5), 0 0 0 .5px rgba(255,255,255,.12); }
+html[data-theme="dark"] .wq-tab { color: var(--d-text); }
+html[data-theme="dark"] .wq-tab-add { background: #E7C877; color: #0A2C2A; }
+html[data-theme="dark"] .bg-deep\/10 { background: #1E3E38; }

@@ -1,3 +1,4 @@
+import { iconizeHtml } from "@/lib/emoji-icons";
 import { portalDb, newNonce } from "@/lib/hoaPortalServer";
 import {
   renderListingPage, renderClosedPage, renderListingDeny, LISTING_TOKEN_RE, type PublicListing,
@@ -24,7 +25,7 @@ const denyHeaders: Record<string, string> = {
   "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow", "cache-control": "no-store",
 };
-const deny = (msg?: string, status = 404) => new Response(renderListingDeny(msg), { status, headers: denyHeaders });
+const deny = (msg?: string, status = 404) => new Response(iconizeHtml(renderListingDeny(msg)), { status, headers: denyHeaders });
 
 /* الصور تأتي من مضيف Supabase فيُسمح به وحده في img-src */
 function pageHeaders(nonce: string): Record<string, string> {
@@ -55,7 +56,7 @@ export async function GET(_req: Request, { params }: { params: { token: string }
     // المشاهدة تُعدّ قبل الرسم ولا تمنعه إن فشلت
     db.rpc("watheq_listing_link_seen", { p_token: token }).then(() => {}, () => {});
 
-    if (!l.open) return new Response(renderClosedPage(l, { nonce }), { headers: pageHeaders(nonce) });
+    if (!l.open) return new Response(iconizeHtml(renderClosedPage(l, { nonce })), { headers: pageHeaders(nonce) });
 
     // الصور: نفس مسار ListingPhotos ({user_id}/{listing_id}/…) بروابط موقّتة ساعة
     let photos: string[] = [];
@@ -69,7 +70,7 @@ export async function GET(_req: Request, { params }: { params: { token: string }
       }
     } catch (e: any) { console.error("listing photos failed", e?.message); }
 
-    return new Response(renderListingPage(l, photos, { nonce }), { headers: pageHeaders(nonce) });
+    return new Response(iconizeHtml(renderListingPage(l, photos, { nonce })), { headers: pageHeaders(nonce) });
   } catch (e: any) {
     console.error("listing public page failed", e?.message);
     return deny("تعذّر تحميل الصفحة الآن — أعد فتح الرابط بعد قليل", 503);

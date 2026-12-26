@@ -52,6 +52,11 @@ export default function FloatingMenu({ isAdmin, signedIn }: { isAdmin: boolean; 
     setOpen(false);
   }
 
+  useEffect(() => {
+    window.addEventListener("watheq:toggle-theme", toggleTheme);
+    return () => window.removeEventListener("watheq:toggle-theme", toggleTheme);
+  });
+
   const items: Item[] = [
     /* «الفريق» عاد زرًّا ظاهرًا (أكثر ما يُستعمل)، و«مساعدة» نزلت هنا
        فبقي زرّان عائمان بدل ثلاثة متزاحمة. */

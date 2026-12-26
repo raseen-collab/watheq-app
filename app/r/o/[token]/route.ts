@@ -1,3 +1,4 @@
+import { iconizeHtml } from "@/lib/emoji-icons";
 import { renderPortalPage, renderDeny, portalHeaders, denyHeaders, TOKEN_RE, FLASH_CODES, type PortalData } from "@/lib/hoaPortal";
 import { portalDb, newNonce } from "@/lib/hoaPortalServer";
 
@@ -10,7 +11,7 @@ export const fetchCache = "force-no-store";
  * دفعاته وسنداتها، ومستندات جمعيته وما ينتظر ردّه.
  * الرمز المجهول والمُبطَل يأخذان الرد نفسه (القاعدة ترجع null لكليهما).
  */
-const deny = (msg?: string, status = 404) => new Response(renderDeny(msg), { status, headers: denyHeaders });
+const deny = (msg?: string, status = 404) => new Response(iconizeHtml(renderDeny(msg)), { status, headers: denyHeaders });
 
 export async function GET(req: Request, { params }: { params: { token: string } }) {
   const token = String(params?.token || "");
@@ -24,7 +25,7 @@ export async function GET(req: Request, { params }: { params: { token: string } 
     const m = new URL(req.url).searchParams.get("m");
     const nonce = newNonce();
     const html = renderPortalPage(data as PortalData, { nonce, base: `/r/o/${token}`, flash: m && FLASH_CODES.has(m) ? m : null });
-    return new Response(html, { headers: portalHeaders(nonce) });
+    return new Response(iconizeHtml(html), { headers: portalHeaders(nonce) });
   } catch (e: any) {
     console.error("hoa portal failed", e?.message);
     return deny("تعذّر تحميل الصفحة الآن — أعد فتح الرابط بعد قليل", 503);

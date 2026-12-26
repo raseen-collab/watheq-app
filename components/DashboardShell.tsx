@@ -101,11 +101,13 @@ export default function DashboardShell({
       ];
 
   return (
-    <div className="min-h-screen bg-paper">
-      <header className="bg-deep text-[#EAF1EE] wq-safe-top overflow-x-hidden">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-2.5 pb-1.5">
+    <div className="min-h-screen bg-paper wide:flex wide:items-start">
+      {/* (26 ديسمبر 2026) الشاشات العريضة: الأقسام عمود ثابت على اليمين، كما في تطبيقات الكمبيوتر —
+          الشاشة عريضة وقصيرة، والشريط العلوي كان يأكل من ارتفاعها ويترك عرضها فارغًا. نفس الأزرار والأسماء. */}
+      <header className="wq-chrome text-deep wq-safe-top overflow-x-hidden wide:sticky wide:top-0 wide:h-screen wide:w-[212px] wide:shrink-0 wide:overflow-y-auto wide:flex wide:flex-col wide:gap-4 wide:px-3 wide:!py-4">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-2.5 pb-1.5 wide:contents">
           {brand ? (
-            <Link href="/dashboard" className="flex items-center gap-2.5 font-display font-bold hover:opacity-90 min-w-0" title={brand.name}>
+            <Link href="/dashboard" className="flex items-center gap-2.5 font-display font-bold hover:opacity-90 min-w-0 wide:px-2" title={brand.name}>
               {brand.logo ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={brand.logo} alt={`شعار ${brand.name}`} className="w-10 h-10 rounded-lg bg-white object-contain p-0.5 shrink-0" />
@@ -113,17 +115,17 @@ export default function DashboardShell({
                 <span className="w-10 h-10 rounded-lg bg-deep2 grid place-items-center text-goldSoft shrink-0">{brand.name.trim().charAt(0)}</span>
               )}
               <div className="min-w-0">
-                <div className="truncate max-w-[60vw] sm:max-w-[260px]">{brand.name}</div>
-                <div className="text-[.65rem] font-normal text-[#9FB8B3] -mt-0.5">
+                <div className="truncate max-w-[60vw] sm:max-w-[260px] wide:max-w-[130px]">{brand.name}</div>
+                <div className="text-[.65rem] font-normal text-muted -mt-0.5">
                   {marketer ? "المسوّق العقاري" : onProperty ? "إدارة الأملاك" : "جمعية الملاك"} · عبر وثيق
                 </div>
               </div>
             </Link>
           ) : (
-            <a href="https://watheqapp.com" className="flex items-center gap-2.5 font-display font-bold hover:opacity-90" title="العودة إلى موقع وثيق">
+            <a href="https://watheqapp.com" className="flex items-center gap-2.5 font-display font-bold hover:opacity-90 wide:px-2" title="العودة إلى موقع وثيق">
               <div>
-                <Logo tone="dark" height={28} />
-                <div className="text-[.65rem] font-normal text-[#9FB8B3] mt-1">
+                <Logo height={28} />
+                <div className="text-[.65rem] font-normal text-muted mt-1">
                   {marketer ? "المسوّق العقاري" : onProperty ? "إدارة الأملاك" : "جمعية الملاك"}
                 </div>
               </div>
@@ -132,42 +134,42 @@ export default function DashboardShell({
 
           {/* مبدّل اللوحتين — للحساب المزدوج فقط */}
             {showSwitcher && allProps && (
-              <div className="flex gap-1 bg-white/10 border border-white/15 rounded-xl p-1 max-w-full " role="tablist" aria-label="تبديل اللوحة">
+              <div className="flex gap-1 bg-deep/[.06] rounded-xl p-1 max-w-full wide:grid wide:grid-cols-2 wide:text-center" role="tablist" aria-label="تبديل اللوحة">
                 <Link href="/dashboard/property" role="tab" aria-selected={onProperty}
-                  className={`px-2.5 sm:px-3.5 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
-                    onProperty ? "bg-goldSoft text-deep2" : "text-[#CFE0DB] hover:bg-white/10"}`}>
+                  className={`px-2.5 sm:px-3.5 wide:px-1 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
+                    onProperty ? "wq-seg-on text-deep" : "text-deep/80 hover:text-deep"}`}>
                   🏢 الأملاك
                 </Link>
                 <Link href="/dashboard/association" role="tab" aria-selected={!onProperty}
-                  className={`px-2.5 sm:px-3.5 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
-                    !onProperty ? "bg-goldSoft text-deep2" : "text-[#CFE0DB] hover:bg-white/10"}`}>
+                  className={`px-2.5 sm:px-3.5 wide:px-1 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
+                    !onProperty ? "wq-seg-on text-deep" : "text-deep/80 hover:text-deep"}`}>
                   🏗️ الجمعية
                 </Link>
               </div>
             )}
 
           {/* على الجوال: المساعدة والإعدادات والخروج مع «المزيد» — كانت صفًّا دائمًا فوق كل صفحة */}
-          <div className={`${moreNav ? "flex" : "hidden"} lg:flex flex-wrap items-center gap-2 text-sm order-4 lg:order-none w-full lg:w-auto`}>
+          <div className={`${moreNav ? "flex" : "hidden"} lg:flex flex-wrap items-center gap-2 text-sm order-4 lg:order-none w-full lg:w-auto wide:order-4 wide:w-full wide:mt-auto wide:flex-col wide:items-stretch wide:gap-0.5 wide:border-t wide:border-deep/10 wide:pt-3 wide:text-start`}>
             {/* (24 نوفمبر 2026 — تقييم P2-8) المساعدة كانت مخفية داخل زرّ الترس العائم — صارت ظاهرة في الشريط */}
             <InstallChip />
             <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("watheq:help"))}
-              className="text-[#CFE0DB] hover:text-white text-sm min-h-[44px] px-1 whitespace-nowrap">❓ مساعدة</button>
+              className="text-deep hover:text-deep text-sm min-h-[44px] px-1 whitespace-nowrap wide:px-2.5 wide:min-h-[36px] wide:rounded-lg wide:hover:bg-deep/5 wide:text-start">❓ مساعدة</button>
             {/* (28 نوفمبر) الموظف له «حسابي» (كلمة المرور) — إعدادات المكتب لصاحبه وحده */}
-            <Link href="/settings" className="text-[#CFE0DB] hover:text-white text-sm min-h-[44px] inline-flex items-center px-1">{isOwner ? "الإعدادات" : "حسابي"}</Link>
+            <Link href="/settings" className="text-deep hover:text-deep text-sm min-h-[44px] inline-flex items-center px-1 wide:px-2.5 wide:min-h-[36px] wide:rounded-lg wide:hover:bg-deep/5 wide:text-start">{isOwner ? "الإعدادات" : "حسابي"}</Link>
             {/* (22 نوفمبر 2026) بلاغ مشكلة — الصفحة والجهاز يُرفقان تلقائيًّا */}
-            <ReportProblem className="text-[#CFE0DB] hover:text-white text-sm whitespace-nowrap" />
-            <span className="text-[#9FB8B3] hidden sm:inline max-w-[130px] truncate">{userName}</span>
-            <button onClick={signOut} className="btn text-sm bg-white/10 text-[#EAF1EE] hover:bg-white/20 border border-white/15">خروج</button>
+            <ReportProblem className="text-deep hover:text-deep text-sm whitespace-nowrap wide:px-2.5 wide:min-h-[36px] wide:rounded-lg wide:hover:bg-deep/5 wide:text-start" />
+            <span className="text-muted hidden sm:inline max-w-[130px] truncate wide:max-w-full wide:px-2.5 wide:pt-1">{userName}</span>
+            <button onClick={signOut} className="btn justify-center text-sm bg-deep/[.06] text-deep hover:bg-deep/10 ">خروج</button>
           </div>
         </div>
         {/* (26 ديسمبر 2026) كان الشريط أربعة صفوف (≈220px) على اللابتوب: ثلث الشاشة قبل أول رقم.
             صار صفّين: الهوية والحساب، ثم الأقسام في سطر واحد. على الجوال: الأربعة الأكثر استعمالًا
             + القسم المفتوح، والباقي تحت «المزيد» — بلا سطر مقصوص ولا أربعة أسطر من الأزرار. */}
-        <nav aria-label="أقسام اللوحة" className="max-w-6xl mx-auto px-3 sm:px-4 pb-2 flex flex-wrap gap-1 sm:gap-0.5">
+        <nav aria-label="أقسام اللوحة" className="max-w-6xl mx-auto px-3 sm:px-4 pb-2 flex flex-wrap gap-1 sm:gap-0.5 wide:order-3 wide:mx-0 wide:w-full wide:p-0 wide:flex-col wide:flex-nowrap">
           {nav.map((n, i) => (
             <Link key={n.href} href={n.href} aria-current={pathname === n.href ? "page" : undefined}
-              className={`${i >= 4 && !moreNav && pathname !== n.href ? "hidden lg:inline-flex" : "inline-flex"} items-center min-h-[40px] lg:min-h-[36px] px-2.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
-                pathname === n.href ? "bg-white/15 text-white" : "text-[#CFE0DB] hover:bg-white/10"}`}>
+              className={`${i >= 4 && !moreNav && pathname !== n.href ? "hidden lg:inline-flex" : "inline-flex"} items-center min-h-[40px] lg:min-h-[36px] px-2.5 rounded-lg text-sm font-semibold transition whitespace-nowrap wide:min-h-[38px] ${
+                pathname === n.href ? "bg-deep/10 text-deep" : "text-deep hover:bg-deep/5"}`}>
               {n.label}
               {n.href === "/dashboard/property/maintenance" && maintOpen > 0 && (
                 <span className="ms-1.5 inline-grid place-items-center min-w-[18px] h-[18px] px-1 rounded-full bg-goldSoft text-deep2 text-[11px] font-bold tabular-nums">{maintOpen}</span>
@@ -175,12 +177,13 @@ export default function DashboardShell({
             </Link>
           ))}
           <button type="button" aria-expanded={moreNav} onClick={() => setMoreNav(!moreNav)}
-              className="lg:hidden inline-flex items-center min-h-[40px] px-2.5 rounded-lg text-sm font-semibold text-goldSoft hover:bg-white/10">
+              className="lg:hidden inline-flex items-center min-h-[40px] px-2.5 rounded-lg text-sm font-semibold text-goldInk hover:bg-deep/5">
               {moreNav ? "أقل ▴" : nav.length > 5 ? "المزيد ▾" : "الحساب والمساعدة ▾"}
             </button>
         </nav>
       </header>
 
+      <div className="wide:min-w-0 wide:flex-1">
       {/* (v87) تذكير شهري بحفظ نسخة من البيانات — لصاحب المكتب */}
       {isOwner && <BackupReminder />}
       {/* دورة التذكير بالتجديد: 7 أيام قبل (ذهبي) → سماح 5 أيام (أحمر بعدّاد) → انتهى */}
@@ -217,7 +220,7 @@ export default function DashboardShell({
         </div>
       )}
 
-      <main className="max-w-6xl mx-auto p-4">{offLimits ? <p className="text-sm text-muted p-6 text-center">جارٍ فتح المعروضات…</p> : children}</main>
+      <main className="max-w-6xl wide:max-w-[1320px] mx-auto p-4 wide:p-6">{offLimits ? <p className="text-sm text-muted p-6 text-center">جارٍ فتح المعروضات…</p> : children}</main>
 
       <footer className="max-w-6xl mx-auto px-4 pb-8 text-center text-xs text-muted leading-relaxed">
         وثيق أداة تنظيمية تُنشئ <b>نماذج خطابات تذكير وإشعارات</b> لتستخدمها بنفسك.
@@ -227,6 +230,7 @@ export default function DashboardShell({
         {" · "}
         <a href="mailto:watheqdocs@gmail.com" className="text-gold font-semibold">watheqdocs@gmail.com</a>
       </footer>
+      </div>
 
       {/* تواصل الفريق: زر عائم في كل صفحات اللوحة — العدّاد يصل أينما كان المستخدم */}
       <OfficeChat />
