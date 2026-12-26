@@ -285,7 +285,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   useEffect(() => {
     const h = (e: any) => { const pid = e?.detail?.pid, qq = e?.detail?.q;
       if (pid && initial.some((x) => x.id === pid)) setActiveId(pid);
-      setQ(qq ? String(qq) : ""); };
+      setQ(qq ? String(qq) : ""); if (e?.detail?.ended) setEndedOpen(true); };
     window.addEventListener("watheq:open-prop", h);
     return () => window.removeEventListener("watheq:open-prop", h);
     // eslint-disable-next-line react-hooks/exhaustive-deps

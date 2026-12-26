@@ -48,8 +48,7 @@ export default async function OverviewPage() {
     <main className="max-w-6xl mx-auto px-4 py-6">
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
         <div>
-          <h1 className="font-display font-bold text-deep text-xl">نظرة عامة على المحفظة</h1>
-          <p className="text-xs text-muted">كل العقارات في صفحة واحدة — ما يحتاج إجراءً، وبحث في كل المستأجرين.</p>
+          <h1 className="font-display font-bold text-ink text-[28px] sm:text-2xl leading-tight">نظرة عامة</h1>
         </div>
         <Link href="/dashboard/property" className="btn btn-ghost text-sm">→ لوحة العقارات</Link>
       </div>

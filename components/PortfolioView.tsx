@@ -12,7 +12,7 @@ import { friendlyError } from "@/lib/friendlyError";
 // يجد أي مستأجر بالاسم أو الجوال أو الهوية أو رقم العقد أو العداد.
 // ============================================================
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -20,7 +20,9 @@ import { createClient } from "@/lib/supabase-client";
 import { contractState, isVacant, splitVat, unitVatApplies, dueWithVat, defaultTermPeriods, freqMonths, installmentAt, nextInstallmentDue, type Frequency } from "@/lib/contracts";
 import { annualRentRoll } from "@/lib/income";
 import { isPartialOnly, renewalDue } from "@/lib/contract-state";
-import { sar, waLink, today, daysAr, normalizeSearch } from "@/lib/utils";
+import { contractEnded } from "@/lib/contract-ended";
+import { snoozeMap, SNOOZE_PREFIX } from "@/lib/monthly-review";
+import { sar, waLink, today, daysAr, normalizeSearch, countAr } from "@/lib/utils";
 import { arDate } from "@/lib/documents";
 import { endNoticeText, endNoticeTextEn, noticeTermsOf, reminderText, reminderTextEn, type ReminderInput } from "@/lib/tenant-messages";
 import { pickMsg } from "@/lib/msg-lang";
@@ -42,15 +44,15 @@ export default function PortfolioView({ properties, windows, compliance, orgName
   /** التزامات المكتب — انتقلت من قائمة «مستندات» في صفحة العقار: للمكتب كله لا لعقار */
   compliance?: ComplianceItem[]; orgName?: string; issuer?: any;
   /** (24 نوفمبر 2026) التجربة العامة: قاعدة المتصفح بدل الخادم، و«فتح» يعود للوحة بدل رابط */
-  db?: any; demo?: boolean; onOpen?: (propertyId: string, q?: string) => void;
+  db?: any; demo?: boolean; onOpen?: (propertyId: string, q?: string, ended?: boolean) => void;
 }) {
   const supabase = useMemo(() => db || createClient(), [db]);
   const router = useRouter();
   /** «فتح» عقار: رابط في الحساب الحقيقي، وزرّ يعود للوحة في التجربة */
-  const OpenBtn = ({ pid, q: qq, label = "فتح", className = "btn btn-ghost text-xs" }: { pid: string; q?: string; label?: string; className?: string }) =>
+  const OpenBtn = ({ pid, q: qq, label = "فتح", className = "btn btn-ghost text-xs", ended = false }: { pid: string; q?: string; label?: React.ReactNode; className?: string; ended?: boolean }) =>
     demo && onOpen
-      ? <button type="button" className={className} onClick={() => onOpen(pid, qq)}>{label}</button>
-      : <Link className={className} href={`/dashboard/property?p=${pid}${qq ? `&q=${encodeURIComponent(qq)}` : ""}`}>{label}</Link>;
+      ? <button type="button" className={className} onClick={() => onOpen(pid, qq, ended)}>{label}</button>
+      : <Link className={className} href={`/dashboard/property?p=${pid}${qq ? `&q=${encodeURIComponent(qq)}` : ""}${ended ? "&ended=1" : ""}`}>{label}</Link>;
   const demoJoin = () => window.dispatchEvent(new CustomEvent("watheq:demo-join"));
   const [comp, setComp] = useState<ComplianceItem[]>(compliance || []);
   const [compOpen, setCompOpen] = useState(false);
@@ -70,12 +72,12 @@ export default function PortfolioView({ properties, windows, compliance, orgName
    * وزرّ واحد يفتح البقية في مكانها.
    */
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
-  const CAP = 12;
+  const CAP = 8;
   const More = ({ k, n }: { k: string; n: number }) =>
     n <= CAP ? null : (
       <button type="button" onClick={() => setShowAll((s) => ({ ...s, [k]: !s[k] }))}
-        className="text-[11px] underline underline-offset-4 opacity-90 hover:opacity-100 mt-1">
-        {showAll[k] ? "إخفاء" : `عرض الباقي (${n - CAP})`}
+        className="w-full min-h-[44px] text-sm font-semibold text-goldInk border-t border-line">
+        {showAll[k] ? "عرض أقل" : `عرض الباقي (${n - CAP})`}
       </button>
     );
   const cut = <T,>(k: string, arr: T[]) => (showAll[k] ? arr : arr.slice(0, CAP));
@@ -104,6 +106,12 @@ export default function PortfolioView({ properties, windows, compliance, orgName
   /* جدول العقارات بلا ترقيم: مكتب بمئة عقار يرسم 100 صف دفعة واحدة ويطيل
      الصفحة بلا فائدة — الأهم أعلاها (مرتّبة بالأكثر متأخرات). */
   const [propsShown, setPropsShown] = useState(25);
+  const [propSort, setPropSort] = useState<"overdue" | "vacant" | "name">("overdue");
+  const [tab, setTab] = useState<string | null>(null);
+  const [moneyOpen, setMoneyOpen] = useState(false);
+  /* فتح لوحة المفاتيح من نفسها على الجوال يغطّي نصف الصفحة قبل أن تُقرأ */
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => { if (window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches) searchRef.current?.focus({ preventScroll: true }); }, []);
 
   // المحصَّل هذا الشهر لكل عقار — استعلام واحد لكل المحفظة
   useEffect(() => {
@@ -220,10 +228,25 @@ export default function PortfolioView({ properties, windows, compliance, orgName
 
   const late = rows.filter(({ t, st }) => !isVacant(t) && !t.litigation && st.status === "late").sort((a, b) => dueWithVat(b.st, b.t, b.p) - dueWithVat(a.st, a.t, a.p));
   /* (تدقيق R7) بلا وحدات التنفيذ القضائي — لا تُذكَّر بالدفع، وإجمالي «تستحق» يستثنيها أصلًا */
-  const due = rows.filter(({ t, st }) => !isVacant(t) && !t.litigation && st.status === "soon" && st.soonTier !== "near").sort((a, b) => (a.st.daysToNextDue ?? 0) - (b.st.daysToNextDue ?? 0));
+  const due = rows.filter(({ t, st }) => !isVacant(t) && !t.litigation && st.status === "soon").sort((a, b) => (a.st.daysToNextDue ?? 0) - (b.st.daysToNextDue ?? 0));
   /* المنتهي (أيام سالبة) أولًا ثم الأقرب انتهاءً */
   const expiring = rows.filter(({ t, st }) => renewalDue(t, st) && !t.litigation).sort((a, b) => (a.st.daysToEnd ?? 0) - (b.st.daysToEnd ?? 0));
-  const vacant = rows.filter(({ t }) => isVacant(t));
+  /* (26 ديسمبر 2026) ما أجّله المكتب «اسألني بعد أسبوع» في صفحة العقار لا يُعاد هنا */
+  const [snooze, setSnooze] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    try { setSnooze(JSON.parse(localStorage.getItem("wq-review-snooze") || "{}") || {}); } catch { /* */ }
+    if (!demo) (async () => {
+      const o = await getOffice(supabase); if (!o?.officeId) return;
+      const { data } = await supabase.from("review_dismissals").select("item_key,until").eq("user_id", o.officeId).ilike("item_key", `${SNOOZE_PREFIX}end:%`).limit(1000);
+      if (live && data) setSnooze((m) => ({ ...m, ...snoozeMap(data, today()) }));
+    })().catch(() => {});
+    return () => { live = false; };
+  }, [supabase, demo]);
+  const ended = expiring.filter(({ t, st }) => contractEnded(t, st) && !(snooze[`end:${t.id}`] > today()));
+  const ending = expiring.filter(({ st }) => (st.daysToEnd ?? 0) >= 0);
+  /* الشاغرة: الأقدم فراغًا أولًا — هي التي تخسّر المالك أكثر */
+  const vacant = rows.filter(({ t }) => isVacant(t)).sort((a, b) => String(a.t.move_out_date || "9999").localeCompare(String(b.t.move_out_date || "9999")));
   /* (محاكاة 10 ديسمبر) المهام المستحقة من كل العقارات — كانت لا تظهر هنا فيفتح المكتب كل عمارة ليعرفها */
   const tasksDue = useMemo(() => {
     const to = today();
@@ -249,7 +272,8 @@ export default function PortfolioView({ properties, windows, compliance, orgName
       /* عقار بلا دفعات هذا الشهر غائب عن الخريطة: صفر لا «…» (كان يبقى «…» للأبد) */
       collected: monthCollected ? (monthCollected[p.id] ?? 0) : null,
     };
-  }).sort((a, b) => b.overdue - a.overdue || b.late - a.late || a.p.name.localeCompare(b.p.name, "ar"));
+  }).sort((a, b) => (propSort === "name" ? 0 : propSort === "vacant" ? (b.units - b.occupied) - (a.units - a.occupied) : b.overdue - a.overdue || b.late - a.late)
+    || String(a.p.name || "").trim().localeCompare(String(b.p.name || "").trim(), "ar", { numeric: true }));
 
   /* (24 نوفمبر 2026) التذكير نفسه في لوحة العقار (lib/tenant-messages) — بلغة المستأجر (v105) */
   const remind = (p: Property, t: Tenant, st: any) => {
@@ -304,12 +328,77 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     </div>
   );
 
+  const monthName = arDate(`${today().slice(0, 7)}-01`).replace(/^\S+\s+/, "").replace(/\s*\d{4}.*$/, "");
+  const rent = annualRentRoll(rows.map((r: any) => r.t));
+  const sumOf = (a: any[]) => a.reduce((x, y) => x + (Number(y.amount) || 0), 0);
+  const whereOf = (p: Property, t: Tenant) => `${withUnitWord(UNIT_AR[p.property_type] || "وحدة", t.unit)} · ${p.name}`;
+  /* «ابدأ بالأكبر»: خمسة من ستين متأخرًا عليهم غالبًا جزء كبير من المبلغ */
+  const top5 = late.slice(0, 5).reduce((a, r) => a + dueWithVat(r.st, r.t, r.p), 0);
+  const tabs = [
+    { k: "late", label: "متأخرون", hot: true, n: late.length, hint: late.length > 5 && totals.overdue > 0
+      ? <>ابدأ من فوق: أول خمسة عليهم <b className="text-ink tabular-nums">{sar(Math.round(top5))}</b> ريال، يعني {Math.round((top5 / totals.overdue) * 100)}% من المتأخر.</>
+      : "مرتّبون من الأكبر. «ذكّر» يفتح رسالة الواتساب جاهزة." },
+    { k: "ended", label: "عقود انتهت", hot: true, n: ended.length, hint: "المستأجر ساكن والعقد انتهى، وإيجاره بعدها لا يُحسب. جاوب: تجدّد أو طلع؟" },
+    { k: "due", label: "تستحق قريبًا", hot: false, n: due.length, hint: `دفعات تحلّ خلال ${daysAr(windows.soon)}. ذكّرهم قبل الموعد.` },
+    { k: "ending", label: "عقود تنتهي قريبًا", hot: false, n: ending.length, hint: `تنتهي خلال ${daysAr(windows.expiring)}. اسأل المستأجر من الآن: يجدّد أو يطلع؟` },
+    { k: "tasks", label: "مهام", hot: false, n: tasksDue.length, hint: "مهام كتبتها في سجل العقار وحلّ موعدها." },
+    { k: "vacant", label: "شاغرة", hot: false, n: vacant.length, hint: "الأقدم فراغًا أولًا." },
+  ].filter((x) => x.n > 0);
+  const cur = tabs.some((x) => x.k === tab) ? tab : tabs[0]?.k ?? null;
+  const TodoRow = ({ pid, q: qq, title, where, amount, note, tone, action }: { pid: string; q?: string; title: string; where: string; amount?: string; note: string; tone?: "late" | "due"; action?: React.ReactNode }) => (
+    <div className="flex items-center gap-2 pe-4 min-w-0">
+      <OpenBtn pid={pid} q={qq} className="flex-1 min-w-0 flex items-center gap-3 ps-4 py-3 text-start min-h-[64px] hover:bg-paper active:bg-paper2" label={<>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-[15px] text-deep truncate">{title || "بلا اسم"}</span>
+          <span className="block text-xs text-muted truncate">{where}</span>
+          <span className={`block text-xs truncate ${tone === "late" ? "text-late" : tone === "due" ? "text-[#9A4B00]" : "text-muted"}`}>{note}</span>
+        </span>
+        {amount && <span className="shrink-0 font-bold tabular-nums text-late text-[15px]">{amount}</span>}</>} />
+      {action ? <span className="shrink-0">{action}</span> : <span aria-hidden className="shrink-0 text-muted">‹</span>}
+    </div>
+  );
+
+  /* التزامات المكتب — عقود الوساطة وتراخيص الإعلانات ورخصة فال. ما فيها تنبيه يطلع تحت «يحتاج منك»، وإلا فآخر الصفحة */
+  const compUrgent = canComp && alertCount(comp) > 0;
+  const compSection = canComp && (() => {
+        const withState = comp.map((it) => ({ it, st: complianceState(it) }))
+          .filter(({ it, st }) => it.status !== "closed" && st.phase !== "closed")
+          .sort((a, b) => Number(b.st.alert) - Number(a.st.alert) || (a.st.daysToEnd ?? 1e9) - (b.st.daysToEnd ?? 1e9));
+        const alerts = alertCount(comp);
+        const TONE: Record<string, string> = { bad: "text-late", warn: "text-[#9A4B00]", ok: "text-[#137a50]", muted: "text-muted" };
+        return (
+          <div className="bg-white border border-line rounded-2xl p-4 mb-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+              <div className="font-semibold text-deep text-sm">التزامات المكتب
+                {alerts > 0 && <span className="ms-2 text-[11px] px-2 py-0.5 rounded-full bg-[#FBE9E7] text-late">{alerts} تحتاج انتباهًا</span>}</div>
+              <button type="button" className="btn btn-ghost text-xs" onClick={() => (demo ? demoJoin() : setCompOpen(true))}>إدارة الالتزامات</button>
+            </div>
+            {withState.length === 0 ? (
+              <p className="text-xs text-muted">لا التزامات مسجّلة — عقود الوساطة وتراخيص الإعلانات ورخصة فال تُتابَع هنا بمواعيد انتهائها.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {withState.slice(0, 5).map(({ it, st }) => (
+                  <div key={it.id} className="flex items-center justify-between gap-2 text-sm border-t border-line pt-1.5">
+                    <span className="truncate">{KIND_META[it.kind]?.icon} {it.title}
+                      <span className="text-[11px] text-muted"> · {KIND_META[it.kind]?.one}</span></span>
+                    <span className={`text-xs whitespace-nowrap ${TONE[st.tone] || "text-muted"}`}>{st.label}</span>
+                  </div>
+                ))}
+                {withState.length > 5 && <button type="button" className="text-[11px] text-goldInk underline underline-offset-4" onClick={() => setCompOpen(true)}>و{withState.length - 5} أخرى</button>}
+              </div>
+            )}
+          </div>
+        );
+      })();
+
   return (
     <div>
       {/* ═══ البحث الشامل ═══ */}
       <div className="bg-white border border-line rounded-2xl p-4 mb-4">
-        <input className="fld text-base" value={q} onChange={(e) => setQ(e.target.value)} autoFocus autoComplete="off" type="search" name="portfolio-search-nofill"
-          placeholder="ابحث في كل العقارات: اسم العقار · المستأجر · الجوال · رقم الهوية · رقم العقد · رقم الوحدة · رقم السند · مرجع الحوالة" />
+        <input className="fld text-base" value={q} onChange={(e) => setQ(e.target.value)} ref={searchRef} autoComplete="off" type="search" name="portfolio-search-nofill"
+          aria-label="ابحث في كل العقارات"
+          title="ابحث في كل العقارات: اسم العقار · المستأجر · الجوال · رقم الهوية · رقم العقد · رقم الوحدة · رقم السند · مرجع الحوالة"
+          placeholder="ابحث: مستأجر، عقار، جوال، رقم سند…" />
         {canSearch && (
           <div className="mt-3">
             {propHits.length > 0 && (
@@ -365,40 +454,123 @@ export default function PortfolioView({ properties, windows, compliance, orgName
           </div>
         )}
       </div>
-      <div className="flex justify-end mb-3">
-        <button className="btn btn-ghost text-sm" onClick={() => (demo ? demoJoin() : setExpOpen(true))}
-          title="كل مصروفات المكتب بفلترة على المالك والفترة — جاهزة للطباعة">💸 مصروفات كل العقارات</button>
-      </div>
-      {/**
-        * الخلايا الثلاث نفسها في صفحة كل عقار، لكل العقارات — فمجموع خلايا
-        * العقارات يساوي هذه حتمًا (الدوال والحدود نفسها). كان هنا «المتبقي من
-        * عقودك خلال 12 شهرًا»: صيغة أخرى للدخل تُقرأ مناقضة له.
-        */}
-      {(() => {
-        const rr = annualRentRoll(rows.map((r: any) => r.t));
-        const mLabel = arDate(`${today().slice(0, 7)}-01`).replace(/^\S+\s+/, "");
-        const Cell = ({ t, v, sub, tone }: { t: string; v: string; sub: React.ReactNode; tone: string }) => (
-          <div className="bg-white border border-line rounded-xl px-4 py-3">
-            <div className="text-[12px] text-muted">{t}</div>
-            <div className={`text-2xl font-bold tabular-nums mt-0.5 ${tone}`}>{v} <span className="text-xs font-normal text-muted">ريال</span></div>
-            <div className="text-[11px] text-muted mt-1 leading-relaxed">{sub}</div>
+      {/* ═══ الخلاصة: ثلاثة أسئلة لصاحب المكتب — كم لي عند الناس؟ كم دخل؟ كم فاضي؟ ═══ */}
+      <section aria-label="الخلاصة" className="bg-white border border-line rounded-2xl mb-4 grid grid-cols-2 sm:grid-cols-3 overflow-hidden">
+        <div className="p-4 max-sm:col-span-2 max-sm:border-b sm:border-e border-line">
+          <div className="text-sm text-muted">متأخر على المستأجرين</div>
+          <div className={`text-3xl font-bold tabular-nums mt-1 ${totals.overdue > 0 ? "text-late" : "text-[#137a50]"}`}>{sar(totals.overdue)} <span className="text-sm font-normal text-muted">ريال</span></div>
+          <div className="text-xs text-muted mt-1 leading-relaxed">{late.length ? `على ${countAr(late.length, "مستأجر واحد", "مستأجرين اثنين", "مستأجرين", "مستأجرًا")}` : "لا أحد متأخر ✓"}
+            {totals.carried > 0 && <> · وغيره متأخرات سابقة {sar(Math.round(totals.carried * 100) / 100)}</>}</div>
+        </div>
+        <div className="p-4 border-e border-line min-w-0">
+          <div className="text-sm text-muted">تحصّل في {monthName}</div>
+          <div className="text-2xl sm:text-3xl font-bold tabular-nums mt-1 text-[#137a50]">{collectedTotal === null ? "…" : sar(Math.round(collectedTotal))} <span className="text-sm font-normal text-muted max-sm:hidden">ريال</span></div>
+          <div className="text-xs text-muted mt-1 leading-relaxed">{dayPays === null ? "…" : <>اليوم <b className="text-ink tabular-nums">{sar(Math.round(sumOf(dayPays.today)))}</b> · أمس <b className="text-ink tabular-nums">{sar(Math.round(sumOf(dayPays.yesterday)))}</b></>}</div>
+        </div>
+        <div className="p-4">
+          <div className="text-sm text-muted">الوحدات المؤجرة</div>
+          <div className="text-2xl sm:text-3xl font-bold tabular-nums mt-1 text-deep">{totals.units - totals.vacant} <span className="text-sm font-normal text-muted">من {totals.units}</span></div>
+          <div className="text-xs text-muted mt-1 leading-relaxed">{totals.vacant ? `الشاغر: ${countAr(totals.vacant, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}` : "لا شاغر ✓"} · {countAr(properties.length, "عقار واحد", "عقاران", "عقارات", "عقارًا")}</div>
+        </div>
+      </section>
+
+      {/* ═══ يحتاج منك: قسم واحد مفتوح في كل مرة، وكل قسم يقول وش تسوي ═══
+          كانت خمس قوائم مفتوحة فوق بعض تحت 13 بطاقة أرقام */}
+      <section aria-labelledby="todo-h" className="bg-white border border-line rounded-2xl mb-4 overflow-hidden">
+        <h2 id="todo-h" className="font-display font-bold text-deep text-lg px-4 pt-4">يحتاج منك</h2>
+        {!tabs.length ? <p className="text-sm text-[#137a50] font-semibold px-4 pb-4 pt-1">لا شيء عاجل في كل العقارات ✓</p> : (<>
+          <div className="px-4 pt-3 flex flex-wrap gap-2" role="group" aria-label="ما يحتاج منك">
+            {tabs.map((x) => (
+              <button key={x.k} type="button" aria-pressed={cur === x.k} onClick={() => setTab(x.k)}
+                className={`inline-flex items-center gap-2 min-h-[44px] px-3.5 rounded-full text-sm font-semibold border transition ${cur === x.k ? "bg-deep text-white border-deep" : "bg-paper text-deep border-line hover:border-deep/40"}`}>
+                {x.label}<b className={`tabular-nums ${cur === x.k ? "text-goldSoft" : x.hot ? "text-late" : "text-muted"}`}>{x.n}</b></button>))}
           </div>
-        );
-        return (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
-            <Cell t="المحصَّل فعليًّا هذا الشهر" tone="text-[#137a50]"
-              v={collectedTotal === null ? "…" : sar(Math.round(collectedTotal))}
-              sub={<>كل العقارات · ما قُبض في {mLabel} حتى اليوم</>} />
-            <Cell t="دخل العقارات السنوي" tone="text-deep" v={sar(Math.round(rr.annual))}
-              sub={<>إيجار سنة لـ{rr.occupied} وحدة بعقد سارٍ
-                {rr.vacant ? <> · <span className="text-[#9A4B00]">شاغرة {rr.vacant}</span></> : null}
-                {rr.expired ? <> · <span className="text-late">{rr.expired} {rr.expired === 1 ? "عقد انتهى" : "عقود انتهت"} ولم {rr.expired === 1 ? "يُجدَّد" : "تُجدَّد"} ({sar(Math.round(rr.expiredAnnual))} خارج المجموع)</span></> : null}</>} />
-            <Cell t="مصروفات هذا الشهر" tone="text-ink"
-              v={expMonth === null ? "…" : sar(Math.round(expMonth.owner))}
-              sub={<>على الملّاك في {mLabel}{expMonth && expMonth.office > 0 ? <> · و{sar(Math.round(expMonth.office))} على المكتب</> : null}</>} />
+          <p className="text-sm text-muted px-4 pt-3 pb-3 leading-relaxed">{tabs.find((x) => x.k === cur)?.hint}</p>
+          <div className="border-t border-line divide-y divide-line">
+            {cur === "late" && cut("late", late).map(({ p, t, st }) => (
+              <TodoRow key={t.id} pid={p.id} q={t.unit || t.name} title={t.name} where={whereOf(p, t)} amount={sar(dueWithVat(st, t, p))} note={st.statusLabel.split(" — ")[0]} tone="late"
+                action={t.phone && <a className="btn btn-wa text-xs min-h-[40px]" href={remind(p, t, st)} target="_blank" rel="noreferrer" aria-label={`تذكير ${t.name} بالواتساب`}>💬 ذكّر</a>} />))}
+            {cur === "ended" && cut("ended", ended).map(({ p, t, st }) => (
+              <TodoRow key={t.id} pid={p.id} q={t.unit || t.name} title={t.name} where={whereOf(p, t)} note={`انتهى ${st.endDate ? arDate(st.endDate) : "—"} (منذ ${daysAr(-(st.daysToEnd ?? 0))})`} tone="late"
+                action={<OpenBtn pid={p.id} ended label="جاوب" className="btn btn-gold text-xs min-h-[40px]" />} />))}
+            {cur === "ending" && cut("ending", ending).map(({ p, t, st }) => (
+              <TodoRow key={t.id} pid={p.id} q={t.unit || t.name} title={t.name} where={whereOf(p, t)} note={`ينتهي ${st.endDate ? arDate(st.endDate) : "—"} (بعد ${daysAr(st.daysToEnd)})`} tone="due"
+                action={t.phone && <a className="btn btn-wa text-xs min-h-[40px]" href={endNotice(p, t, st)} target="_blank" rel="noreferrer" aria-label={`إشعار ${t.name} بقرب نهاية العقد`}>💬 أشعره</a>} />))}
+            {cur === "due" && cut("due", due).map(({ p, t, st }) => (
+              <TodoRow key={t.id} pid={p.id} q={t.unit || t.name} title={t.name} where={whereOf(p, t)} note={`${st.statusLabel}${st.nextDueDate ? ` · ${arDate(st.nextDueDate)} (${hijriShort(st.nextDueDate)})` : ""}`} tone="due"
+                action={t.phone && <a className="btn btn-wa text-xs min-h-[40px]" href={remind(p, t, st)} target="_blank" rel="noreferrer" aria-label={`تذكير ${t.name} بالواتساب`}>💬 ذكّر</a>} />))}
+            {cur === "tasks" && cut("tasks", tasksDue).map((n) => (
+              <TodoRow key={n.id} pid={n.p.id} title={n.text.slice(0, 120)} where={`${n.p.name}${n.unit ? ` · ${n.unit}` : ""}`} note={n.due < today() ? `متأخرة منذ ${arDate(n.due)}` : "اليوم"} tone={n.due < today() ? "late" : "due"} />))}
+            {cur === "vacant" && cut("vacant", vacant).map(({ p, t }) => (
+              <TodoRow key={t.id} pid={p.id} q={t.unit || undefined} title={withUnitWord(UNIT_AR[p.property_type] || "وحدة", t.unit) || "وحدة"} where={p.name} note={t.move_out_date ? `شاغرة منذ ${arDate(t.move_out_date)}` : "شاغرة"} />))}
           </div>
-        );
-      })()}
+          <More k={String(cur)} n={tabs.find((x) => x.k === cur)?.n || 0} />
+        </>)}
+      </section>
+
+      {compUrgent && compSection}
+
+      {/* ═══ العقارات — صفّ في ثلاثة أسطر على الجوال، وجدول على الشاشات الأكبر (كان الجدول مقصوصًا على الجوال) ═══ */}
+      <section className="bg-white border border-line rounded-2xl overflow-hidden mb-4">
+        <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display font-bold text-deep text-lg">العقارات <span className="text-sm font-normal text-muted tabular-nums">{properties.length}</span></h2>
+          <select className="fld !w-auto text-sm" aria-label="ترتيب العقارات" value={propSort} onChange={(e) => setPropSort(e.target.value as any)}>
+            <option value="overdue">الأعلى متأخرات</option>
+            <option value="vacant">الأكثر شاغرًا</option>
+            <option value="name">بالاسم</option>
+          </select>
+        </div>
+        <div className="md:hidden border-t border-line divide-y divide-line">
+          {perProperty.slice(0, propsShown).map((r) => (
+            <OpenBtn key={r.p.id} pid={r.p.id} className="w-full flex items-center gap-3 px-4 py-3 text-start min-h-[64px] active:bg-paper2" label={<>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-[15px] text-deep truncate">{r.p.name}</span>
+                <span className="block text-xs text-muted truncate">{r.occupied} من {r.units} مؤجرة{r.p.owner_name ? ` · ${r.p.owner_name}` : ""}</span>
+                <span className="block text-xs text-muted">تحصّل {r.collected === null ? "…" : sar(Math.round(r.collected))}{r.expiring ? <span className="text-[#9A4B00]"> · {countAr(r.expiring, "عقد للتجديد", "عقدان للتجديد", "عقود للتجديد", "عقدًا للتجديد")}</span> : null}</span>
+              </span>
+              <span className="shrink-0 text-end">
+                <span className={`block font-bold tabular-nums ${r.overdue ? "text-late" : "text-[#137a50]"}`}>{r.overdue ? sar(r.overdue) : "✓"}</span>
+                <span className="block text-[11px] text-muted">{r.overdue ? "متأخر" : "لا متأخر"}</span>
+              </span>
+              <span aria-hidden className="text-muted">‹</span></>} />
+          ))}
+        </div>
+        <div className="max-md:hidden overflow-x-auto border-t border-line">
+          <table className="w-full text-sm">
+            <thead className="bg-paper text-xs text-muted">
+              <tr><th className="text-right px-4 py-2.5">العقار</th><th className="px-3 py-2.5">المؤجر</th><th className="px-3 py-2.5">المتأخر (ريال)</th><th className="px-3 py-2.5">تستحق قريبًا</th><th className="px-3 py-2.5">للتجديد</th><th className="px-3 py-2.5">تحصّل في {monthName}</th><th className="px-3 py-2.5">المتوقع في الشهر</th><th><span className="sr-only">فتح</span></th></tr>
+            </thead>
+            <tbody>
+              {perProperty.slice(0, propsShown).map((r) => (
+                <tr key={r.p.id} className="border-t border-line hover:bg-paper">
+                  <td className="px-4 py-2.5 font-semibold">{r.p.name}<div className="text-[11px] text-muted font-normal">{[r.p.city, r.p.owner_name].filter(Boolean).join(" · ")}</div></td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">{r.occupied} من {r.units}</td>
+                  <td className={`px-3 py-2.5 text-center tabular-nums ${r.overdue ? "text-late font-bold" : "text-muted"}`}>{r.overdue ? <>{sar(r.overdue)}<div className="text-[11px] font-normal">{countAr(r.late, "مستأجر واحد", "مستأجران", "مستأجرين", "مستأجرًا")}</div></> : "—"}</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">{r.due || "—"}</td>
+                  <td className={`px-3 py-2.5 text-center tabular-nums ${r.expiring ? "text-[#9A4B00] font-semibold" : "text-muted"}`}>{r.expiring || "—"}</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums text-[#137a50] font-semibold">{r.collected === null ? "…" : sar(Math.round(r.collected))}</td>
+                  <td className="px-3 py-2.5 text-center tabular-nums text-muted">{sar(Math.round(r.monthly))}</td>
+                  <td className="px-3 py-2.5"><OpenBtn pid={r.p.id} /></td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="bg-paper text-xs">
+              <tr><td className="px-4 py-2.5 font-semibold">الإجمالي</td><td className="px-3 py-2.5 text-center tabular-nums">{totals.units - totals.vacant} من {totals.units}</td><td className="px-3 py-2.5 text-center tabular-nums text-late font-bold">{totals.overdue ? sar(totals.overdue) : "—"}</td><td className="px-3 py-2.5 text-center tabular-nums">{totals.due + totals.soon || "—"}</td><td className="px-3 py-2.5 text-center tabular-nums">{totals.expiring || "—"}</td><td className="px-3 py-2.5 text-center tabular-nums text-[#137a50] font-bold">{collectedTotal === null ? "…" : sar(Math.round(collectedTotal))}</td><td className="px-3 py-2.5 text-center tabular-nums">{sar(Math.round(totals.monthly))}</td><td></td></tr>
+            </tfoot>
+          </table>
+        </div>
+        {perProperty.length > propsShown && (
+          <button type="button" className="w-full min-h-[48px] text-sm font-semibold text-goldInk border-t border-line" onClick={() => setPropsShown((n) => n + 25)}>عرض المزيد (بقي {perProperty.length - propsShown})</button>
+        )}
+      </section>
+
+      {/* ═══ المال بالتفصيل — مطوي: يُفتح لمن يريد يومًا بعينه أو المصروفات ═══ */}
+      <section className="bg-white border border-line rounded-2xl mb-4 overflow-hidden">
+        <button type="button" aria-expanded={moneyOpen} onClick={() => setMoneyOpen((v) => !v)} className="w-full flex items-center justify-between gap-3 px-4 py-3 min-h-[56px] text-start">
+          <span><b className="font-display text-deep text-lg">المال بالتفصيل</b><span className="block text-xs text-muted">تحصيل يوم معيّن · المصروفات · الإيجار المتوقع</span></span>
+          <span aria-hidden className={`text-muted transition-transform ${moneyOpen ? "rotate-180" : ""}`}>▾</span>
+        </button>
+        {moneyOpen && <div className="px-4 pb-4 border-t border-line pt-4">
       {/* ═══ تحصيل اليوم وأمس — بالأسماء عند الضغط ═══ */}
       {(() => {
         const sum = (a: any[]) => a.reduce((s, x) => s + (Number(x.amount) || 0), 0);
@@ -467,42 +639,29 @@ export default function PortfolioView({ properties, windows, compliance, orgName
           </div>
         );
       })()}
+          <dl className="divide-y divide-line text-sm">
+            {[
+              { l: `مصروفات ${monthName}`, v: expMonth === null ? "…" : sar(Math.round(expMonth.owner)), s: expMonth && expMonth.office > 0 ? `على الملّاك، و${sar(Math.round(expMonth.office))} على المكتب` : "على الملّاك",
+                a: <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => (demo ? demoJoin() : setExpOpen(true))}>كل المصروفات</button> },
+              { l: "الإيجار المتوقع في الشهر", v: sar(Math.round(totals.monthly)), s: "متوسط كل العقود، والسنوي والربعي مقسّم على أشهره", a: null },
+              { l: "الإيجار في سنة", v: sar(Math.round(rent.annual)), s: `${countAr(rent.occupied, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")} بعقد سارٍ${rent.expired ? `. خارج المجموع ${countAr(rent.expired, "عقد منتهٍ", "عقدان منتهيان", "عقود منتهية", "عقدًا منتهيًا")} بقيمة ${sar(Math.round(rent.expiredAnnual))}` : ""}`, a: null },
+            ].map((x) => (
+              <div key={x.l} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
+                <dt className="flex-1 min-w-[10rem]"><span className="text-ink font-semibold">{x.l}</span><span className="block text-xs text-muted leading-relaxed">{x.s}</span></dt>
+                <dd className="text-lg font-bold tabular-nums text-deep">{x.v} <span className="text-xs font-normal text-muted">ريال</span></dd>
+                {x.a && <dd>{x.a}</dd>}
+              </div>))}
+          </dl>
+        </div>}
+      </section>
+
       {/* «التحصيل شهرًا بشهر» أُزيل: عند مكتب انتقل حديثًا تبدو أشهره السابقة فارغة
           فيُقرأ الرسم ارتفاعًا لا حقيقة له، ومن يدفع سنويًّا يظهر شهره عمودًا ضخمًا
           وبقية أشهره أصفارًا. وكان أثقل استعلام هنا (دفعات المكتب كله لسنة).
           أي فترة بتفصيلها: كشف التحصيل وتقرير المالك. */}
 
-      {/* ═══ التزامات المكتب — عقود الوساطة وتراخيص الإعلانات ورخصة فال ═══ */}
-      {canComp && (() => {
-        const withState = comp.map((it) => ({ it, st: complianceState(it) }))
-          .filter(({ it, st }) => it.status !== "closed" && st.phase !== "closed")
-          .sort((a, b) => Number(b.st.alert) - Number(a.st.alert) || (a.st.daysToEnd ?? 1e9) - (b.st.daysToEnd ?? 1e9));
-        const alerts = alertCount(comp);
-        const TONE: Record<string, string> = { bad: "text-late", warn: "text-[#9A4B00]", ok: "text-[#137a50]", muted: "text-muted" };
-        return (
-          <div className="bg-white border border-line rounded-2xl p-4 mb-4">
-            <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
-              <div className="font-semibold text-deep text-sm">التزامات المكتب
-                {alerts > 0 && <span className="ms-2 text-[11px] px-2 py-0.5 rounded-full bg-[#FBE9E7] text-late">{alerts} تحتاج انتباهًا</span>}</div>
-              <button type="button" className="btn btn-ghost text-xs" onClick={() => (demo ? demoJoin() : setCompOpen(true))}>إدارة الالتزامات</button>
-            </div>
-            {withState.length === 0 ? (
-              <p className="text-xs text-muted">لا التزامات مسجّلة — عقود الوساطة وتراخيص الإعلانات ورخصة فال تُتابَع هنا بمواعيد انتهائها.</p>
-            ) : (
-              <div className="space-y-1.5">
-                {withState.slice(0, 5).map(({ it, st }) => (
-                  <div key={it.id} className="flex items-center justify-between gap-2 text-sm border-t border-line pt-1.5">
-                    <span className="truncate">{KIND_META[it.kind]?.icon} {it.title}
-                      <span className="text-[11px] text-muted"> · {KIND_META[it.kind]?.one}</span></span>
-                    <span className={`text-xs whitespace-nowrap ${TONE[st.tone] || "text-muted"}`}>{st.label}</span>
-                  </div>
-                ))}
-                {withState.length > 5 && <button type="button" className="text-[11px] text-goldInk underline underline-offset-4" onClick={() => setCompOpen(true)}>و{withState.length - 5} أخرى</button>}
-              </div>
-            )}
-          </div>
-        );
-      })()}
+      {!compUrgent && compSection}
+
       {compOpen && (
         <ComplianceModal initial={comp} orgName={orgName} issuer={issuer || {}}
           properties={properties.map((x: any) => ({ id: x.id, name: x.name }))}
@@ -511,78 +670,6 @@ export default function PortfolioView({ properties, windows, compliance, orgName
 
       {expOpen && <ExpensesOverview properties={properties as any} onClose={() => setExpOpen(false)} />}
 
-      {/* ═══ أرقام المحفظة ═══ */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-        {[
-          { v: `${properties.length}`, l: "عقار", s: `${totals.units} وحدة · ${totals.units ? Math.round(((totals.units - totals.vacant) / totals.units) * 100) : 0}% إشغال` },
-          { v: sar(totals.overdue), l: "ريال متأخر", s: `${totals.late} متأخر · ${totals.partial} جزئي${totals.carried > 0 ? ` · + ${sar(Math.round(totals.carried * 100) / 100)} متأخرات سابقة` : ""}`, tone: totals.overdue ? "bad" : "" },
-          { v: `${totals.due + totals.soon}`, l: `تستحق خلال ${daysAr(windows.soon)}`, s: `${totals.due} مستحق · ${totals.soon} قريب`, tone: totals.due ? "warn" : "" },
-          /* كانت «محصَّل هذا الشهر» مكررة من الخلية فوق، وتبدو أكبر من «المتوقع شهريًّا» بلا تفسير
-             (المحصَّل يشمل متأخرات سابقة ودفعات ربعية وسنوية). مكانها العقود القريبة من الانتهاء. */
-          { v: `${totals.expiring}`, l: `عقود انتهت أو تنتهي خلال ${daysAr(windows.expiring)}`, s: `المتوقع شهريًّا ${sar(Math.round(totals.monthly))} ريال`, tone: totals.expiring ? "warn" : "" },
-        ].map((c) => (
-          <div key={c.l} className="bg-white border border-line rounded-2xl p-4">
-            <div className={`text-2xl font-bold tabular-nums ${c.tone === "bad" ? "text-late" : c.tone === "warn" ? "text-[#9A4B00]" : c.tone === "good" ? "text-[#137a50]" : "text-deep"}`}>{c.v}</div>
-            <div className="text-xs text-muted">{c.l}</div>
-            <div className="text-[11px] text-muted mt-0.5">{c.s}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* ═══ يحتاج إجراء ═══ */}
-      <div className="bg-deep text-[#EAF1EE] rounded-2xl p-5 mb-4">
-        <div className="font-display font-bold text-goldSoft mb-3">يحتاج إجراء — من كل العقارات</div>
-        {!late.length && !due.length && !expiring.length && !vacant.length && !tasksDue.length ? <p className="text-sm opacity-95">لا شيء عاجل في المحفظة كلها.</p> : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 [&>*]:min-w-0">
-            {late.length > 0 && <div><div className="text-xs opacity-95 mb-1.5">🔴 متأخرون ({late.length}) — {sar(totals.overdue)} ريال</div><div className="space-y-1.5">{cut("late", late).map(({ p, t, st }) => <Item key={t.id} p={p} t={t} st={st} tone="late" note={`${st.statusLabel} · ${sar(dueWithVat(st, t, p))} ريال`} />)}<More k="late" n={late.length} /></div></div>}
-            {due.length > 0 && <div><div className="text-xs opacity-95 mb-1.5">🟠 مستحق خلال {daysAr(windows.imminent)} ({due.length})</div><div className="space-y-1.5">{cut("due", due).map(({ p, t, st }) => <Item key={t.id} p={p} t={t} st={st} tone="due" note={`${st.statusLabel} · ${st.nextDueDate ? `${arDate(st.nextDueDate)} (${hijriShort(st.nextDueDate)})` : "—"}`} />)}<More k="due" n={due.length} /></div></div>}
-            {expiring.length > 0 && <div><div className="text-xs opacity-95 mb-1.5">⏳ عقود انتهت أو تنتهي خلال {daysAr(windows.expiring)} — جدّدها أو سجّل الإخلاء ({expiring.length})</div><div className="space-y-1.5">{cut("exp", expiring).map(({ p, t, st }) => <Item key={t.id} p={p} t={t} st={st} tone="exp" note={(st.daysToEnd ?? 0) < 0 ? `انتهى ${st.endDate ? arDate(st.endDate) : "—"} (منذ ${daysAr(-(st.daysToEnd ?? 0))}) ولم يُجدَّد` : `ينتهي ${st.endDate ? arDate(st.endDate) : "—"} (بعد ${daysAr(st.daysToEnd)})`} />)}<More k="exp" n={expiring.length} /></div></div>}
-            {tasksDue.length > 0 && <div><div className="text-xs opacity-95 mb-1.5">📝 مهام مستحقة ({tasksDue.length})</div><div className="space-y-1.5">{cut("tasks", tasksDue).map((n) => (
-              <div key={n.id} className="flex items-center justify-between gap-3 bg-white text-deep border border-line rounded-lg px-3 py-2 text-sm min-w-0">
-                <div className="min-w-0 flex-1"><div className="font-semibold truncate text-deep">{n.text.slice(0, 80)}</div><div className={`text-[11px] truncate ${n.due < today() ? "text-late font-semibold" : "text-[#9A4B00]"}`}>{n.p.name}{n.unit ? ` · ${n.unit}` : ""} · {n.due < today() ? `متأخرة منذ ${arDate(n.due)}` : "اليوم"}</div></div>
-                <OpenBtn pid={n.p.id} className="btn btn-ghost text-xs shrink-0" />
-              </div>))}<More k="tasks" n={tasksDue.length} /></div></div>}
-            {vacant.length > 0 && <div><div className="text-xs opacity-95 mb-1.5">⚪ شاغرة ({vacant.length})</div><div className="space-y-1.5">{cut("vac", vacant).map(({ p, t, st }) => <Item key={t.id} p={p} t={t} st={st} note={t.move_out_date ? `شاغرة منذ ${arDate(t.move_out_date)}` : "شاغرة"} />)}<More k="vac" n={vacant.length} /></div></div>}
-          </div>
-        )}
-      </div>
-
-      {/* ═══ جدول العقارات ═══ */}
-      <div className="bg-white border border-line rounded-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-line font-semibold text-deep">العقارات — الأعلى متأخرات أولًا</div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-paper text-xs text-muted">
-              <tr><th className="text-right px-3 py-2">العقار</th><th className="px-3 py-2">الوحدات</th><th className="px-3 py-2">متأخر</th><th className="px-3 py-2">ريال متأخر</th><th className="px-3 py-2">تستحق</th><th className="px-3 py-2">تنتهي</th><th className="px-3 py-2">محصَّل الشهر</th><th className="px-3 py-2">المتوقع شهريًّا</th><th></th></tr>
-            </thead>
-            <tbody>
-              {perProperty.slice(0, propsShown).map((r) => (
-                <tr key={r.p.id} className={`border-t border-line ${r.overdue > 0 ? "bg-[#FFF5F4]" : ""}`}>
-                  <td className="px-3 py-2 font-semibold">{r.p.name}<div className="text-[11px] text-muted font-normal">{r.p.city || ""}{r.p.owner_name ? ` · ${r.p.owner_name}` : ""}</div></td>
-                  <td className="px-3 py-2 text-center tabular-nums">{r.occupied}/{r.units}</td>
-                  <td className={`px-3 py-2 text-center tabular-nums ${r.late ? "text-late font-bold" : "text-muted"}`}>{r.late || "—"}</td>
-                  <td className={`px-3 py-2 text-center tabular-nums ${r.overdue ? "text-late font-bold" : "text-muted"}`}>{r.overdue ? sar(r.overdue) : "—"}</td>
-                  <td className="px-3 py-2 text-center tabular-nums">{r.due || "—"}</td>
-                  <td className={`px-3 py-2 text-center tabular-nums ${r.expiring ? "text-[#991B1B] font-semibold" : "text-muted"}`}>{r.expiring || "—"}</td>
-                  <td className="px-3 py-2 text-center tabular-nums text-[#137a50] font-semibold">{r.collected === null ? "…" : sar(Math.round(r.collected))}</td>
-                  <td className="px-3 py-2 text-center tabular-nums text-muted">{sar(Math.round(r.monthly))}</td>
-                  <td className="px-3 py-2"><OpenBtn pid={r.p.id} /></td>
-                </tr>
-              ))}
-            </tbody>
-            {perProperty.length > propsShown && (
-              <tbody><tr><td colSpan={9} className="p-2 text-center">
-                <button className="btn btn-ghost text-xs" onClick={() => setPropsShown((n) => n + 25)}>
-                  عرض 25 عقارًا إضافيًّا — بقي {perProperty.length - propsShown}
-                </button>
-              </td></tr></tbody>
-            )}
-            <tfoot className="bg-paper text-xs">
-              <tr><td className="px-3 py-2 font-semibold">الإجمالي</td><td className="px-3 py-2 text-center tabular-nums">{totals.units - totals.vacant}/{totals.units}</td><td className="px-3 py-2 text-center tabular-nums text-late font-bold">{totals.late + totals.partial || "—"}</td><td className="px-3 py-2 text-center tabular-nums text-late font-bold">{totals.overdue ? sar(totals.overdue) : "—"}</td><td className="px-3 py-2 text-center tabular-nums">{totals.due + totals.soon || "—"}</td><td className="px-3 py-2 text-center tabular-nums">{totals.expiring || "—"}</td><td className="px-3 py-2 text-center tabular-nums text-[#137a50] font-bold">{collectedTotal === null ? "…" : sar(Math.round(collectedTotal))}</td><td className="px-3 py-2 text-center tabular-nums">{sar(Math.round(totals.monthly))}</td><td></td></tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }
