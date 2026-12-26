@@ -1,4 +1,5 @@
 "use client";
+import { searchTenants } from "@/lib/tenant-search";
 import { LogoTile } from "@/components/Logo";
 import { wqConfirm } from "@/lib/confirm";
 import { personChanged, paysAr } from "@/lib/identity-edit";
@@ -222,16 +223,13 @@ export default function AssociationView({ initial, issuer, limits }: {
 
   // الصفوف المعروضة: بحث ← تصفية ← فرز
   const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    let out = ownersForFilter.filter((o) => {
+    let out = searchTenants(ownersForFilter, q, (o: any) => ({ name: o.name, unit: o.unit, codes: [o.phone] })).filter((o) => {
       /* v127: المالك السابق يظهر ما دام عليه شيء (للتحصيل)، وكلّهم تحت «ملاك سابقون» */
       if (filter === "former") { if (!isFormer(o)) return false; }
       else if (isFormer(o) && !(o.months_late > 0)) return false;
       else if (filter === "due") { if (!(o.months_late > 0)) return false; }
       else if (filter !== "all" && ownerKey(o) !== filter) return false;
-      if (!needle) return true;
-      return [o.name, o.unit, o.phone].filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(needle));
+      return true;
     });
     out = [...out].sort((x, y) => {
       if (sort === "amount") return y.months_late - x.months_late;

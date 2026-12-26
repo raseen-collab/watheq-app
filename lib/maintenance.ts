@@ -3,6 +3,7 @@
 // دوال نقية بلا شبكة: الترتيب والفلترة وعمر الطلب ونصوص واتساب.
 // تُستعمل في صفحة الصيانة وتُختبر في tests/maintenance.js.
 // ============================================================
+import { textHas } from "@/lib/tenant-search";
 import { unitTitle } from "./domain";
 import { requestCatAr, requestLocAr } from "./hoaMoney";
 
@@ -78,19 +79,11 @@ export function agePhrase(days: number): string {
 export type MaintFilter = { status: "open" | MaintStatus | "all"; property: string; q: string; urgentOnly: boolean };
 export const DEFAULT_FILTER: MaintFilter = { status: "open", property: "", q: "", urgentOnly: false };
 
-const norm = (s: unknown) => String(s ?? "").toLowerCase()
-  .replace(/[ً-ْـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").trim();
-
 export function matchesFilter(r: MaintRequest, f: MaintFilter, propertyName: (id: string) => string): boolean {
   if (f.status === "open" ? !isOpen(r) : f.status !== "all" && r.status !== f.status) return false;
   if (f.property && r.property_id !== f.property) return false;
   if (f.urgentOnly && !isUrgent(r)) return false;
-  const q = norm(f.q);
-  if (q) {
-    const hay = norm([r.tenant_name, r.unit, r.description, r.tech_name, propertyName(r.property_id), requestCatAr(r.category)].join(" "));
-    if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
-  }
-  return true;
+  return textHas(f.q, [r.tenant_name, r.unit, r.description, r.tech_name, propertyName(r.property_id), requestCatAr(r.category)]);
 }
 
 /**

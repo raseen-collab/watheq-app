@@ -1,5 +1,5 @@
 "use client";
-import PropertySelect from "@/components/PropertySelect";
+import PropertySelect, { OwnerSelect } from "@/components/PropertySelect";
 import { riyadhDate } from "@/lib/utils";
 import { feeAt, loadFeeHistory } from "@/lib/expenses";
 import { wqConfirm } from "@/lib/confirm";
@@ -192,9 +192,7 @@ export default function CollectionStatementModal({ properties: allProperties, is
             )}
             {scopeKind === "owner" && (
               <>
-                <select className="fld mb-1.5" value={scope} onChange={(e) => setScope(e.target.value)}>
-                  {owners.map(([o, n]) => <option key={o} value={o}>{o} — {n} {n === 1 ? "عقار" : "عقارات"}</option>)}
-                </select>
+                <OwnerSelect className="fld mb-1.5" owners={owners} value={scope} onChange={setScope} />
                 <p className="text-[11px] text-muted mb-3 leading-relaxed">
                   يشمل كل عمائر هذا المالك عندك. وإن نقصت عمارة، فاسم المالك فيها مكتوب بصيغة مختلفة —
                   وحّده من إعدادات العقار.

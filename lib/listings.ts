@@ -9,6 +9,7 @@
 // كل ما هنا دوال نقية بلا شبكة ولا حالة — تصلح للوحة والمستند والبوت.
 // ============================================================
 
+import { textHas } from "@/lib/tenant-search";
 import { daysAr } from "@/lib/utils";
 export type ListingKind = "land" | "apartment" | "villa" | "building" | "shop" | "other";
 export type OfferType = "sale" | "rent";
@@ -333,10 +334,9 @@ export function filterListings(items: Listing[], f: ListingQuery, asOf?: Date): 
       if (p > 0 && p > priceMax) return false;                   // مجهول السعر لا يُقصى
     }
     if (needle) {
-      const hay = [l.code, l.title, l.district, l.city, l.owner_name, l.owner_phone, l.deed_no, l.plan_no, l.parcel_no, l.unit_no, l.note]
-        .filter(Boolean).map((x) => normAr(String(x))).join(" | ");
+      const hay = [l.code, l.title, l.district, l.city, l.owner_name, l.owner_phone, l.deed_no, l.plan_no, l.parcel_no, l.unit_no, l.note].filter(Boolean);
       const codeHit = codeNeedle.length >= 2 && normAr(String(l.code || "")).replace(/[\s\-ـ]/g, "") === codeNeedle;
-      if (!hay.includes(needle) && !codeHit) return false;
+      if (!textHas(f.q || "", hay) && !codeHit) return false;
     }
     return true;
   });

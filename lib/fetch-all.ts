@@ -31,6 +31,21 @@ export async function fetchAllRows<T = any>(
   return out;
 }
 
+/** أحدث الصفوف حتى عدد محدَّد، على دفعات (Supabase يقصّ عند 1000 بصمت). shape تضع الترتيب من الأحدث. */
+export async function fetchLatest<T = any>(
+  db: SupabaseClient, table: string, select: string, shape: (q: any) => any, total: number,
+): Promise<{ data: T[]; more: boolean; error: any }> {
+  const out: T[] = [];
+  while (out.length < total) {
+    const size = Math.min(1000, total - out.length);
+    const { data, error } = await shape(db.from(table).select(select)).order("id", { ascending: true }).range(out.length, out.length + size - 1);
+    if (error) return { data: out, more: false, error };
+    out.push(...((data || []) as T[]));
+    if (!data || data.length < size) return { data: out, more: false, error: null };
+  }
+  return { data: out, more: true, error: null };
+}
+
 /**
  * (محاكاة 50 مكتبًا × 15 سنة — 24 ديسمبر 2026) جلب صفوف عقارات بعينها على دفعات من المعرّفات.
  * بلا تصفية كانت القاعدة تمرّ على وحدات كل المكاتب وتُسقطها بالصلاحيات صفًّا صفًّا (≈600ms

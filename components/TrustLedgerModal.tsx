@@ -1,4 +1,5 @@
 "use client";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { wqConfirm } from "@/lib/confirm";
 import { TransferNote, LEDGER_NOTE_MAX } from "@/components/TransferNote";
 import { systemGap } from "@/lib/friendlyError";
@@ -65,10 +66,11 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
   }
 
   async function load() {
-    const { data, error } = await supabase.from("trust_ledger").select("*").eq("property_id", propertyId)
-      .order("entry_on", { ascending: false }).order("created_at", { ascending: false }).limit(3000);
-    if (error) { flash("err", friendly(error)); setRows([]); return; }
-    setRows((data || []) as TrustRow[]);
+    /* كل القيود لا أول ألف: الأرصدة تُجمع منها */
+    try {
+      setRows(await fetchAllRows<TrustRow>(supabase as any, "trust_ledger", "*", (qb: any) => qb.eq("property_id", propertyId)
+        .order("entry_on", { ascending: false }).order("created_at", { ascending: false })));
+    } catch (e) { flash("err", friendly(e)); setRows([]); }
   }
   useEffect(() => { void load(); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propertyId]);
@@ -344,7 +346,8 @@ function TrustForm({ kind, tenants, propertyType, busy, meterHints, defaultTenan
     ...(preset || {}),
   });
   const set = (p: Partial<Draft>) => setD((c) => ({ ...c, ...p }));
-  const occupied = tenants.filter((t) => !t.vacant || (dep && kind === "deposit_out"));
+  const occupied = tenants.filter((t) => !t.vacant || (dep && kind === "deposit_out"))
+    .sort((a, b) => String(a.unit || "").localeCompare(String(b.unit || ""), "ar", { numeric: true }));
   const held = d.past_tenancy_id ? (heldOfPast ? heldOfPast(d.past_tenancy_id) : 0) : heldOf(d.tenant_id);
   const bal = meterBal(d.meter);
   const t = d.tenant_id ? tenants.find((x) => x.id === d.tenant_id) : null;

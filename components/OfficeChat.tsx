@@ -62,8 +62,14 @@ export default function OfficeChat() {
     setMe(user.id);
     const oid = office?.officeId || user.id;
     setOfficeId(oid);
-    const { data, error } = await supabase.from("office_messages")
-      .select("*").order("created_at", { ascending: true }).limit(300);
+    /* (26 ديسمبر 2026) الأحدث أولًا: الترتيب التصاعدي كان يجلب أقدم 300 رسالة، فبعد الرسالة 300 لا يظهر أي جديد
+       عند فتح الصفحة. والمهام المفتوحة تُجلب وحدها حتى لا تضيع مهمة قديمة. */
+    const [{ data: latest, error }, { data: tasks }] = await Promise.all([
+      supabase.from("office_messages").select("*").order("created_at", { ascending: false }).limit(300),
+      supabase.from("office_messages").select("*").not("assigned_to", "is", null).is("done_at", null).order("created_at", { ascending: false }).limit(300),
+    ]);
+    const byId = new Map<string, any>([...(tasks || []), ...(latest || [])].map((x: any) => [x.id, x]));
+    const data = [...byId.values()].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     if (error) { setErr(/does not exist|relation/.test(error.message) ? systemGap("OfficeChat:65") : friendlyError(error.message)); return; }
     setMsgs((data || []) as Msg[]);
     const { data: actors } = await supabase.rpc("watheq_actor_names", { office: oid });
