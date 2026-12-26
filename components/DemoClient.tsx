@@ -105,15 +105,14 @@ export default function DemoClient() {
           <div data-testid="demo-overview">
             <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
               <div>
-                <h1 className="font-display font-bold text-deep text-xl">نظرة عامة على المحفظة</h1>
-                <p className="text-xs text-muted">كل العقارات في صفحة واحدة — ما يحتاج إجراءً، وبحث في كل المستأجرين والسندات.</p>
+                <h1 className="font-display font-bold text-ink text-[28px] sm:text-2xl leading-tight">نظرة عامة</h1>
               </div>
               <button type="button" className="btn btn-ghost text-sm min-h-[44px]" onClick={() => setView("property")}>→ لوحة العقارات</button>
             </div>
             <PortfolioView key={ovKey} properties={overviewProps} db={db} demo
               windows={{ soon: 10, imminent: 5, expiring: 60 }} compliance={[]} orgName="مكتب التجربة للأملاك"
               issuer={{ billing_name: "مكتب التجربة للأملاك", vat_number: "300000000000003", trial: true }}
-              onOpen={(pid, q) => { setView("property"); window.dispatchEvent(new CustomEvent("watheq:open-prop", { detail: { pid, q } })); window.scrollTo({ top: 0 }); }} />
+              onOpen={(pid, q, ended) => { setView("property"); window.dispatchEvent(new CustomEvent("watheq:open-prop", { detail: { pid, q, ended } })); window.scrollTo({ top: 0 }); }} />
           </div>
         )}
         <div className={view === "overview" ? "hidden" : ""}>
