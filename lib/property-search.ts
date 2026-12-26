@@ -11,13 +11,13 @@ import { normalizeSearch } from "@/lib/utils";
 
 export type SearchableProperty = { id: string; name: string; city?: string | null; owner_name?: string | null };
 
-const words = (v: unknown) => normalizeSearch(v).replace(/(\p{L})(?=\p{N})|(\p{N})(?=\p{L})/gu, "$1$2 ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
-const bare = (w: string) => (w.length >= 5 && w.startsWith("ال") ? w.slice(2) : w);
+export const words = (v: unknown) => normalizeSearch(v).replace(/(\p{L})(?=\p{N})|(\p{N})(?=\p{L})/gu, "$1$2 ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
+export const bare = (w: string) => (w.length >= 5 && w.startsWith("ال") ? w.slice(2) : w);
 const isNum = (w: string) => /^\d+$/.test(w);
 /** كلمات عامة في أول أغلب الأسماء: لا تُسقط النتيجة إن لم توجد («عمارة منصور» والاسم «بيت منصور») */
 const GENERIC = new Set(["عماره", "العماره", "بيت", "بيوت", "مبني", "المبني", "برج", "مجمع", "عقار", "فيلا", "شقق"]);
 
-function oneOff(a: string, b: string): boolean {
+export function oneOff(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;
   let i = 0;
   while (i < a.length && i < b.length && a[i] === b[i]) i++;

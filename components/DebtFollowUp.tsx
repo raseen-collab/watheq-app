@@ -1,4 +1,5 @@
 "use client";
+import { fetchAllRows } from "@/lib/fetch-all";
 import PropertySelect from "@/components/PropertySelect";
 import { unitTitle } from "@/lib/domain";
 import { pastDebtMsg, pastDebtMsgEn } from "@/lib/tenant-messages";
@@ -101,9 +102,8 @@ export default function DebtFollowUp({ properties, orgName, onClose, db, officeV
      */
     const ids = properties.map((p) => p.id);
     Promise.all([
-      supabase.from("tenants")
-        .select("id,name,unit,phone,carried_debt,debt_since,debt_status,debt_note,status,property_id,rent_amount,payment_frequency,contract_start,contract_end,contract_periods,paid_periods,partial_amount,calendar,move_out_date,first_due,billing_anchor_day,unit_type,vat_mode,msg_lang")
-        .or("carried_debt.gt.0,status.eq.vacated").limit(5000),
+      fetchAllRows(supabase as any, "tenants", "id,name,unit,phone,carried_debt,debt_since,debt_status,debt_note,status,property_id,rent_amount,payment_frequency,contract_start,contract_end,contract_periods,paid_periods,partial_amount,calendar,move_out_date,first_due,billing_anchor_day,unit_type,vat_mode,msg_lang",
+        (qb: any) => qb.or("carried_debt.gt.0,status.eq.vacated")).then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
       ids.length
         ? supabase.from("properties").select("id,vat_enabled,vat_rate,vat_inclusive,property_type,rent_seller,owner_vat_number").in("id", ids)
         : Promise.resolve({ data: [], error: null }),
@@ -132,9 +132,8 @@ export default function DebtFollowUp({ properties, orgName, onClose, db, officeV
           _carried: r2(Math.max(0, Number(x.carried_debt) - (Number(x._legacy) || 0))),
         })));
         /* الأرشيف (v45) — قبل الترحيل لا جدول، فالخطأ يُتجاهَل */
-        supabase.from("past_tenancies")
-          .select("id, property_id, name, unit, phone, debt_amount, debt_paid, debt_status, debt_note, archived_at, legacy, msg_lang:snapshot->>msg_lang")
-          .limit(2000)
+        fetchAllRows(supabase as any, "past_tenancies", "id, property_id, name, unit, phone, debt_amount, debt_paid, debt_status, debt_note, archived_at, legacy, msg_lang:snapshot->>msg_lang")
+          .then((data) => ({ data, error: null }), (error) => ({ data: null, error }))
           .then(({ data: pd, error: pe }: any) => {
             if (!alive || pe || !Array.isArray(pd)) return;
             const pastRows: Row[] = pd

@@ -1,4 +1,5 @@
 "use client";
+import { OwnerSelect } from "@/components/PropertySelect";
 import MonthField from "@/components/MonthField";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { today, riyadhToday, riyadhDate } from "@/lib/utils";
@@ -202,9 +203,7 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
         ) : (
           <>
             <label className="block text-sm font-semibold mb-1">المالك</label>
-            <select aria-label="المالك" className="fld mb-3" value={owner} onChange={(e) => setOwner(e.target.value)}>
-              {owners.map(([n, c]) => <option key={n} value={n}>{n} — {c} {c === 1 ? "عقار" : "عقارات"}</option>)}
-            </select>
+            <OwnerSelect className="fld mb-3" owners={owners} value={owner} onChange={setOwner} />
             {ownerProps.length > 1 && (
               <div className="mb-3">
                 <label className="block text-sm font-semibold mb-1">العقارات المشمولة</label>

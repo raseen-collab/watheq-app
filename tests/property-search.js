@@ -31,6 +31,6 @@ if (r("عماره").length < 7) { bad++; console.log("✗ عماره", r("عما
 for (const p of L) if (r(p.name)[0] !== p.name.trim()) { bad++; console.log("✗ الاسم نفسه", p.name, r(p.name)); }
 /* القوائم القديمة لا تعود: أي قائمة عقارات جديدة تمرّ بالبحث */
 const dir = path.join(__dirname, "../components");
-for (const f of fs.readdirSync(dir)) if (f.endsWith(".tsx") && f !== "PropertySelect.tsx" && /\b(props|properties|items)\.map\(\(p\) => <option/.test(fs.readFileSync(path.join(dir, f), "utf8"))) { bad++; console.log("✗ قائمة عقارات بلا بحث:", f); }
+for (const f of fs.readdirSync(dir)) if (f.endsWith(".tsx") && f !== "PropertySelect.tsx" && /\b(props|properties|items)(\.filter\([^\n]*)?\.map\(\(p\) => <option|\bowners\.map\([^\n]*<option/.test(fs.readFileSync(path.join(dir, f), "utf8"))) { bad++; console.log("✗ قائمة عقارات بلا بحث:", f); }
 console.log(bad ? `✗ ${bad}` : "✓ البحث عن عقار");
 process.exit(bad ? 1 : 0);

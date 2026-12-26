@@ -7,6 +7,7 @@
 // على المالك والفترة والتصنيف، وتفصل ما يتحمّله المالك عمّا على المكتب.
 // ============================================================
 
+import PropertySelect from "@/components/PropertySelect";
 import { unitTitle } from "@/lib/domain";
 import { useEffect, useMemo, useState } from "react";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -57,7 +58,7 @@ export default function ExpensesOverview({ properties, issuer, onClose }: {
         if (error) { setErr(/does not exist|column/.test(error.message) ? systemGap("ExpensesOverview:55") : friendlyError(error.message)); setRows([]); return; }
         setRows((data || []).map((x: any) => ({
           ...x, property_name: nameOf[x.property_id]?.name || "—",
-          owner_name: nameOf[x.property_id]?.owner_name || "",
+          owner_name: (nameOf[x.property_id]?.owner_name || "").trim(),
         })));
       });
     return () => { alive = false; };
@@ -136,17 +137,11 @@ export default function ExpensesOverview({ properties, issuer, onClose }: {
             <div><span className="block text-[11px] text-muted mb-1">إلى</span><DateField value={to} onChange={(v) => v && setTo(v)} /></div>
             <div>
               <span className="block text-[11px] text-muted mb-1">المالك</span>
-              <select className="fld" value={owner} onChange={(e) => { setOwner(e.target.value); setProp(""); }}>
-                <option value="">كل الملّاك</option>
-                {owners.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
+              <PropertySelect kind="owner" list={owners.map((o) => ({ id: o, name: o }))} value={owner} emptyLabel="كل الملّاك" onChange={(o) => { setOwner(o); setProp(""); }} />
             </div>
             <div>
               <span className="block text-[11px] text-muted mb-1">العقار</span>
-              <select className="fld" value={prop} onChange={(e) => setProp(e.target.value)}>
-                <option value="">كل العقارات</option>
-                {properties.filter((p) => !owner || (p.owner_name || "") === owner).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
+              <PropertySelect list={properties.filter((p) => !owner || (p.owner_name || "").trim() === owner)} value={prop} emptyLabel="كل العقارات" onChange={setProp} />
             </div>
             <div>
               <span className="block text-[11px] text-muted mb-1">التصنيف</span>

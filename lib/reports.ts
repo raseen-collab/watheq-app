@@ -4,13 +4,14 @@
  *    فتتطابق أرقام تليجرام مع الشاشة تمامًا. مسار الجمعيات يبقى على months_late.
  *  ============================================================ */
 
+import { searchTenants as matchTenants } from "@/lib/tenant-search";
 import { unitTitle } from "./domain";
 import { productState, LIMIT_MSG } from "./entitlements";
 import { groupedLines, unitText, shortName, dueWhen, paymentsAr, contractsAr, type DigestItem } from "@/lib/digest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { statusWindows, contractRemaining, excessOverRemaining } from "./contract-state";
 import { effectiveVatProperty, nextInstallmentDue, installmentAt, contractState, renewContract as renewFields, freqShort, applyPayment, defaultTermPeriods, splitVat, unitVatApplies, unitVat, withVat, type Frequency } from "@/lib/contracts";
-import { today as riyadhToday, waNumber, daysAr } from "@/lib/utils";
+import { today as riyadhToday, waNumber, daysAr, normalizeSearch } from "@/lib/utils";
 import { annualRentRoll } from "@/lib/income";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { createHash } from "crypto";
@@ -385,19 +386,13 @@ export async function contractsInState(db: DB, profile: any, key: string): Promi
  * رقم العقد — نفس حقول بحث اللوحة، فلا يجد شيئًا هنا ويعجز عنه هناك.
  */
 export async function searchTenants(db: DB, profile: any, query: string): Promise<{ cards: ContractCard[]; total: number }> {
-  const q = String(query || "").trim().toLowerCase()
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));   // أرقام عربية
+  const q = normalizeSearch(query);
   /* رقم واحد مقبول لأن أرقام الوحدات غالبًا خانة واحدة («3»)، أما الحرف
      الواحد فيُرفض لأنه يطابق نصف المستأجرين ولا يفيد. */
   if (!q || (q.length < 2 && !/^\d$/.test(q))) return { cards: [], total: 0 };
   const { rows } = await enrichedTenants(db, profile);
-  const exactUnit = /^\d{1,4}$/.test(q)
-    ? rows.filter((r) => String((r.t as any).unit || "").toLowerCase() === q) : [];
-  const hits = exactUnit.length ? exactUnit : rows.filter((r) => {
-    const t: any = r.t;
-    return [t.name, t.unit, t.phone, t.national_id, t.contract_no]
-      .some((v) => v && String(v).toLowerCase().includes(q));
-  });
+  const hits = matchTenants(rows, query, ({ t, p }: any) => ({ name: t.name, unit: t.unit, extra: p?.name,
+    codes: [t.phone, t.phone2, t.national_id, t.contract_no] }));
   return { cards: hits.slice(0, 8).map((r) => cardOf(r)), total: hits.length };
 }
 

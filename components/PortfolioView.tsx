@@ -1,4 +1,5 @@
 "use client";
+import { searchTenants } from "@/lib/tenant-search";
 import { searchProperties } from "@/lib/property-search";
 import { withUnitWord } from "@/lib/domain";
 import { friendlyError } from "@/lib/friendlyError";
@@ -209,9 +210,10 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     }, 350);
     return () => { live = false; clearTimeout(tm); };
   }, [q, properties, supabase]);
-  const hits = needle.length >= 2 ? rows.filter(({ p, t }) =>
-    [t.name, t.unit, t.phone, t.national_id, t.contract_no, t.elec_account, t.water_account, p.name]
-      .some((v) => v && normalizeSearch(v).includes(needle))) : [];
+  /* رقم من خانة واحدة رقم وحدة؛ والحرف الواحد لا يُبحث به */
+  const canSearch = needle.length >= 2 || /^\d$/.test(needle);
+  const hits = canSearch ? searchTenants(rows, q, ({ p, t }) => ({ name: t.name, unit: t.unit, extra: p.name,
+    codes: [t.phone, t.phone2, t.national_id, t.contract_no, t.elec_account, t.water_account] })) : [];
 
   /* (26 ديسمبر 2026) العقار نفسه أولًا: كان اسم العقار يعرض مستأجريه واحدًا واحدًا بلا طريق إليه */
   const propHits = needle.length >= 2 ? searchProperties(properties, q).slice(0, 8) : [];
@@ -308,7 +310,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
       <div className="bg-white border border-line rounded-2xl p-4 mb-4">
         <input className="fld text-base" value={q} onChange={(e) => setQ(e.target.value)} autoFocus autoComplete="off" type="search" name="portfolio-search-nofill"
           placeholder="ابحث في كل العقارات: اسم العقار · المستأجر · الجوال · رقم الهوية · رقم العقد · رقم الوحدة · رقم السند · مرجع الحوالة" />
-        {needle.length >= 2 && (
+        {canSearch && (
           <div className="mt-3">
             {propHits.length > 0 && (
               <div className="mb-3" data-testid="prop-hits">

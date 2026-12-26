@@ -1,4 +1,5 @@
 "use client";
+import { PropertyChecks } from "@/components/PropertySelect";
 import { wqConfirm, wqAlert } from "@/lib/confirm";
 // ============================================================
 // وثيق — قسم «الموظفون» في الإعدادات (المالك فقط)
@@ -270,15 +271,7 @@ export default function TeamSection() {
             </div>
             {invScope !== null && (
               props.length === 0 ? <p className="text-xs text-muted">لا عقارات بعد.</p> : (
-                <div className="grid sm:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto">
-                  {props.map((p) => (
-                    <label key={p.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input type="checkbox" className="w-4 h-4" checked={invScope.includes(p.id)}
-                        onChange={() => setInvScope(invScope.includes(p.id) ? invScope.filter((x) => x !== p.id) : [...invScope, p.id])} />
-                      {p.name || "عقار بلا اسم"}
-                    </label>
-                  ))}
-                </div>
+                <PropertyChecks list={props.map((p) => ({ ...p, name: p.name || "" }))} checked={invScope} onToggle={(id) => setInvScope(invScope.includes(id) ? invScope.filter((x) => x !== id) : [...invScope, id])} />
               )
             )}
             {invScope !== null && invScope.length === 0 && <p className="text-xs text-late mt-1">لم تختر أي عقار — الموظف لن يرى شيئًا.</p>}
@@ -389,14 +382,7 @@ export default function TeamSection() {
                   {m.property_ids != null && (
                     <>
                       {props.length === 0 ? <p className="text-xs text-muted">لا عقارات بعد.</p> : (
-                        <div className="grid sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto">
-                          {props.map((p) => (
-                            <label key={p.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                              <input type="checkbox" className="w-4 h-4" checked={m.property_ids!.includes(p.id)} onChange={() => toggleProp(m, p.id)} />
-                              {p.name || "عقار بلا اسم"}
-                            </label>
-                          ))}
-                        </div>
+                        <PropertyChecks list={props.map((p) => ({ ...p, name: p.name || "" }))} checked={m.property_ids!} onToggle={(id) => toggleProp(m, id)} />
                       )}
                       {m.property_ids.length === 0 && <p className="text-xs text-late">لم تختر أي عقار — الموظف لن يرى شيئًا.</p>}
                       <p className="text-[11px] text-muted leading-relaxed">

@@ -1,4 +1,6 @@
 "use client";
+import { textHas } from "@/lib/tenant-search";
+import { fetchLatest } from "@/lib/fetch-all";
 import { friendlyError } from "@/lib/friendlyError";
 // ============================================================
 // وثيق — سجل الحركات المالية: كل دفعة وكل تراجع، بمن سجّلها ولمن وبأي ساعة
@@ -60,8 +62,19 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
   const [edits, setEdits] = useState<AuditLine[] | null>(null);
   const [editsErr, setEditsErr] = useState<string | null>(null);
 
+  /* (26 ديسمبر 2026) كان السجل يحمّل آخر 300 دفعة فقط، والبحث عن أقدم منها يقول «لا نتائج» وهي موجودة.
+     أول بحث (أو «حمّل الأقدم») يوسّع إلى آخر 5000 من كل نوع، والحدّ يُقال صراحةً. */
+  const [deep, setDeep] = useState(false);
+  const editsDeep = useRef(false);
+  const [more, setMore] = useState(false);
+  const [editsMore, setEditsMore] = useState(false);
+  const [deepBusy, setDeepBusy] = useState(false);
+  useEffect(() => { if (q.trim().length < 2 || deep) return; const tm = setTimeout(() => setDeep(true), 400); return () => clearTimeout(tm); }, [q, deep]);
+
   useEffect(() => {
+    let live = true;
     (async () => {
+      if (deep) setDeepBusy(true);
       const [{ data: { user } }, office] = await Promise.all([supabase.auth.getUser(), getOffice(supabase)]);
       setMe(user?.id || null);
       /* الدفعات والمصروفات معًا: الاثنان يؤثران في صافي المالك، ولا يفيد
@@ -73,18 +86,16 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
       const mine = (qb: any) => (!db && office?.officeId ? qb.eq("user_id", office.officeId) : qb);
       const [pay, exp, adj] = await Promise.all([
         /* L3: سجل الإيجارات — دفعات الجمعيات (association_id) لها سجلها في لوحة الجمعيات */
-        mine(supabase.from("payments")
-          .select("*").is("association_id", null))
-          .order("created_at", { ascending: false }).limit(300),
-        mine(supabase.from("expenses")
-          .select("id, created_at, spent_on, amount, category, note, property_id, unit, created_by"))
-          .order("created_at", { ascending: false }).limit(150),
+        fetchLatest(supabase as any, "payments", "*", (qb: any) => mine(qb.is("association_id", null)).order("created_at", { ascending: false }), deep ? 5000 : 300),
+        fetchLatest(supabase as any, "expenses", "id, created_at, spent_on, amount, category, note, property_id, unit, created_by",
+          (qb: any) => mine(qb).order("created_at", { ascending: false }), deep ? 5000 : 150),
         /* تصحيحات لا نقد فيها (v43): التراجع عن رصيد افتتاحي. كانت صامتة —
            لا يُعرف من صحّح ولا متى. الخطأ مُبتلَع لأن الجدول قد لا يوجد بعد. */
-        mine(supabase.from("ledger_adjustments")
-          .select("id, created_at, tenant_id, property_id, kind, delta, amount, note, created_by"))
-          .order("created_at", { ascending: false }).limit(100),
+        fetchLatest(supabase as any, "ledger_adjustments", "id, created_at, tenant_id, property_id, kind, delta, amount, note, created_by",
+          (qb: any) => mine(qb).order("created_at", { ascending: false }), deep ? 5000 : 100),
       ]);
+      if (!live) return;
+      setDeepBusy(false); setMore(pay.more || exp.more || adj.more);
       if (pay.error) { setErr(friendlyError(pay.error.message)); setLoading(false); return; }
       const merged: Entry[] = [
         ...((pay.data || []) as any[]).map((x) => ({ ...x, kind: "payment" as const })),
@@ -111,21 +122,23 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
       }
       setLoading(false);
     })();
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [deep]);
 
   const pName: Record<string, string> = {}; const tById: Record<string, any> = {};
   properties.forEach((p) => { pName[p.id] = p.name; (p.tenants || []).forEach((t: any) => { tById[t.id] = t; }); });
 
   useEffect(() => {
-    if (tab !== "edits" || edits !== null) return;
+    if (tab !== "edits" || (edits !== null && editsDeep.current === deep)) return;
+    editsDeep.current = deep;
+    let live = true;
     (async () => {
-      let aq: any = supabase.from("audit_log")
-        .select("id, table_name, row_id, op, actor, at, old_row, new_row");
-      if (!db && officeRef.current) aq = aq.eq("user_id", officeRef.current);   // الفهرس audit_log_office_at
-      const { data, error } = await aq
-        .in("table_name", ["tenants", "properties"])
-        .order("at", { ascending: false }).limit(600);
+      const { data, error, more: m } = await fetchLatest(supabase as any, "audit_log", "id, table_name, row_id, op, actor, at, old_row, new_row",
+        (qb: any) => (!db && officeRef.current ? qb.eq("user_id", officeRef.current) : qb)   // الفهرس audit_log_office_at
+          .in("table_name", ["tenants", "properties"]).order("at", { ascending: false }), deep ? 3000 : 600);
+      if (!live) return;
+      setEditsMore(m);
       if (error) { setEditsErr(friendlyError(error.message)); setEdits([]); return; }
       const lines = auditLines((data || []) as any[], (id) => tById[id] ? { name: tById[id].name, unit: tById[id].unit, property_id: tById[id].property_id }
         : pName[id] ? { name: pName[id] } : null);
@@ -133,20 +146,18 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
       /* عقارات المستخدم وحدها: المدير المحدود بعقارات لا يرى تعديلات غيرها (ولا ما لا يُعرف عقاره) */
       setEdits(lines.filter((l) => !!l.propertyId && !!pName[l.propertyId]));
     })();
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+  }, [tab, deep]);
   const editsShown = (edits || []).filter((l) => {
-    const needle = q.trim(); if (!needle) return true;
-    return [l.who, l.unit, l.propertyId ? pName[l.propertyId] : "", names[l.actor || ""] || "", ...l.changes.map((c) => `${c.label} ${c.from} ${c.to}`)]
-      .some((x) => String(x || "").includes(needle));
+    return textHas(q, [l.who, l.unit, l.propertyId ? pName[l.propertyId] : "", names[l.actor || ""] || "", ...l.changes.map((c) => `${c.label} ${c.from} ${c.to}`)]);
   });
 
   const who = (id: string | null) => !id ? "—" : id === me ? `${names[id] || "أنا"} (أنا)` : names[id] || "موظف";
   const needle = q.trim();
   const shown = rows.filter((r) => {
-    if (!needle) return true;
     const t = tById[r.tenant_id];
-    return [t?.name || r.payer_name, t?.unit || r.unit_label, pName[r.property_id], who(r.created_by), r.note].some((x) => String(x || "").includes(needle));
+    return textHas(q, [r.payer_name, t?.name, t?.unit || r.unit_label, pName[r.property_id], who(r.created_by), r.note, (r as any).receipt_no, (r as any).reference]);
   });
 
   return (
@@ -158,9 +169,8 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
             <h2 className="font-display font-bold text-deep text-lg sm:text-xl">🕘 سجل العمليات</h2>
             {/* الشرح الطويل يزاحم الزرّ على الشاشة الصغيرة */}
             <p className="text-xs text-muted hidden sm:block">{tab === "money"
-              ? "كل دفعة ومصروف وتراجع وتصحيح عدّاد — بمن سجّله ولأي وحدة وبأي ساعة. آخر 300 حركة."
+              ? "كل دفعة ومصروف وتراجع وتصحيح عدّاد — بمن سجّله ولأي وحدة وبأي ساعة."
               : "كل تعديل على بيانات المستأجرين والعقارات — الاسم والوحدة والإيجار والعقد — بمن غيّره ومتى، وما كان قبله."}</p>
-            <p className="text-[11px] text-muted sm:hidden">آخر 300 حركة</p>
           </div>
           <button className="btn btn-ghost text-sm shrink-0 !px-3" onClick={onClose} aria-label="إغلاق">✕</button>
         </div>
@@ -171,6 +181,12 @@ export default function ActivityLog({ properties, onClose, db }: { properties: a
           ))}
         </div>
         <input className="fld mb-3 shrink-0" placeholder="ابحث باسم المستأجر أو الوحدة أو العقار أو الموظف…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {deepBusy ? <p role="status" className="text-xs text-muted mb-2 shrink-0">جارٍ تحميل الحركات الأقدم…</p>
+          : (tab === "edits" ? editsMore : more) && (
+          <div className="flex items-center justify-between gap-2 text-xs text-muted mb-2 shrink-0">
+            <span>{deep ? "يُعرض الأحدث فقط — الأقدم في كشف حساب المستأجر." : "تُعرض آخر الحركات فقط."}</span>
+            {!deep && <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => setDeep(true)}>حمّل الأقدم</button>}
+          </div>)}
 
         <div className="overflow-auto flex-1 min-w-0 border border-line rounded-xl">
           {tab === "edits" ? (

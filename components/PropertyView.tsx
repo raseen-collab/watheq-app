@@ -1,4 +1,5 @@
 "use client";
+import { searchTenants } from "@/lib/tenant-search";
 import { PropertyPicker, PICK_MIN } from "@/components/PropertySelect";
 import { withUnitWord } from "@/lib/domain";
 import { wqConfirm } from "@/lib/confirm";
@@ -206,6 +207,12 @@ const UNIT_TYPES: Record<string, string> = {
 const PROPERTY_USAGE: Record<string, string> = { families: "سكني — عوائل", singles: "سكني — عزّاب", mixed: "سكني تجاري — عزّاب أو عوائل", commercial: "تجاري" };
 
 /** جمع عربي صحيح: 1 وحدة · 2 وحدتان · 3–10 وحدات · 11+ وحدة */
+const LAST_PROP = "watheq.property.last";
+/** البحث في وحدات العقار — نفس القاعدة للصفوف ولعدّادات الشرائح ولـ«نظرة عامة» (lib/tenant-search) */
+function searchRows<R extends { t: any }>(rows: R[], q: string): R[] {
+  return searchTenants(rows, q, ({ t }) => ({ name: t.name, unit: t.unit,
+    codes: [t.phone, t.phone2, t.national_id, t.contract_no, t.elec_account, t.water_account] }));
+}
 function plural(n: number, one: string, two: string, few: string, many = one): string {
   const x = Math.abs(Math.round(n));
   if (x === 1) return `${one}`;
@@ -260,6 +267,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       const sp = new URLSearchParams(window.location.search);
       const pid = sp.get("p"); const qq = sp.get("q");
       if (pid && initial.some((x) => x.id === pid)) setActiveId(pid);
+      /* (26 ديسمبر 2026) آخر عقار مفتوح: كان كل تحديث للصفحة أو رجوع من قسم آخر يعيد المكتب إلى أول عقار فيبحث من جديد */
+      else if (!demo) { const last = localStorage.getItem(LAST_PROP); if (last && initial.some((x) => x.id === last)) setActiveId(last); }
       if (qq) setQ(qq);
       /* (5 ديسمبر 2026 — شكوى مكتب: «مستأجرون لا يظهرون») كان ?q=103 يبقى في العنوان، فكل تحديث
          للصفحة (أو سحب للأسفل على الجوال) يعيد رقم الوحدة إلى خانة البحث بعد مسحها ويُخفي البقية. */
@@ -268,6 +277,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     } catch { /* */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => { if (demo || !activeId) return; try { localStorage.setItem(LAST_PROP, activeId); } catch { /* */ } }, [activeId, demo]);
   /* التجربة العامة: «فتح» من «نظرة عامة» يرجع لهذا العقار ويبحث بالوحدة (DemoClient يبعث الحدث) */
   useEffect(() => {
     const h = (e: any) => { const pid = e?.detail?.pid, qq = e?.detail?.q;
@@ -555,10 +565,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   } catch { /* */ } }, []);
   useEffect(() => { setTPage(0); }, [filter, q, tSort, activeId]);
   useEffect(() => { setCardsShown(60); }, [filter, q, activeId]);
-  const [sort, setSortRaw] = useState<"urgent" | "due" | "amount" | "name">("urgent");
+  const [sort, setSortRaw] = useState<"urgent" | "due" | "amount" | "name" | "unit">("urgent");
   /* (28 نوفمبر — التقييم) ترتيب الوحدات يُتذكَّر للمتصفح: من يعمل بـ«الأكبر متأخرًا» لا يعيد اختياره كل مرة */
-  const setSort = (v: "urgent" | "due" | "amount" | "name") => { setSortRaw(v); try { localStorage.setItem("watheq.units.sort", v); } catch { /* */ } };
-  useEffect(() => { try { const v = localStorage.getItem("watheq.units.sort"); if (v === "due" || v === "amount" || v === "name") setSortRaw(v); } catch { /* */ } }, []);
+  const setSort = (v: "urgent" | "due" | "amount" | "name" | "unit") => { setSortRaw(v); try { localStorage.setItem("watheq.units.sort", v); } catch { /* */ } };
+  useEffect(() => { try { const v = localStorage.getItem("watheq.units.sort"); if (v === "due" || v === "amount" || v === "name" || v === "unit") setSortRaw(v); } catch { /* */ } }, []);
   const [toast, setToast] = useState<null | { k: "ok" | "err"; m: string; undo?: () => void; extra?: { label: string; run: () => void }; extra2?: { label: string; run: () => void } }>(null);
   /* ديون المستأجرين السابقين المفتوحة (schema-v45). قبل الترحيل لا يوجد
      الجدول — فالخطأ يُتجاهَل ويبقى المؤشر كما كان. */
@@ -566,11 +576,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     debt_amount: number; debt_paid: number; debt_status: string }[]>([]);
   async function loadPast() {
     try {
-      const { data, error } = await supabase.from("past_tenancies")
-        .select("id, property_id, name, unit, debt_amount, debt_paid, debt_status")
-        .not("debt_status", "in", "(settled,written_off)").limit(2000);
+      const data = await fetchAllRows(supabase as any, "past_tenancies", "id, property_id, name, unit, debt_amount, debt_paid, debt_status",
+        (qb: any) => qb.not("debt_status", "in", "(settled,written_off)"));
       /* الفلتر يُعاد هنا: قاعدة التجربة لا تطبّق .not() */
-      if (!error && Array.isArray(data)) setPast((data as any[]).filter((x) => !["settled", "written_off"].includes(String(x.debt_status))));
+      setPast((data as any[]).filter((x) => !["settled", "written_off"].includes(String(x.debt_status))));
     } catch { /* قاعدة قبل v45 أو وضع التجربة */ }
   }
   useEffect(() => { loadPast(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [supabase]);
@@ -680,21 +689,17 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
   // الصفوف المعروضة: بحث ← تصفية ← فرز
   const rows = useMemo(() => {
-    /* (30 سبتمبر 2026) normalizeSearch: الأرقام العربية وى/ي وة/ه والهمزات — كان «055» لا يجد «055» */
-    const needle = normalizeSearch(q);
-    let out = allRowsForFilter.filter((r) => {
+    let out = searchRows(allRowsForFilter, q).filter((r) => {
       /* (25 نوفمبر — تطابق الأرقام) «تجديد» = كل عقد انتهى أو ينتهي خلال النافذة (renewalDue)، حتى لو
          كان متأخرًا أيضًا — نفس تعريف «نظرة عامة» وشريط المحفظة ولوحة اليوم. كان يعدّ الحالة
          الطاغية وحدها فيقول «تجديد 2» والنظرة العامة «10». التنفيذ القضائي خارجه في كل مكان. */
       if (filter === "expiring") { if (!(renewalDue(r.t, r.st) && !r.t.litigation)) return false; }
       else if (filter !== "all" && r.key !== filter && !(filter === "soon" && r.key === "due")) return false;
-      if (!needle) return true;
-      // نفس حقول بحث «النظرة العامة» — لا يجد المستأجر في صفحة ويعجز في أخرى
-      return [r.t.name, r.t.unit, r.t.phone, r.t.phone2, r.t.contract_no, r.t.national_id, r.t.elec_account, r.t.water_account].filter(Boolean)
-        .some((v) => normalizeSearch(v).includes(needle));
+      return true;
     });
     out = [...out].sort((a, b) => {
       if (sort === "amount") return b.st.amountDue - a.st.amountDue;
+      if (sort === "unit") return String(a.t.unit || "").localeCompare(String(b.t.unit || ""), "ar", { numeric: true });
       if (sort === "name") return String(a.t.name || "").localeCompare(String(b.t.name || ""), "ar");
       if (sort === "due") return String(a.st.nextDueDate || "9999").localeCompare(String(b.st.nextDueDate || "9999"));
       // urgent: الأهم أولًا، ثم الأكبر مبلغًا
@@ -1412,8 +1417,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
     /* (تدقيق 5 #8) أمانات العقار (ضمانات وحصص فواتير) لا تظهر في شاشة بعد أرشفته — نقولها قبل الأرشفة */
     let dep = 0, util = 0;
     {
-      const { data: tr } = await supabase.from("trust_ledger").select("kind,amount").eq("property_id", active.id).limit(3000);
-      for (const r of (tr || []) as any[]) {
+      const tr = await fetchAllRows(supabase as any, "trust_ledger", "id,kind,amount", (qb: any) => qb.eq("property_id", active.id)).catch(() => []);
+      for (const r of tr as any[]) {
         const a = Math.abs(Number(r.amount) || 0);
         if (r.kind === "deposit_in") dep += a; else if (r.kind === "deposit_out" || r.kind === "deposit_applied") dep -= a;
         else if (r.kind === "utility_in") util += a; else if (r.kind === "utility_out") util -= a;
@@ -2666,11 +2671,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
      البحث لا يُرجع شيئًا — فتبدو الشرائح كاذبة. تُحسب الآن مما يطابق
      البحث، ويبقى الفلتر نفسه خارج الحساب حتى لا تختفي بقية الشرائح. */
   /* الحقول والتوحيد نفسها التي تصفّي الصفوف — كانت الشرائح تعدّ بحقول أقل وبلا توحيد (30 سبتمبر 2026) */
-  const qNeedle = normalizeSearch(q);
-  const searched = qNeedle.length >= 1
-    ? allRows.filter(({ t }) => [t.name, t.unit, t.phone, t.phone2, t.national_id, t.contract_no, t.elec_account, t.water_account]
-        .some((v) => v && normalizeSearch(v).includes(qNeedle)))
-    : allRows;
+  const searched = searchRows(allRows, q);
   const counts = searched.reduce((acc, r) => { if (r.key !== "expiring") acc[r.key] = (acc[r.key] || 0) + 1; return acc; },
     {} as Record<RowKey, number>);
   counts.expiring = searched.filter((r) => renewalDue(r.t, r.st) && !r.t.litigation).length;
@@ -2847,7 +2848,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         {pickOpen && <PropertyPicker list={items} value={p.id}
           detail={(x) => plural(x.tenants.length, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}
           onClose={() => setPickOpen(false)}
-          onPick={(id) => { setPickOpen(false); if (id !== p.id) { setActiveId(id); setQ(""); } }}
+          onPick={(id) => { setPickOpen(false); if (id !== p.id) { setActiveId(id); setQ(""); setFilter("all"); } }}
           onAdd={canAddProps ? () => { setPickOpen(false); openNewProperty(); } : undefined} />}
         {/* كان max-w-[220px] يقصّ عدد الوحدات من آخر الخيار على 390px — يأخذ الآن ما بقي من السطر (30 سبتمبر 2026) */}
         <div className="wq-cap" role="group" aria-label="أدوات العقار">
@@ -3247,6 +3248,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 <option value="due">الأقرب استحقاقًا</option>
                 <option value="amount">الأكبر متأخرًا</option>
                 <option value="name">الاسم</option>
+                <option value="unit">رقم الوحدة</option>
               </select>
               <div className="w-full max-sm:overflow-x-auto max-sm:rounded-xl"><div className="wq-seg wq-seg-lg max-sm:min-w-full">
                 {(() => {
