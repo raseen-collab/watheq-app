@@ -71,21 +71,24 @@ export default function DemoClient() {
     return () => window.removeEventListener("watheq:demo-join", open);
   }, []);
 
+  /* النظرة العامة تخفي صفحة العقار ولا تزيلها، فشريطها السفلي يُخفى معها */
+  useEffect(() => { document.body.classList.toggle("wq-demo-ov", view === "overview"); return () => document.body.classList.remove("wq-demo-ov"); }, [view]);
+
   return (
     <div className="min-h-screen bg-paper">
       {/* شريط علوي يشرح أين هو ويعرض التسجيل — بلا إلحاح */}
-      <div className="bg-deep text-[#EAF1EE] sticky top-0 z-30 wq-safe-top">
+      <div className="wq-chrome text-deep sticky top-0 z-30 wq-safe-top">
         <div className="max-w-6xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <Logo tone="dark" height={26} />
+            <Logo height={26} />
             <span className="text-[11px] opacity-75 truncate">تجربة حيّة — بلا تسجيل</span>
           </div>
           <div className="flex gap-2 shrink-0">
             <button onClick={() => setJoinOpen(true)} className="bg-goldInk text-white rounded-lg px-3 min-h-[44px] text-xs font-bold">ابدأ مجانًا</button>
             {/* (دراسة 29 أكتوبر 2026) كان هدف اللمس ~16px — أصغر عنصر في الصفحة */}
             <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("watheq:help"))}
-              className="text-[#CFE0DB] hover:text-white text-xs self-center min-h-[44px] px-2 -mx-1">مساعدة</button>
-            <Link href="/login" className="text-[#CFE0DB] hover:text-white text-xs self-center min-h-[44px] inline-flex items-center px-2 -mx-1 sm:min-h-0 sm:px-0 sm:mx-0">دخول</Link>
+              className="text-deep hover:text-gold text-xs self-center min-h-[44px] px-2 -mx-1">مساعدة</button>
+            <Link href="/login" className="text-deep hover:text-gold text-xs self-center min-h-[44px] inline-flex items-center px-2 -mx-1 sm:min-h-0 sm:px-0 sm:mx-0">دخول</Link>
           </div>
         </div>
       </div>

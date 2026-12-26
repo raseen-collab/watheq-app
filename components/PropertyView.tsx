@@ -5,6 +5,7 @@ import { TransferNote } from "@/components/TransferNote";
 import { friendlyError, systemGap } from "@/lib/friendlyError";
 import { LIMIT_MSG, atLimit, type LimitsWire } from "@/lib/entitlements";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { InfoTip } from "@/components/HoaRound3";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -522,7 +523,22 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | RowKey>("all");
   /* (25 نوفمبر) «اليوم» مطوي على الجوال افتراضيًّا (يُفتح بلمسة)، ومفتوح على الكمبيوتر */
-  const [todayOpen, setTodayOpen] = useState(false);
+  const [todayOpen, setTodayOpen] = useState(true);
+  /* (26 ديسمبر 2026) الجوال: قائمة مجمّعة وشريط سفلي بدل البطاقات */
+  const [phone, setPhone] = useState(false);
+  useLayoutEffect(() => {
+    const m = window.matchMedia("(max-width: 639px)");
+    const f = () => setPhone(m.matches);
+    f(); m.addEventListener("change", f);
+    document.body.classList.add("wq-prop");
+    return () => { m.removeEventListener("change", f); document.body.classList.remove("wq-prop"); };
+  }, []);
+  const [teamUnread, setTeamUnread] = useState(0);
+  useEffect(() => {
+    const h = (e: any) => setTeamUnread((Number(e.detail?.unread) || 0) + (Number(e.detail?.myTasks) || 0));
+    window.addEventListener("watheq:unread", h);
+    return () => window.removeEventListener("watheq:unread", h);
+  }, []);
   /* (22 نوفمبر 2026) «أرقام العقار والعدادات» مطويّة افتراضيًّا — ويُتذكّر اختيار المستخدم */
   /* (27 نوفمبر 2026 — مكتب التميز: «خانة دخل العقار اختفت») أرقام العقار مفتوحة افتراضيًّا؛
      من يطويها يبقى اختياره محفوظًا في متصفحه. كانت مطويّة افتراضيًّا منذ 22 نوفمبر فظنّها المكتب حُذفت. */
@@ -2723,7 +2739,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         /* (التقييم الثاني) على الجوال كان الإشعار ينكسر لأربعة أسطر فوق رأس الصفحة —
             صار شريطًا بعرض الشاشة أسفلها، وأزراره (السند، تراجع) في متناول الإبهام */
         <div role="status" aria-live="polite" className={`fixed z-[70] rounded-xl px-4 py-3 text-sm font-semibold shadow-lg border flex flex-wrap items-center gap-y-1
-          max-sm:inset-x-2 max-sm:bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:top-5 sm:left-1/2 sm:-translate-x-1/2 ${
+          max-sm:inset-x-2 max-sm:bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] sm:top-5 sm:left-1/2 sm:-translate-x-1/2 ${
           toast.k === "ok" ? "bg-[#E6F4EC] text-[#137a50] border-[#B7DFC7]" : "bg-[#FBE9E7] text-[#a5322c] border-[#F5C6C2]"}`}>
           <span>{toast.m}</span>
           {toast.extra && (
@@ -2768,14 +2784,19 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
       {items.length > 1 && (
 
-        <div className="bg-deep text-[#EAF1EE] rounded-2xl p-4 mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="bg-white border border-line rounded-2xl p-4 max-sm:p-3 mb-5 max-sm:mb-3 max-sm:mt-1 flex flex-wrap items-center gap-x-7 gap-y-3">
           <button type="button" onClick={() => setPfOpen((o) => !o)} aria-expanded={pfOpen}
             className="sm:pointer-events-none flex w-full sm:w-auto items-center justify-between gap-3 text-right min-h-[44px] sm:min-h-[28px]">
-            <span className="font-display font-bold text-sm text-goldSoft">محفظتك · {plural(items.length, "عقار واحد", "عقاران", "عقارات", "عقارًا")}</span>
-            <span className="sm:hidden flex items-center gap-2 text-xs">
-              {portfolio.overdue > 0 ? <span className="text-[#F3B6AE] font-bold tabular-nums">{sar(portfolio.overdue)} متأخر</span> : <span className="text-[#C9DAD5]">لا متأخرات</span>}
-              <span aria-hidden className={`transition-transform ${pfOpen ? "rotate-180" : ""}`}>▾</span>
+            <span className="flex items-center gap-3 min-w-0">
+              <span aria-hidden className="wq-tile bg-deep"><TileIcon e="🗂" /></span>
+              <span className="min-w-0">
+                <span className="block font-semibold text-sm text-deep max-sm:text-xs max-sm:font-normal max-sm:text-muted">محفظتك · {plural(items.length, "عقار واحد", "عقاران", "عقارات", "عقارًا")}<span className="sm:hidden"> · {plural(portfolio.units, "وحدة", "وحدتان", "وحدات", "وحدة")}</span></span>
+                <span className="sm:hidden block text-[15px] font-semibold text-ink truncate">{portfolio.overdue > 0
+                  ? <><b className="text-late tabular-nums">{sar(portfolio.overdue)}</b> ريال متأخر على {plural(portfolio.late, "وحدة واحدة", "وحدتين", "وحدات", "وحدة")}</>
+                  : "لا متأخرات"}</span>
+              </span>
             </span>
+            <span aria-hidden className={`sm:hidden text-muted text-xs transition-transform ${pfOpen ? "rotate-180" : ""}`}>▾</span>
           </button>
           <div className={`${pfOpen ? "flex" : "hidden"} sm:contents flex-wrap items-center gap-x-6 gap-y-3 w-full`}>
           <PortfolioStat v={String(portfolio.units)} l={portfolio.units === 1 ? "وحدة" : portfolio.units === 2 ? "وحدتان" : portfolio.units <= 10 ? "وحدات" : "وحدة"} />
@@ -2795,7 +2816,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           )}
           {portfolio.expiring > 0 && <PortfolioStat v={String(portfolio.expiring)} l={`عقود انتهت أو تنتهي خلال ${plural(officeExpiring, "يوم واحد", "يومين", "أيام", "يومًا")}`} />}
           {portfolio.overdue === 0 && (portfolio.due + portfolio.soon) === 0 && portfolio.expiring === 0 && (
-            <div className="text-xs text-[#C9D8D4]">لا متأخرات ولا استحقاقات قريبة ✓</div>
+            <div className="text-xs text-[#137a50]">لا متأخرات ولا استحقاقات قريبة ✓</div>
           )}
           <PortfolioStat v={`${occupancyPct}%`} l={`إشغال (${portfolio.vacant === 0 ? "لا شاغر" : plural(portfolio.vacant, "وحدة شاغرة", "وحدتان شاغرتان", "شاغرة", "شاغرة")})`} tone={portfolio.vacant ? "warn" : undefined} />
           </div>
@@ -2805,26 +2826,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
       {/* (28 نوفمبر — التقييم الرابع) الجوال: سطر واحد — قائمة العقار تحمل الاسم وعدد الوحدات،
           فالعنوان المكرَّر فوقها يُخفى، و«تعديل» و«نظرة عامة» أيقونتان بوسم واضح. */}
-      <div className="flex flex-wrap items-center gap-2 mb-5 max-sm:mb-3 max-sm:flex-nowrap max-sm:gap-1.5">
-        <div className="flex-1 min-w-0 basis-full sm:basis-auto max-sm:hidden">
-          {/* كان ينهار إلى كلمة في كل سطر بجوار قائمة اختيار العقار على
-              الجوال — لأن الحاوية تتقاسم السطر معها بلا حدّ أدنى للعرض. */}
-          <h1 className="font-display font-bold text-deep text-lg sm:text-xl flex items-center gap-2 truncate">
-            <span className="shrink-0">{typeIcon(p.property_type)}</span> <span className="truncate">{p.name}</span>
-          </h1>
-          <div className="text-xs sm:text-sm text-muted truncate">{typeLabel(p.property_type)}{p.city ? ` · ${p.city}` : ""} · {tenants.length} {ul}</div>
-        </div>
-{/* مكتب بمئة عقار: قائمة منسدلة بمئة خيار لا يُبحث فيها — وعلى الجوال
-            عجلة طويلة. فوق 12 عقارًا نعرض حقل بحث يصفّي القائمة. */}
-        {items.length > 12 && (
-          /* (30 سبتمبر 2026) نص قصير ووسم للقارئ الآلي — «ابحث في 14 عقارًا…» كان يُقصّ على 390px */
-          <input className="fld flex-1 min-w-[120px] max-w-full sm:max-w-[170px] text-xs" value={propQ} onChange={(e) => setPropQ(e.target.value)} autoComplete="off" type="search" name="prop-search-nofill"
-            aria-label={`بحث في ${items.length} عقارًا`} title={`ابحث في ${items.length} عقارًا بالاسم أو المدينة أو المالك`}
-            placeholder="بحث عقار…" />
-        )}
-        {/* كان max-w-[220px] يقصّ عدد الوحدات من آخر الخيار على 390px — يأخذ الآن ما بقي من السطر (30 سبتمبر 2026) */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3 mb-5 max-sm:mb-4">
+        {/* (26 ديسمبر 2026) الاسم عنوانٌ كبير، وهو نفسه قائمة العقارات: كان مكتوبًا مرتين — عنوانًا وقائمة بجواره */}
+        <div className="flex-1 min-w-0 max-sm:basis-full max-sm:px-1">
+          <div className="relative inline-flex max-w-full rounded-lg">
         <select value={p.id} onChange={(e) => { if (e.target.value === "__new") { openNewProperty(); return; } setActiveId(e.target.value); setQ(""); }} aria-label="اختيار العقار"
-          className="fld flex-1 min-w-[170px] max-sm:min-w-0 max-w-full sm:flex-none sm:max-w-[300px] font-semibold text-deep">
+          className="peer absolute inset-0 w-full h-full opacity-0 cursor-pointer">
           {(() => {
             const q = normalizeSearch(propQ);
             const list = [...items].sort((a, b) => a.name.localeCompare(b.name, "ar"))
@@ -2835,22 +2842,40 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           {/* (24 نوفمبر 2026) على الجوال «+ عقار» داخل القائمة نفسها — زرّ أقل فوق الوحدات */}
           {canAddProps && <option value="__new">＋ إضافة عقار جديد…</option>}
         </select>
+            <h1 className="pointer-events-none min-w-0 font-display font-bold text-ink text-[28px] sm:text-2xl leading-tight flex items-center gap-2 rounded-lg peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-gold">
+              <span className="truncate">{p.name}</span>
+              <span aria-hidden className="shrink-0 text-muted text-base font-normal">▾</span>
+            </h1>
+          </div>
+          <div className="text-sm text-muted truncate mt-0.5">{typeLabel(p.property_type)}{p.city ? ` · ${p.city}` : ""} · {tenants.length} {ul}</div>
+        </div>
+{/* مكتب بمئة عقار: قائمة منسدلة بمئة خيار لا يُبحث فيها — وعلى الجوال
+            عجلة طويلة. فوق 12 عقارًا نعرض حقل بحث يصفّي القائمة. */}
+        {items.length > 12 && (
+          /* (30 سبتمبر 2026) نص قصير ووسم للقارئ الآلي — «ابحث في 14 عقارًا…» كان يُقصّ على 390px */
+          <input className="fld flex-1 min-w-[120px] max-w-full sm:max-w-[170px] text-xs" value={propQ} onChange={(e) => setPropQ(e.target.value)} autoComplete="off" type="search" name="prop-search-nofill"
+            aria-label={`بحث في ${items.length} عقارًا`} title={`ابحث في ${items.length} عقارًا بالاسم أو المدينة أو المالك`}
+            placeholder="بحث عقار…" />
+        )}
+        {/* كان max-w-[220px] يقصّ عدد الوحدات من آخر الخيار على 390px — يأخذ الآن ما بقي من السطر (30 سبتمبر 2026) */}
+        <div className="wq-cap" role="group" aria-label="أدوات العقار">
 {/* شريط العقار صار للتنقّل وحده. كل الأدوات انتقلت إلى شريط الوحدات
             مجمَّعةً في ثلاث قوائم — كان الشريطان يعرضان 15 زرًّا معًا،
             ومستندات المالك موزّعة بينهما بلا منطق. */}
         {/* (28 نوفمبر — التقييم) ظاهر على الجوال أيضًا، ويؤكّد بإشعار «تم التحديث» */}
-        <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" onClick={refreshNow} disabled={refreshing}
-          aria-label={`تحديث البيانات${syncedAt ? ` — آخر تحديث ${syncedAt}` : ""}`} title={`تحديث البيانات من السيرفر (بعد تسجيل دفعة من البوت أو من موظف آخر)${syncedAt ? ` · آخر تحديث ${syncedAt}` : ""}`}>{refreshing ? "…" : "↻"}<span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">تحديث</span>{syncedAt && <span className="max-sm:hidden ms-1.5 text-[11px] text-muted font-normal">{syncedAt}</span>}</button>
-        {canEditProps && <button type="button" className="btn btn-ghost text-sm px-3 max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span><span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">تعديل</span></button>}
+        <button type="button" className="wq-cap-btn" onClick={refreshNow} disabled={refreshing}
+          aria-label={`تحديث البيانات${syncedAt ? ` — آخر تحديث ${syncedAt}` : ""}`} title={`تحديث البيانات من السيرفر (بعد تسجيل دفعة من البوت أو من موظف آخر)${syncedAt ? ` · آخر تحديث ${syncedAt}` : ""}`}>{refreshing ? "…" : "↻"}<span aria-hidden className="sm:hidden text-[11px] leading-tight font-medium text-muted">تحديث</span>{syncedAt && <span className="max-sm:hidden ms-1.5 text-[11px] text-muted font-normal">{syncedAt}</span>}</button>
+        {canEditProps && <button type="button" className="wq-cap-btn" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span><span aria-hidden className="sm:hidden text-[11px] leading-tight font-medium text-muted">تعديل</span></button>}
         {/* (v134) مستندات العقار — أيقونة بشارة العدد على الجوال */}
-        <button type="button" className="btn btn-ghost text-sm px-3 relative max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" onClick={() => setDocsOpen(true)}
-          title="مستندات العقار: الصك، المخططات، الرخص، التأمين…" aria-label={`مستندات العقار${docCount ? ` (${docCount})` : ""}`}>📁<span className="max-sm:hidden"> مستندات العقار</span><span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">مستندات</span>
-          {docCount > 0 && <span aria-hidden className="max-sm:absolute max-sm:-top-1.5 max-sm:-start-1.5 sm:ms-1 min-w-[1.25rem] h-5 px-1 rounded-full bg-deep text-goldSoft text-[11px] font-bold leading-5 text-center tabular-nums">{docCount}</span>}
+        <button type="button" className="wq-cap-btn relative" onClick={() => setDocsOpen(true)}
+          title="مستندات العقار: الصك، المخططات، الرخص، التأمين…" aria-label={`مستندات العقار${docCount ? ` (${docCount})` : ""}`}>📁<span className="max-sm:hidden"> مستندات العقار</span><span aria-hidden className="sm:hidden text-[11px] leading-tight font-medium text-muted">مستندات</span>
+          {docCount > 0 && <span aria-hidden className="max-sm:absolute max-sm:top-1 max-sm:start-3 sm:ms-1 min-w-[1.25rem] h-5 px-1 rounded-full bg-deep text-goldSoft text-[11px] font-bold leading-5 text-center tabular-nums">{docCount}</span>}
         </button>
         {/* التجربة العامة بلا جلسة: الروابط إلى صفحات اللوحة تنتهي في /login —
             نفتح دعوة التسجيل بدلها كبقية الأفعال المحجوبة في التجربة (30 سبتمبر 2026) */}
-        {items.length > 1 && <Link href="/dashboard/property/overview" className="btn btn-ghost text-sm max-sm:shrink-0 max-sm:w-12 max-sm:!px-0 max-sm:justify-center max-sm:flex-col max-sm:!gap-0 max-sm:!py-1" title="كل العقارات في صفحة واحدة" aria-label="نظرة عامة على كل العقارات"
-          onClick={(e) => { if (demo) { e.preventDefault(); window.dispatchEvent(new CustomEvent("watheq:demo-overview")); } }}>🗂️<span className="max-sm:hidden"> نظرة عامة</span><span aria-hidden className="sm:hidden text-[10px] leading-tight font-semibold text-muted">نظرة عامة</span></Link>}
+        {items.length > 1 && <Link href="/dashboard/property/overview" className="wq-cap-btn" title="كل العقارات في صفحة واحدة" aria-label="نظرة عامة على كل العقارات"
+          onClick={(e) => { if (demo) { e.preventDefault(); window.dispatchEvent(new CustomEvent("watheq:demo-overview")); } }}>🗂️<span className="max-sm:hidden"> نظرة عامة</span><span aria-hidden className="sm:hidden text-[11px] leading-tight font-medium text-muted">نظرة عامة</span></Link>}
+        </div>
         {canAddProps && <button className="btn btn-ghost text-sm max-sm:!hidden" onClick={openNewProperty}>+ عقار</button>}
       </div>
 
@@ -2874,15 +2899,13 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         if (!tenants.length && !dueTasks.length) return null;
         const goList = (f: any) => { setFilter(f); setTimeout(() => document.getElementById("units-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 30); };
         const Row = ({ tone, icon, children, actions }: { tone: "red" | "amber" | "plain" | "slate"; icon: string; children: React.ReactNode; actions?: React.ReactNode }) => (
-          <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-2.5 border text-sm ${
-            tone === "red" ? "bg-[#FBE9E7] border-[#F5C6C2] text-[#8f2b26]" : tone === "amber" ? "bg-[#FBF1DF] border-[#EBD9AA] text-[#8a5a11]"
-            : tone === "slate" ? "bg-[#EEF2F6] border-[#CBD5E1] text-[#475569]" : "bg-paper border-line text-ink"}`}>
-            <span className="shrink-0" aria-hidden>{icon}</span>
-            <span className="flex-1 min-w-[12rem] leading-relaxed">{children}</span>
+          <div className="wq-row flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-[15px] sm:text-sm text-ink">
+            <span className={`wq-tile ${tone === "red" ? "bg-[#C9372C]" : tone === "amber" ? "bg-[#B8791F]" : "bg-[#7C8784]"}`} aria-hidden><TileIcon e={icon === "🔴" ? "🚨" : icon} /></span>
+            <span className="flex-1 min-w-[8rem] sm:min-w-[11rem] leading-relaxed">{children}</span>
             {actions && <span className="flex flex-wrap gap-2 ms-auto">{actions}</span>}
           </div>
         );
-        const act = "btn btn-ghost text-xs bg-white min-h-[36px]";
+        const act = "btn wq-tint text-xs min-h-[36px]";
         /* (محاكاة 10 ديسمبر 🔴) ضريبة مفعّلة بلا رقم ضريبي صحيح للمؤجّر: التقارير تطرحها والتذكير يذكرها */
         const vatNoSeller = !!(p as any).vat_blocked
           && (p.tenants || []).some((t) => unitVatApplies(t as any, { ...(p as any), vat_enabled: true }));
@@ -2899,13 +2922,13 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               </span>}
             </div>
           )}
-          <section className="bg-white border border-line rounded-2xl shadow-sm p-4 max-sm:p-3 mb-4 max-sm:mb-3" aria-labelledby="today-h">
+          <section className="bg-white border border-line rounded-2xl px-4 pt-3.5 pb-1.5 mb-4 max-sm:mb-3" aria-labelledby="today-h">
             {/* (25 نوفمبر — التقييم الثالث) على الجوال: سطر ملخّص ينفتح بلمسة — كان «اليوم» وحده
                 يدفع أول مستأجر ~300px. على الكمبيوتر مفتوح دائمًا كما كان. */}
-            <h2 id="today-h" className="font-display font-bold text-deep text-base sm:mb-3">
+            <h2 id="today-h" className="font-display font-bold text-deep text-base">
               <button type="button" className="sm:pointer-events-none w-full flex items-center justify-between gap-2 text-start min-h-[44px] sm:min-h-0"
                 aria-expanded={todayOpen} aria-controls="today-body" onClick={() => setTodayOpen((v) => !v)}>
-                <span className="min-w-0">⚡ اليوم في {p.name}
+                <span className="min-w-0">اليوم<span className="max-sm:hidden"> في {p.name}</span>
                   {!todayOpen && !any && <span className="sm:hidden block text-xs font-normal text-[#137a50]">لا شيء عاجل ✓</span>}
                   {!todayOpen && any && <span className="sm:hidden block text-xs font-normal text-[#8f2b26] truncate">
                     {[overdue > 0 ? `متأخر ${sar(overdue)} ريال` : "", expN ? `${plural(expN, "عقد", "عقدان", "عقود", "عقدًا")} للتجديد` : "", soonN ? `${soonN} تستحق قريبًا` : "", dueTasks.length ? `${plural(dueTasks.length, "مهمة", "مهمتان", "مهام", "مهمة")}` : ""].filter(Boolean).join(" · ")}
@@ -2916,12 +2939,12 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
             </h2>
             <div id="today-body" className={todayOpen ? "max-sm:mt-2" : "max-sm:hidden"}>
             {!any ? (
-              <p className="text-sm text-[#137a50] font-semibold">لا متأخرات ولا استحقاقات قريبة ولا مهام اليوم ✓</p>
+              <p className="text-sm text-[#137a50] font-semibold pb-3">لا متأخرات ولا استحقاقات قريبة ولا مهام اليوم ✓</p>
             ) : (
-              <div className="flex flex-col gap-2">
+              <div className="wq-rows">
                 {(lateCount > 0 || overdue > 0) && (
                   <Row tone="red" icon="🔴" actions={<>
-                    <button type="button" className={act} onClick={() => goList("late")}>عرضهم</button>
+                    <button type="button" className={`${act} max-sm:!hidden`} onClick={() => goList("late")}>عرضهم</button>
                     {lateCount > 0 && may("send_reminders") && <button type="button" className="btn btn-wa text-xs min-h-[36px]" onClick={() => setRemindAll(true)}>💬 ذكّرهم</button>}
                   </>}>
                     متأخر قيد المطالبة <b className="tabular-nums">{sar(overdue)}</b> ريال على {plural(lateCount, "وحدة واحدة", "وحدتين", "وحدات", "وحدة")}
@@ -2930,7 +2953,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 {expiringSoon && (
                   <Row tone={(expiringSoon.st.daysToEnd || 0) <= 30 ? "red" : "amber"} icon="📅" actions={<>
                     <button type="button" className={act} onClick={() => askRenew(expiringSoon.t)}>تجديد الآن</button>
-                    {expN > 1 && <button type="button" className={act} onClick={() => goList("expiring")}>كل العقود ({expN})</button>}
+                    {expN > 1 && <button type="button" className={`${act} max-sm:!hidden`} onClick={() => goList("expiring")}>كل العقود ({expN})</button>}
                   </>}>
                     عقد {expiringSoon.t.name} ({unitTitle(ul, expiringSoon.t.unit, "plain")}) {(expiringSoon.st.daysToEnd ?? 0) < 0
                       ? <>انتهى منذ <b>{plural(-(expiringSoon.st.daysToEnd ?? 0), "يوم واحد", "يومين", "أيام", "يومًا")}</b> (<span className="whitespace-nowrap">{arDate(expiringSoon.st.endDate)}</span>) ولم يُجدَّد. جدّده أو سجّل الإخلاء.</>
@@ -3006,17 +3029,17 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                   ) : null;
                 })()}
                 {(arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0) && (
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 py-3">
                     {arrears.litigation > 0 && (
-                      <button type="button" onClick={() => goList("litigation")} title="عقود رُفعت لمحكمة التنفيذ — الإشعارات الودّية متوقفة عنها" className="text-xs px-3 py-2 min-h-[44px] rounded-full border bg-white border-line text-[#475569]">
+                      <button type="button" onClick={() => goList("litigation")} title="عقود رُفعت لمحكمة التنفيذ — الإشعارات الودّية متوقفة عنها" className="text-xs px-3 py-2 min-h-[44px] sm:min-h-[34px] rounded-full bg-paper2 text-[#475569]">
                         تحت التنفيذ <b className="tabular-nums">{sar(arrears.litigation)}</b> · {plural(arrears.litigationCount, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}</button>
                     )}
                     {arrears.carried > 0 && (
-                      <button type="button" onClick={() => setDebtOpen(true)} title="مبالغ باقية من عقد سابق أو مستأجر سابق — خارج دفعات العقد الحالي" className="text-xs px-3 py-2 min-h-[44px] rounded-full border bg-white border-line text-[#9A4B00]">
+                      <button type="button" onClick={() => setDebtOpen(true)} title="مبالغ باقية من عقد سابق أو مستأجر سابق — خارج دفعات العقد الحالي" className="text-xs px-3 py-2 min-h-[44px] sm:min-h-[34px] rounded-full bg-paper2 text-[#9A4B00]">
                         دين مُرحَّل <b className="tabular-nums">{sar(arrears.carried)}</b> · {plural(arrears.carriedCount, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}</button>
                     )}
                     {vacantArrears > 0 && (
-                      <button type="button" onClick={() => goList("vacant")} className="text-xs px-3 py-2 min-h-[44px] rounded-full border bg-white border-line text-[#9A4B00]">
+                      <button type="button" onClick={() => goList("vacant")} className="text-xs px-3 py-2 min-h-[44px] sm:min-h-[34px] rounded-full bg-paper2 text-[#9A4B00]">
                         على مستأجرين سابقين <b className="tabular-nums">{sar(vacantArrears)}</b></button>
                     )}
                   </div>
@@ -3042,20 +3065,22 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       {(tenants.length > 0 || (active && (active.meters || []).length > 0)) && (
       <div className="relative">
       {/* (28 نوفمبر — التقييم) الجوال: «تقرير المالك» بلمسة واحدة بجانب سطر الأرقام وهو مطويّ */}
-      {!detailsOpen && tenants.length > 0 && may("view_financials") && (
-        <button type="button" className="sm:hidden absolute top-2.5 left-9 z-10 btn btn-ghost text-xs bg-white min-h-[44px] !px-2.5" onClick={() => setReporting(true)} aria-label="تقرير المالك">📄 تقرير المالك</button>
-      )}
       <details className="mb-5 max-sm:mb-3 bg-white border border-line rounded-2xl shadow-sm group" open={detailsOpen}
         onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setDetailsOpen(o);
           /* يُحفظ ما فتحه أو طواه المستخدم بيده فقط — لا التغيير الافتراضي عند التحميل */
           if (detailsByUser.current) { detailsByUser.current = false; try { localStorage.setItem("wq_prop_details", o ? "1" : "0"); } catch { /* */ } } }}>
         <summary onClick={() => { detailsByUser.current = true; }} className="cursor-pointer select-none list-none px-4 py-3 flex items-center justify-between gap-2 text-sm font-semibold text-deep min-h-[44px]">
-          <span className={!detailsOpen && tenants.length > 0 && may("view_financials") ? "max-sm:pe-[118px]" : ""}>📊 أرقام العقار{active && (active.meters || []).length > 0 ? " والعدادات" : ""}
+          <span className="flex-1 min-w-0">أرقام العقار{active && (active.meters || []).length > 0 ? " والعدادات" : ""}
             {detailsOpen || tenants.length === 0
               ? <span className="text-xs font-normal text-muted"> — المحصَّل هذا الشهر · الدخل السنوي · المصروفات{active && (active.meters || []).length > 0 ? " · أرقام العدادات" : ""}</span>
-              : <span className="block text-xs font-normal text-muted mt-0.5">
-                  المحصَّل هذا الشهر <b className="text-[#137a50] tabular-nums">{collectedThisMonth === null ? "…" : sar(Math.round(collectedThisMonth))}</b>
-                  {" · "}الدخل السنوي <b className="text-deep tabular-nums">{sar(Math.round(annualRentRoll(tenants as any[]).annual))}</b> ريال
+              : <span className="grid grid-cols-3 gap-2 mt-2 text-xs font-normal text-muted">
+                  {[["المحصَّل هذا الشهر", collectedThisMonth === null ? "…" : sar(Math.round(collectedThisMonth)), "text-[#137a50]"],
+                    ["الدخل السنوي", sar(Math.round(annualRentRoll(tenants as any[]).annual)), "text-ink"],
+                    ["مصروفات الشهر", expThisMonth === null ? "…" : sar(Math.round(expThisMonth.owner)), "text-ink"]].map(([l, v, c], i) => (
+                    <span key={l} className={i ? "border-s border-line ps-2.5 min-w-0" : "min-w-0"}>
+                      <span className="block truncate">{l}</span>
+                      <b className={`block text-lg tabular-nums leading-snug ${c}`}>{v}</b>
+                    </span>))}
                 </span>}</span>
           <span className="text-muted text-xs group-open:rotate-180 transition-transform">▾</span>
         </summary>
@@ -3065,7 +3090,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         const mLabel = arDate(`${today().slice(0, 7)}-01`).replace(/^\S+\s+/, "");
         const units = (n: number) => (n === 1 ? "وحدة" : n === 2 ? "وحدتين" : n <= 10 ? "وحدات" : "وحدة");
         const Cell = ({ t, v, sub, tone }: { t: string; v: string; sub: React.ReactNode; tone: string }) => (
-          <div className="bg-white border border-line rounded-xl px-4 py-3">
+          <div className="sm:border-s border-line sm:ps-4 first:border-0 first:ps-0 py-1">
             <div className="text-[12px] text-muted">{t}</div>
             <div className={`text-2xl font-bold tabular-nums mt-0.5 ${tone}`}>{v} <span className="text-xs font-normal text-muted">ريال</span></div>
             <div className="text-[11px] text-muted mt-1 leading-relaxed">{sub}</div>
@@ -3131,19 +3156,27 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       )}
 
       <div className="grid grid-cols-1 gap-5 items-start">
-        <div id="units-list" className="bg-white border border-line rounded-2xl shadow-sm scroll-mt-4">
-          <div className="flex items-center justify-between border-b border-line px-5 py-4 max-sm:px-3 max-sm:py-2 gap-2 flex-wrap max-sm:flex-nowrap max-sm:gap-1.5">
+        {/* الجوال: عنوان كبير، والترتيب بجانبه */}
+        {tenants.length > 0 && (
+          <div className="sm:hidden flex items-end justify-between gap-2 px-1 -mb-3 mt-1">
+            <h2 className="font-display font-bold text-ink text-[22px] leading-tight flex items-center">الوحدات والمستأجرون
+              {active && <StatusLegend soonDays={windowsOf(active).soonDays} imminentDays={windowsOf(active).imminentDays} expiringDays={windowsOf(active).expiringDays} graceDays={active.grace_days}
+                scope={active.soon_days || active.imminent_days ? `هذا العقار (${active.name})` : "المكتب"} />}</h2>
+          </div>
+        )}
+        <div id="units-list" className="bg-white border border-line rounded-2xl scroll-mt-20 max-sm:overflow-hidden">
+          <div className="flex items-center justify-between border-b border-line px-5 py-4 max-sm:hidden gap-2 flex-wrap">
             {/* كان مخفيًّا تحت 1024px: من حفظ «جدول» مرة يبقى حبيسه بلا مخرج،
                 والجدول على 400px يحتاج تمريرًا أفقيًّا بثلاثة أضعاف العرض. */}
             {/* الجوال: بطاقات دائمًا (الجدول على 390px يُخفي الحالة والمبلغ والأزرار) — المفتاح يُخفى هناك */}
-            <div className="inline-flex items-center gap-0.5 border border-line rounded-lg p-0.5 me-2 align-middle text-[11px] max-sm:!hidden">
-              <button type="button" onClick={() => pickView("table")} className={`px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1 rounded-md ${view === "table" ? "bg-deep text-goldSoft" : "text-muted hover:text-deep"}`} title="جدول: صف لكل وحدة">☰ جدول</button>
-              <button type="button" onClick={() => pickView("cards")} className={`px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1 rounded-md ${view === "cards" ? "bg-deep text-goldSoft" : "text-muted hover:text-deep"}`} title="بطاقات">▦ بطاقات</button>
+            <div className="wq-seg me-2 max-sm:!hidden">
+              <button type="button" onClick={() => pickView("table")} aria-pressed={view === "table"} title="جدول: صف لكل وحدة">☰ جدول</button>
+              <button type="button" onClick={() => pickView("cards")} aria-pressed={view === "cards"} title="بطاقات">▦ بطاقات</button>
             </div>
             {view === "table" && (
-              <div className="hidden lg:inline-flex items-center gap-0.5 border border-line rounded-lg p-0.5 me-2 align-middle text-[11px]">
-                <button type="button" onClick={() => setDensity(false)} className={`px-2.5 py-1 rounded-md ${!dense ? "bg-deep text-goldSoft" : "text-muted hover:text-deep"}`} title="صفوف مريحة">مريح</button>
-                <button type="button" onClick={() => setDensity(true)} className={`px-2.5 py-1 rounded-md ${dense ? "bg-deep text-goldSoft" : "text-muted hover:text-deep"}`} title="صفوف مضغوطة — وحدات أكثر في الشاشة">مضغوط</button>
+              <div className="wq-seg me-2 max-lg:!hidden">
+                <button type="button" onClick={() => setDensity(false)} aria-pressed={!dense} title="صفوف مريحة">مريح</button>
+                <button type="button" onClick={() => setDensity(true)} aria-pressed={dense} title="صفوف مضغوطة — وحدات أكثر في الشاشة">مضغوط</button>
               </div>
             )}
             <h2 className="font-semibold max-sm:text-sm max-sm:flex max-sm:items-center max-sm:shrink-0"><span className="max-sm:hidden">الوحدات والمستأجرون</span><span className="sm:hidden">الوحدات</span>
@@ -3156,41 +3189,6 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
             <div className="flex gap-2 flex-wrap max-sm:flex-nowrap max-sm:ms-auto max-sm:gap-1.5">
               {/* ثلاث قوائم بدل تسعة أزرار: ما يُطبع · ما يخصّ المالك · ما يخصّ البيانات.
                   الأدوات نفسها — لكن العين تجد مكانها بدل أن تمسح صفًّا طويلًا. */}
-              {/* (24 نوفمبر 2026) الجوال: قائمة واحدة «أدوات العقار» بدل ثلاث تأخذ سطرين */}
-              <div className="sm:hidden">
-                <MenuBtn label={<><span aria-hidden className="me-1">🧰</span>أدوات{ejarWaiting.late > 0 && <span className="ms-1 inline-block w-2 h-2 rounded-full bg-late align-middle" aria-label="تحويلات إيجار تأخّرت" />}</>} items={[
-                /* (اختبار المستخدم 20 ديسمبر 2026) «متابعة المال» أولًا على الجوال: المصروفات وكشف التحصيل
-                   عمل يومي وكانا في منتصف قائمة من 20 بندًا */
-                  ...(may("view_financials") ? [
-                { sep: "متابعة المال" },
-                { label: "كشف التحصيل", run: () => setCollOpen(true) },
-                { label: `📩 تحويلات إيجار${ejarWaiting.n ? ` (${ejarWaiting.n} بانتظار البنك)` : ""}`, run: () => setEjarTxOpen(true) },
-                ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
-                { label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) },
-                { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) }] : []),
-                  { sep: "مستندات" },
-                { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
-                { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
-                { label: "كشف المستحقات (للمحصّل)", run: () => setDueOpen(true) },
-                { label: "عرض سعر لمستأجر محتمل", run: () => setQuoteOpen(true) },
-                /* «التزامات المكتب» انتقلت إلى «نظرة عامة» — للمكتب كله لا لعقار */
-                  ...(may("view_financials") ? [
-                { sep: selfMode ? "دخلي وكشوفي" : "تُرسل للمالك" },
-                { label: selfMode ? "تقرير الدخل (العقار)" : "تقرير المالك", run: () => setReporting(true) },
-                { label: selfMode ? "ملخص السنة لكل عقاراتي" : "كشف مالك مجمّع", run: () => setOwnerStmtOpen(true) },
-                /* (v89) رابط المالك قد يشمل عقارات أخرى للمالك — لصاحب «كل العقارات» */
-                ...(may("all_properties") ? [{ label: selfMode ? "رابط للعائلة (للاطلاع فقط)" : "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
-] : []),
-                  { sep: "البيانات" },
-                ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
-                ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
-                { label: "تصدير Excel (CSV)", run: exportCSV },
-                ...(may("view_activity") ? [{ label: "🕘 سجل العمليات — من فعل ماذا", run: () => setLogOpen(true) }] : []),
-                ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
-                /* (محاكاة 10 ديسمبر) «تسجيل المصروفات» بلا «أرقام المالك» كان بلا طريق للمصروفات */
-                ...(!may("view_financials") && may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
-                ]} />
-              </div>
               <div className="hidden sm:contents">
               <MenuBtn label={<><span aria-hidden className="me-1">📄</span>مستندات</>} items={[
                 { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
@@ -3240,7 +3238,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
 
           {/* شريط التحكّم: بحث · تصفية · فرز */}
           {tenants.length > 0 && (
-            <div className="border-b border-line px-4 py-3 max-sm:px-3 flex flex-wrap gap-2 items-center bg-paper">
+            <div className="border-b border-line px-4 py-3 max-sm:p-3 flex flex-wrap gap-2 items-center">
               {/* النص الطويل كان يُقصّ على الجوال فلا يُعرف ما يُبحث به — قصير هنا، والكامل في title (30 سبتمبر 2026) */}
               {/* (5 ديسمبر 2026) autoComplete=off: «جوال، هوية» في النص يغري المتصفح بتعبئة رقم الجوال تلقائيًّا */}
               <div className="relative flex-1 min-w-[150px] max-sm:min-w-0 sm:basis-0 flex">
@@ -3258,7 +3256,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 <option value="amount">الأكبر متأخرًا</option>
                 <option value="name">الاسم</option>
               </select>
-              <div className="flex flex-wrap gap-1.5 w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:-mx-3 max-sm:px-3 max-sm:pb-1 max-sm:[&>*]:shrink-0">
+              <div className="w-full max-sm:overflow-x-auto max-sm:rounded-xl"><div className="wq-seg wq-seg-lg max-sm:min-w-full">
                 {(() => {
                   /* الأساسية دائمًا · الثانوية حين يكون فيها شيء · «المزيد» يكشفها (أو تُكشف إن كانت هي المختارة) */
                   const PRIMARY = ["all", "late", "incomplete", "expiring", "vacant"];
@@ -3269,30 +3267,23 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                   const list = showExtra ? [...primary, ...extra] : primary;
                   return (<>
                 {list.map((c) => (
-                  <button key={c.k} onClick={() => setFilter(c.k)}
-                    /* كانت 26px — أصغر من الحد الموصى به للمس (44px)، فيخطئ
-                       الإبهام على الجوال. 40px مع الحشو الرأسي كافية. */
-                    className={`text-xs font-semibold rounded-lg px-3 py-2.5 sm:py-1 min-h-[44px] sm:min-h-0 border transition ${
-                      filter === c.k ? "bg-deep text-[#F6F1E4] border-deep" : "bg-white text-deep border-line hover:border-goldSoft"}`}>
-                    {c.label}
-                  </button>
+                  <button key={c.k} type="button" aria-pressed={filter === c.k} onClick={() => setFilter(c.k)}>{c.label}</button>
                 ))}
                 {extra.length > 0 && !extra.some((c) => c.k === filter) && (
-                  <button type="button" onClick={() => setMoreChips((v) => !v)} aria-expanded={showExtra}
-                    className="text-xs font-semibold rounded-lg px-3 py-2.5 sm:py-1 min-h-[44px] sm:min-h-0 border border-dashed border-line text-muted hover:text-deep hover:border-goldSoft">
+                  <button type="button" onClick={() => setMoreChips((v) => !v)} aria-expanded={showExtra}>
                     {showExtra ? "أقل ▴" : `المزيد (${extra.length}) ▾`}
                   </button>
                 )}
                   </>);
                 })()}
-              </div>
+              </div></div>
             </div>
           )}
 
           {/* عمود واحد — جُرّب العمودان فكانا أسوأ: البطاقة تنضغط فتلتفّ
               أسطرها، والعين تقفز يمينًا ويسارًا بين صفَّين بدل مسح عمود
               واحد. الفراغ الأفقي عُولج داخل البطاقة نفسها بدل تقسيم الصف. */}
-          <div className="p-4 flex flex-col gap-2">
+          <div className="p-4 max-sm:p-0 max-sm:px-3 max-sm:pb-3 flex flex-col gap-2 max-sm:gap-0">
             {/* (5 ديسمبر 2026 — شكوى مكتب مرتين: «عندي مستأجرون لا يظهرون» والسبب رقم في خانة البحث)
                 البحث النشط يُقال صراحةً فوق القائمة، بعدد ما أخفاه وزرّ لعرض الكل */}
             {!!rcHits?.length && (
@@ -3390,14 +3381,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                  و«انتهى العقد» في البطاقة — تناقض يراه المكتب بتبديل الترتيب. */
               const label = (key: RowKey, st: { daysToEnd?: number | null }) => unitStatusLabel(key as any, st);
               return (
-                <div className="border border-line rounded-xl overflow-hidden">
+                <div className="-mx-4 -my-4 overflow-hidden rounded-b-2xl">
                   {/* كان تمريرًا داخل تمرير الصفحة: مع 60–90 وحدة يصير
                       التنقل متعبًا خصوصًا على اللمس. الآن صفحات من 25 صفًّا،
                       ويبقى رأس الجدول لاصقًا داخل كل صفحة. */}
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       {/* الترويسة تثبت عند التمرير: مع 300 وحدة لا تعرف أي عمود تقرأ بدونها */}
-                      <thead className="bg-paper sticky top-0 z-10 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-line">
+                      <thead className="bg-white sticky top-0 z-10 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-line">
                         <tr>
                           <Th k="unit" label={ul} cls="min-w-[72px]" />
                           <Th k="name" label="المستأجر" cls="w-[30%] min-w-[200px]" />
@@ -3409,9 +3400,9 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                         </tr>
                       </thead>
                       <tbody>
-                        {slice.map(({ t, st, key }, i) => (
-                          <tr key={t.id} className={`border-t border-line transition-colors hover:bg-paper/70 ${key === "late" ? "bg-[#FFF5F4]" : key === "litigation" ? "bg-[#F8FAFC]" : key === "vacant" ? "bg-[#FAFAF8]" : i % 2 ? "bg-paper/30" : ""}`}>
-                            <td className={`px-3 ${cellY} font-semibold tabular-nums whitespace-nowrap`}>{t.unit || "—"}</td>
+                        {slice.map(({ t, st, key }) => (
+                          <tr key={t.id} className={`border-t border-line transition-colors hover:bg-paper/70`}>
+                            <td className={`px-3 ${cellY}`}><span className={`wq-unit wq-unit-${key === "late" || (key === "expiring" && (st.daysToEnd ?? 0) < 0) ? "red" : key === "due" || key === "partial" || key === "expiring" || key === "soon" ? "amber" : key === "ok" ? "green" : "slate"}`}>{t.unit || "—"}</span></td>
                             <td className={`px-3 ${cellY}`}>
                               {key === "vacant" ? (
                                 <>
@@ -3557,7 +3548,101 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                   )}
                 </div>
               );
-            })() : rows.slice(0, cardsShown).map(({ t, st, key }) => (
+            })() : rows.slice(0, cardsShown).map(({ t, st, key }) => {
+                  const closed = st.fullyPaid || ((st.daysToEnd ?? 0) < 0 && st.unpaid === 0);
+                  /* (v79) الوحدة «ضمن عقد» غيرها: لا دفعة ولا تذكير عليها — كلاهما على الرئيسية */
+                  const canPay = canCollect && !closed && !t.covered_by;
+                  const canRemind = may("send_reminders") && !closed && !t.covered_by;
+                  const primaryPay = canPay && (key === "late" || key === "partial" || key === "due");
+                  const primaryRenew = !primaryPay && key === "expiring" && needsRenewal(t) && !t.covered_by && may("renew_contracts");
+                  const primaryEdit = key === "incomplete" && may("edit_tenants");
+                  const wide = "max-sm:!hidden";   // ثانوي: ظاهر على الشاشة الأوسع، وفي ⋯ على الجوال (! لأن .btn يفرض inline-flex فيغلب hidden)
+                  const tel = t.phone ? `tel:${String(t.phone).replace(/[^0-9+]/g, "")}` : null;
+                  const menu = [
+                      /* على الجوال: ما خرج من البطاقة يعيش هنا أولًا — لا يضيع إجراء */
+                      /* (24 نوفمبر — التقييم الثاني) «سجل المدفوعات» وتصحيح الدفعة كان تحت «مستندات» فلا يُتوقَّع:
+                         صار مع التحصيل، والقسم يظهر دائمًا لأن السجل يخصّ الشاغرة أيضًا */
+                      ...(may("edit_tenants") && !isVacant(t) ? [{ label: "✏️ تعديل البيانات", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
+                      { sep: "💰 التحصيل والمدفوعات" } as any,
+                      ...(key !== "vacant" && key !== "litigation" && canCollect ? [{ label: "💰 تسجيل دفعة", run: () => setPaying(t) }] : []),
+                      ...(key !== "vacant" && key !== "litigation" && canRemind ? [{ label: "💬 تذكير واتساب", run: () => openExternal(remindLink(t)) }] : []),
+                      ...(tel && key !== "vacant" ? [{ label: "📞 اتصال", run: () => { window.location.href = tel; } }] : []),
+                      /* (v85) جوال إضافي: تذكير واتصال بالرقم الثاني — الأول يبقى الأساسي للتذكير الجماعي */
+                      ...(t.phone2 && key !== "vacant" && key !== "litigation" && canRemind ? [{ label: `💬 تذكير للجوال الإضافي (${t.phone2})`, run: () => openExternal(remindLink(t, t.phone2)) }] : []),
+                      ...(t.phone2 && key !== "vacant" ? [{ label: `📞 اتصال بالجوال الإضافي (${t.phone2})`, run: () => { window.location.href = `tel:${String(t.phone2).replace(/[^0-9+]/g, "")}`; } }] : []),
+                      { label: "🧾 سجل المدفوعات وتصحيحها", run: () => openHistory(t) },
+                      ...(!isVacant(t) && !t.covered_by && (Number(t.paid_periods) > 0 || Number(t.partial_amount) > 0) ? [{ label: "🧾 سند قبض آخر دفعة", run: () => { void openReceipt(t); } }] : []),
+/* نفس ترتيب الجدول حرفيًّا: المستخدم لا يتعلّم قائمتين */
+                      { sep: "📄 كشوف ومطبوعات" } as any,
+                      { label: "كشف حساب شامل", run: () => openStatement(t, "full") },
+                      { label: "كشف حساب مختصر", run: () => openStatement(t, "brief") },
+                      ...(may("issue_invoices") && !t.covered_by ? [{ label: "فاتورة", run: () => openInvoice(t) }] : []),
+                      { label: "سجل الفواتير", run: () => setInvoicesFor(t) },
+                      { label: "📎 مستندات وصور المستأجر", run: () => setFilesFor(t) },
+                      { label: "جدول الدفعات", run: () => setSchedule(t) },
+                      ...(canTrust && !t.covered_by ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: t.id }) }] : []),
+                      ...(isVacant(t) ? [{ label: "مخالصة الإخلاء", run: () => openSettlement(t) }] : []),
+
+                      { sep: "✉️ مراسلة" } as any,
+                      ...(endNoticeDue(t, st) ? [{ label: "📅 إشعار انتهاء العقد (واتساب)", run: () => openExternal(endNoticeLink(t)) }] : []),
+                      ...(!isVacant(t) && may("send_reminders") && may("edit_tenants") ? [{ label: `🌐 لغة الرسائل: ${langLabel(t.msg_lang)}`, run: () => { void chooseLang(t); } }] : []),
+                      ...(ownerAlertDue(t, st) ? [{ label: "📞 إبلاغ المالك — المستأجر لا يتجاوب (واتساب)", run: () => ownerAlert(t) }] : []),
+                      ...(meterNoticeDue(t) ? [{ label: "⚡ إشعار تسجيل عداد الكهرباء (واتساب)", run: () => { void sendMeterNotice(t); } }] : []),
+                      ...(!isVacant(t) && t.phone && may("send_reminders") ? [{ label: "❄️ تنبيه تنقيط المكيفات (واتساب)", run: () => openExternal(acDripLink(t)) }] : []),
+                      ...(!isVacant(t) && !String(t.elec_account || "").trim() && may("edit_tenants") ? [{ label: "⚡ أضف رقم عداد الكهرباء", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
+                      ...(st.unpaid > 0 && may("send_reminders") ? [{ label: "خطاب إشعار رسمي", run: () => makeNotice(t) }] : []),
+                      ...(!isVacant(t) && !t.covered_by && may("record_payments") ? [{ label: "🔑 رابط المستأجر", run: () => setTenantLinkFor(t) }] : []),
+                      { label: "ناقش مع الفريق", run: () => window.dispatchEvent(new CustomEvent("watheq:chat", { detail: { propertyId: active?.id, propertyName: active?.name, tenantId: t.id, tenantName: t.name, unit: t.unit } })) },
+
+                      ...(may("edit_tenants") || may("renew_contracts") || may("move_out") || may("undo_actions") || isManager
+                        ? [{ sep: "🔧 العقد" } as any] : []),
+                      ...(may("edit_tenants") ? [{ label: "تعديل البيانات", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
+                      ...(needsRenewal(t) && !t.covered_by && may("renew_contracts") ? [{ label: "تجديد العقد", run: () => askRenew(t) }] : []),
+                      ...(may("move_out") && !isVacant(t) ? [{ label: "إنهاء العقد وإخلاء", run: () => setTurnover(t) }] : []),
+                      ...(may("move_out") && isVacant(t) ? [{ label: "تعديل بيانات الإخلاء", run: () => setTurnover(t) }] : []),
+                      ...(isManager && t.litigation ? [{ label: "إلغاء الرفع للتنفيذ", run: async () => { if ((await wqConfirm("إلغاء رفع العقد للتنفيذ؟ ستعود الإشعارات الودية."))) patchTenant(t.id, { litigation: false }); } }] : []),
+                      ...(isManager && !t.litigation && st.unpaid > 0 ? [{ label: "رفع للتنفيذ القضائي", run: () => setEnforcing(t) }] : []),
+                      ...(may("undo_actions") && (t.paid_periods || 0) > 0 ? [{ label: "↩︎ تراجع عن آخر دفعة", run: () => undoPayment(t), danger: true }] : []),
+                      ...(may("undo_actions") ? [{ sep: "⚠️ منطقة خطر" } as any, { label: "🗑 حذف الوحدة", run: () => deleteTenant(t.id), danger: true }] : []),
+                    ];
+                  const ended = (st.daysToEnd ?? 0) < 0;
+                  /* السنة الحالية تُفهم بلا كتابة، والسطر على الجوال ضيّق */
+                  const dShort = (d?: string | null) => arDate(d).replace(new RegExp(` ${today().slice(0, 4)}$`), "");
+                  if (phone) return (
+                    <UnitRow key={t.id} tone={key === "late" || (key === "expiring" && ended) ? "red" : key === "due" || key === "partial" || key === "expiring" || key === "soon" ? "amber" : key === "ok" ? "green" : "slate"}
+                      unit={String(t.unit || "").trim()} name={key === "vacant" ? "شاغرة" : t.name}
+                      sub={key === "vacant" ? (t.name && t.name.trim() !== "شاغرة" ? `آخر مستأجر: ${t.name}` : "")
+                        : t.covered_by ? `ضمن عقد ${coverLead(t)?.unit || "—"}`
+                        : `${t.unit_type && UNIT_TYPES[t.unit_type] && UNIT_TYPES[t.unit_type] !== ul ? `${UNIT_TYPES[t.unit_type]} · ` : ""}${sar(t.rent_amount)} / ${freqShort(t.payment_frequency)}`}
+                      msgs={msgCount[t.id] || 0}
+                      line={key === "vacant" ? (() => { const v = vacancyDays(t.move_out_date); return `الإيجار المطلوب ${Number(t.rent_amount) > 0 ? sar(t.rent_amount) : "لم يُحدَّد"}${v ? ` · منذ ${daysAr(v)}` : ""}`; })()
+                        : key === "litigation" ? (t.enforcement_no ? `تحت التنفيذ · طلب ${t.enforcement_no}` : "تحت التنفيذ")
+                        : st.inGrace ? `فترة سماح — ${daysAr(st.graceDaysLeft, true)}`
+                        : key === "incomplete" ? "بيانات ناقصة"
+                        : key === "late" ? `متأخر منذ ${dShort(st.nextDueDate)}`
+                        : key === "partial" ? `باقي من دفعة ${dShort(st.nextDueDate)}`
+                        : key === "due" ? `${st.statusLabel}${st.nextDueDate ? ` · ${dShort(st.nextDueDate)}` : ""}`
+                        : key === "expiring" ? (ended ? `انتهى العقد ${dShort(st.endDate)}` : `ينتهي ${dShort(st.endDate)}`)
+                        : st.fullyPaid ? `سدّد كامل العقد${st.endDate ? ` · ينتهي ${dShort(st.endDate)}` : ""}`
+                        : st.nextDueDate ? `القادمة ${dShort(st.upcomingDate || st.nextDueDate)}` : ""}
+                      more={<>
+                        {(key === "late" || key === "partial") && st.upcomingDate && (st.daysToUpcoming ?? 99) <= windowsOf(active).imminentDays && <UpcomingLine st={st} rent={rentWithVat(t, active)} due={dueWithVat(st, t, active)} imminentDays={windowsOf(active).imminentDays} />}
+                        {st.carriedDebt > 0 && <span className="block text-[#9A4B00]">+ {sar(st.carriedDebt)} متأخرات سابقة</span>}
+                      </>}
+                      amount={(key === "late" || key === "partial") && st.amountDue > 0 ? sar(dueWithVat(st, t, active))
+                        : (key === "litigation" || key === "vacant") && st.totalOwed > 0 ? sar(dueWithVat(st, t, active)) : ""}
+                      onWhy={st.amountDue > 0 && !t.covered_by ? () => setWhy(t) : undefined}
+                      actions={<>
+                        {canRemind && key === "late" && <a href={remindLink(t)} target="_blank" rel="noreferrer" aria-label={`تذكير واتساب لـ${t.name}`} className="wq-pill wq-pill-round" onClick={(e) => { e.preventDefault(); openExternal(remindLink(t)); }}>💬</a>}
+                        {primaryPay ? <button type="button" className="wq-pill" aria-label={`تسجيل دفعة من ${t.name}`} onClick={() => setPaying(t)}>➕ دفعة</button>
+                          : primaryRenew ? <button type="button" className="wq-pill" onClick={() => askRenew(t)}>تجديد</button>
+                          : key === "vacant" && may("edit_tenants") ? <button type="button" className="wq-pill" onClick={() => reLet(t)}>🔑 تأجير</button>
+                          : key === "litigation" ? <button type="button" className="wq-pill" onClick={() => setEnforcing(t)}>متابعة</button>
+                          : primaryEdit ? <button type="button" className="wq-pill" onClick={() => setModal({ kind: "tenant", id: t.id })}>إكمال</button> : null}
+                        <RowMenu items={menu} />
+                      </>} />
+                  );
+                  return (
               <div key={t.id} className={`rounded-xl border p-3 ${key === "litigation" ? "border-[#CBD5E1] bg-[#F8FAFC]" : "border-line bg-paper"}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
                   {/* الاسم كان يتمدّد إلى عرض البطاقة كاملًا فينفتح فراغ
@@ -3655,15 +3740,6 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                   * في ⋯ على الجوال وظاهرة على الشاشة الأوسع. وكل زرّ بصلاحية الجدول نفسها.
                   */}
                 {(() => {
-                  const closed = st.fullyPaid || ((st.daysToEnd ?? 0) < 0 && st.unpaid === 0);
-                  /* (v79) الوحدة «ضمن عقد» غيرها: لا دفعة ولا تذكير عليها — كلاهما على الرئيسية */
-                  const canPay = canCollect && !closed && !t.covered_by;
-                  const canRemind = may("send_reminders") && !closed && !t.covered_by;
-                  const primaryPay = canPay && (key === "late" || key === "partial" || key === "due");
-                  const primaryRenew = !primaryPay && key === "expiring" && needsRenewal(t) && !t.covered_by && may("renew_contracts");
-                  const primaryEdit = key === "incomplete" && may("edit_tenants");
-                  const wide = "max-sm:!hidden";   // ثانوي: ظاهر على الشاشة الأوسع، وفي ⋯ على الجوال (! لأن .btn يفرض inline-flex فيغلب hidden)
-                  const tel = t.phone ? `tel:${String(t.phone).replace(/[^0-9+]/g, "")}` : null;
                   return (
                 <div className="flex flex-wrap gap-1.5 justify-stretch sm:justify-end mt-2.5 items-center [&>*]:flex-1 sm:[&>*]:flex-none [&>*]:justify-center">
                   {key === "vacant" ? (
@@ -3700,60 +3776,13 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                       {!primaryRenew && needsRenewal(t) && !t.covered_by && may("renew_contracts") && <button className={`btn text-xs ${wide}`} style={{ background: "#0E3A37", color: "#F6F1E4" }} onClick={() => askRenew(t)}>تجديد</button>}
                     </>
                   )}
-                  <RowMenu
-                    items={[
-                      /* على الجوال: ما خرج من البطاقة يعيش هنا أولًا — لا يضيع إجراء */
-                      /* (24 نوفمبر — التقييم الثاني) «سجل المدفوعات» وتصحيح الدفعة كان تحت «مستندات» فلا يُتوقَّع:
-                         صار مع التحصيل، والقسم يظهر دائمًا لأن السجل يخصّ الشاغرة أيضًا */
-                      ...(may("edit_tenants") && !isVacant(t) ? [{ label: "✏️ تعديل البيانات", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
-                      { sep: "💰 التحصيل والمدفوعات" } as any,
-                      ...(key !== "vacant" && key !== "litigation" && canCollect ? [{ label: "💰 تسجيل دفعة", run: () => setPaying(t) }] : []),
-                      ...(key !== "vacant" && key !== "litigation" && canRemind ? [{ label: "💬 تذكير واتساب", run: () => openExternal(remindLink(t)) }] : []),
-                      ...(tel && key !== "vacant" ? [{ label: "📞 اتصال", run: () => { window.location.href = tel; } }] : []),
-                      /* (v85) جوال إضافي: تذكير واتصال بالرقم الثاني — الأول يبقى الأساسي للتذكير الجماعي */
-                      ...(t.phone2 && key !== "vacant" && key !== "litigation" && canRemind ? [{ label: `💬 تذكير للجوال الإضافي (${t.phone2})`, run: () => openExternal(remindLink(t, t.phone2)) }] : []),
-                      ...(t.phone2 && key !== "vacant" ? [{ label: `📞 اتصال بالجوال الإضافي (${t.phone2})`, run: () => { window.location.href = `tel:${String(t.phone2).replace(/[^0-9+]/g, "")}`; } }] : []),
-                      { label: "🧾 سجل المدفوعات وتصحيحها", run: () => openHistory(t) },
-                      ...(!isVacant(t) && !t.covered_by && (Number(t.paid_periods) > 0 || Number(t.partial_amount) > 0) ? [{ label: "🧾 سند قبض آخر دفعة", run: () => { void openReceipt(t); } }] : []),
-/* نفس ترتيب الجدول حرفيًّا: المستخدم لا يتعلّم قائمتين */
-                      { sep: "📄 كشوف ومطبوعات" } as any,
-                      { label: "كشف حساب شامل", run: () => openStatement(t, "full") },
-                      { label: "كشف حساب مختصر", run: () => openStatement(t, "brief") },
-                      ...(may("issue_invoices") && !t.covered_by ? [{ label: "فاتورة", run: () => openInvoice(t) }] : []),
-                      { label: "سجل الفواتير", run: () => setInvoicesFor(t) },
-                      { label: "📎 مستندات وصور المستأجر", run: () => setFilesFor(t) },
-                      { label: "جدول الدفعات", run: () => setSchedule(t) },
-                      ...(canTrust && !t.covered_by ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: t.id }) }] : []),
-                      ...(isVacant(t) ? [{ label: "مخالصة الإخلاء", run: () => openSettlement(t) }] : []),
-
-                      { sep: "✉️ مراسلة" } as any,
-                      ...(endNoticeDue(t, st) ? [{ label: "📅 إشعار انتهاء العقد (واتساب)", run: () => openExternal(endNoticeLink(t)) }] : []),
-                      ...(!isVacant(t) && may("send_reminders") && may("edit_tenants") ? [{ label: `🌐 لغة الرسائل: ${langLabel(t.msg_lang)}`, run: () => { void chooseLang(t); } }] : []),
-                      ...(ownerAlertDue(t, st) ? [{ label: "📞 إبلاغ المالك — المستأجر لا يتجاوب (واتساب)", run: () => ownerAlert(t) }] : []),
-                      ...(meterNoticeDue(t) ? [{ label: "⚡ إشعار تسجيل عداد الكهرباء (واتساب)", run: () => { void sendMeterNotice(t); } }] : []),
-                      ...(!isVacant(t) && t.phone && may("send_reminders") ? [{ label: "❄️ تنبيه تنقيط المكيفات (واتساب)", run: () => openExternal(acDripLink(t)) }] : []),
-                      ...(!isVacant(t) && !String(t.elec_account || "").trim() && may("edit_tenants") ? [{ label: "⚡ أضف رقم عداد الكهرباء", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
-                      ...(st.unpaid > 0 && may("send_reminders") ? [{ label: "خطاب إشعار رسمي", run: () => makeNotice(t) }] : []),
-                      ...(!isVacant(t) && !t.covered_by && may("record_payments") ? [{ label: "🔑 رابط المستأجر", run: () => setTenantLinkFor(t) }] : []),
-                      { label: "ناقش مع الفريق", run: () => window.dispatchEvent(new CustomEvent("watheq:chat", { detail: { propertyId: active?.id, propertyName: active?.name, tenantId: t.id, tenantName: t.name, unit: t.unit } })) },
-
-                      ...(may("edit_tenants") || may("renew_contracts") || may("move_out") || may("undo_actions") || isManager
-                        ? [{ sep: "🔧 العقد" } as any] : []),
-                      ...(may("edit_tenants") ? [{ label: "تعديل البيانات", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
-                      ...(needsRenewal(t) && !t.covered_by && may("renew_contracts") ? [{ label: "تجديد العقد", run: () => askRenew(t) }] : []),
-                      ...(may("move_out") && !isVacant(t) ? [{ label: "إنهاء العقد وإخلاء", run: () => setTurnover(t) }] : []),
-                      ...(may("move_out") && isVacant(t) ? [{ label: "تعديل بيانات الإخلاء", run: () => setTurnover(t) }] : []),
-                      ...(isManager && t.litigation ? [{ label: "إلغاء الرفع للتنفيذ", run: async () => { if ((await wqConfirm("إلغاء رفع العقد للتنفيذ؟ ستعود الإشعارات الودية."))) patchTenant(t.id, { litigation: false }); } }] : []),
-                      ...(isManager && !t.litigation && st.unpaid > 0 ? [{ label: "رفع للتنفيذ القضائي", run: () => setEnforcing(t) }] : []),
-                      ...(may("undo_actions") && (t.paid_periods || 0) > 0 ? [{ label: "↩︎ تراجع عن آخر دفعة", run: () => undoPayment(t), danger: true }] : []),
-                      ...(may("undo_actions") ? [{ sep: "⚠️ منطقة خطر" } as any, { label: "🗑 حذف الوحدة", run: () => deleteTenant(t.id), danger: true }] : []),
-                    ]}
-                  />
+                  <RowMenu items={menu} />
                 </div>
                   );
                 })()}
               </div>
-            ))}
+                  );
+            })}
 
             {view === "cards" && rows.length > cardsShown && (
               <button className="btn btn-ghost text-sm w-full justify-center" onClick={() => setCardsShown((n) => n + 60)}>
@@ -3766,7 +3795,63 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           </div>
         </div>
 
-        <div id="prop-log" className="bg-white border border-line rounded-2xl shadow-sm scroll-mt-4">
+
+        {/* (26 ديسمبر 2026) شريط الجوال السفلي: ما يُضغط كل يوم تحت الإبهام. الأزرار العائمة الأخرى داخل «أدوات» */}
+        {phone && createPortal(
+          <div className="wq-tabbar" dir="rtl">
+            <nav aria-label="أدوات سريعة">
+              {lateCount > 0 && may("send_reminders") && (
+                <button type="button" className="wq-tab" onClick={() => setRemindAll(true)} aria-label={`تذكير جماعي لـ${lateCount} متأخرين`}>
+                  <TileIcon e="💬" /><span>ذكّر المتأخرين</span><b className="wq-badge">{lateCount}</b></button>
+              )}
+              <MenuBtn tab label={<><TileIcon e="📄" /><span>المستندات</span></>} items={[
+                ...(may("view_financials") ? [{ label: selfMode ? "تقرير الدخل (العقار)" : "تقرير المالك", run: () => setReporting(true) }] : []),
+                { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
+                ...(may("view_financials") ? [{ label: "كشف التحصيل", run: () => setCollOpen(true) }] : []),
+                { label: "كشف المستحقات (للمحصّل)", run: () => setDueOpen(true) },
+                { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
+              ]} />
+              <MenuBtn tab label={<><TileIcon e="🗂" /><span>أدوات</span>{(ejarWaiting.late > 0 || teamUnread > 0) && <i className="wq-badge-dot" aria-label={ejarWaiting.late > 0 ? "تحويلات إيجار تأخّرت" : "رسائل من الفريق"} />}</>} items={[
+                  /* (اختبار المستخدم 20 ديسمبر 2026) «متابعة المال» أولًا على الجوال: المصروفات وكشف التحصيل
+                     عمل يومي وكانا في منتصف قائمة من 20 بندًا */
+                    ...(may("view_financials") ? [
+                  { sep: "متابعة المال" },
+                  { label: "كشف التحصيل", run: () => setCollOpen(true) },
+                  { label: `📩 تحويلات إيجار${ejarWaiting.n ? ` (${ejarWaiting.n} بانتظار البنك)` : ""}`, run: () => setEjarTxOpen(true) },
+                  ...(may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
+                  { label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) },
+                  { label: `المتأخرات السابقة${carriedTotal > 0 ? ` (${sar(carriedTotal)} في كل العقارات)` : ""}`, run: () => setDebtOpen(true) }] : []),
+                    { sep: "مستندات" },
+                  { label: `📁 مستندات العقار${docCount ? ` (${docCount})` : ""}`, run: () => setDocsOpen(true) },
+                  { label: "كشف حساب العقار", run: () => setStmtOpen(true) },
+                  { label: "كشف المستحقات (للمحصّل)", run: () => setDueOpen(true) },
+                  { label: "عرض سعر لمستأجر محتمل", run: () => setQuoteOpen(true) },
+                  /* «التزامات المكتب» انتقلت إلى «نظرة عامة» — للمكتب كله لا لعقار */
+                    ...(may("view_financials") ? [
+                  { sep: selfMode ? "دخلي وكشوفي" : "تُرسل للمالك" },
+                  { label: selfMode ? "تقرير الدخل (العقار)" : "تقرير المالك", run: () => setReporting(true) },
+                  { label: selfMode ? "ملخص السنة لكل عقاراتي" : "كشف مالك مجمّع", run: () => setOwnerStmtOpen(true) },
+                  /* (v89) رابط المالك قد يشمل عقارات أخرى للمالك — لصاحب «كل العقارات» */
+                  ...(may("all_properties") ? [{ label: selfMode ? "رابط للعائلة (للاطلاع فقط)" : "رابط المالك", run: () => setOwnerLinkOpen(true) }] : []),
+] : []),
+                    { sep: "البيانات" },
+                  ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
+                  ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
+                  { label: "تصدير Excel (CSV)", run: exportCSV },
+                  ...(may("view_activity") ? [{ label: "🕘 سجل العمليات — من فعل ماذا", run: () => setLogOpen(true) }] : []),
+                  ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
+                  /* (محاكاة 10 ديسمبر) «تسجيل المصروفات» بلا «أرقام المالك» كان بلا طريق للمصروفات */
+                  ...(!may("view_financials") && may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
+                                  ...(!demo ? [{ sep: "عام" },
+                    { label: `💬 تواصل الفريق${teamUnread ? ` (${teamUnread})` : ""}`, run: () => window.dispatchEvent(new CustomEvent("watheq:chat", { detail: { propertyId: active?.id, propertyName: active?.name } })) }] : [{ sep: "عام" }]),
+                  { label: "❓ مساعدة", run: () => window.dispatchEvent(new CustomEvent("watheq:help")) },
+                  ...(!demo ? [{ label: "🧠 المستشار الذكي", href: "/dashboard/advisor" }] : []),
+                  { label: "☀️ الوضع النهاري / الليلي", run: () => window.dispatchEvent(new CustomEvent("watheq:toggle-theme")) },
+                  ]} />
+            </nav>
+            {may("edit_tenants") && <button type="button" className="wq-tab-add" onClick={() => setModal({ kind: "tenant" })} aria-label={`إضافة ${ul}`}><TileIcon e="➕" /></button>}
+          </div>, document.body)}
+        <div id="prop-log" className="bg-white border border-line rounded-2xl scroll-mt-4">
           <div className="border-b border-line px-5 py-4"><h2 className="font-semibold">📝 سجل العقار <span className="text-xs font-normal text-muted">— ملاحظات الصيانة والتجديد والإخلاء</span></h2></div>
           <div className="p-4">
             <AddNote onAdd={addNote} unitWord={ul} />
@@ -4866,7 +4951,36 @@ function StatusPill({ k, ended = false }: { k: RowKey; ended?: boolean }) {
  * زر بقائمة — لتجميع الأدوات بدل نشرها في شريط طويل.
  * مثبّت بإحداثيات الشاشة كقائمة الصف، فلا يقصّه أي إطار متمرّر.
  */
-function MenuBtn({ label, items, badge = 0 }: {
+/** شكل خطّي داخل مربّع ملوّن أو زر — نفس مجموعة lib/icon-shapes */
+function TileIcon({ e }: { e: string }) { return <span aria-hidden className="wq-ti">{e}</span>; }
+
+/** (26 ديسمبر 2026) صفّ الوحدة على الجوال: رقمها، صاحبها، ما عليه، وإجراء واحد. الباقي في ⋯ */
+function UnitRow({ tone, unit, name, sub, line, more, amount, onWhy, actions, msgs }: {
+  tone: "red" | "amber" | "green" | "slate"; unit: string; name?: string; sub: string; line: string; more?: React.ReactNode;
+  amount: string; onWhy?: () => void; actions: React.ReactNode; msgs: number;
+}) {
+  return (
+    <div className="wq-row flex items-start gap-3 py-3">
+      <span className={`wq-unit wq-unit-${tone}`} dir="auto">{unit || "—"}</span>
+      <div className="min-w-0 flex-1 text-[13px] leading-snug">
+        <div className="text-base font-semibold text-ink truncate">{name}{msgs > 0 && <span className="ms-1 text-[10px] bg-deep text-goldSoft rounded-full px-1.5 py-0.5" title="رسائل الفريق على هذه الوحدة">💬 {msgs}</span>}</div>
+        {sub && <div className="text-muted mt-0.5">{sub}</div>}
+        <div className={`mt-0.5 ${tone === "red" ? "text-late" : tone === "amber" ? "text-[#8a5a11]" : tone === "green" ? "text-[#137a50]" : "text-muted"}`}>{line}</div>
+        <div className="text-xs">{more}</div>
+      </div>
+      <div className="shrink-0 flex flex-col items-end gap-1.5">
+        {amount && (onWhy
+          ? <button type="button" onClick={onWhy} aria-label={`${amount} ريال — ليش هذا المبلغ؟`} className="text-lg leading-tight font-bold tabular-nums text-late underline decoration-dotted decoration-1 underline-offset-4 min-h-[28px]">{amount}</button>
+          : <span className="text-lg leading-tight font-bold tabular-nums text-muted">{amount}</span>)}
+        <div className="flex items-center gap-1.5">{actions}</div>
+      </div>
+    </div>
+  );
+}
+
+function MenuBtn({ label, items, badge = 0, tab = false }: {
+  /** زر داخل الشريط السفلي */
+  tab?: boolean;
   label: React.ReactNode;
   /* «sep» عنوان قسم لا بند: قائمة بعشرة بنود متساوية تجعل العين تقرأ
      الكل لتجد واحدًا. والعناوين تقسّمها إلى ثلاث وظائف تُمسح بنظرة. */
@@ -4880,12 +4994,13 @@ function MenuBtn({ label, items, badge = 0 }: {
   if (!items.length) return null;
   return (
     <>
-      <button ref={ref} type="button" className="btn btn-ghost text-xs" onClick={() => setOpen((v) => !v)}>
-        {label} <span className="opacity-60">▾</span>
+      <button ref={ref} type="button" aria-expanded={open} className={tab ? "wq-tab" : "btn wq-tint text-xs"} onClick={() => setOpen((v) => !v)}>
+        {label}{!tab && <> <span className="opacity-60">▾</span></>}
         {badge > 0 && <span className="mr-1 inline-grid place-items-center min-w-[18px] h-4 px-1 rounded-full bg-[#FBE9E7] text-[#a5322c] text-[.62rem] font-bold">{badge}</span>}
       </button>
-      {open && (
-        <>
+      {/* خارج الشريط: الزجاج (backdrop-filter) يجعل موضع القائمة منسوبًا إليه لا إلى الشاشة */}
+      {open && createPortal(
+        <div dir="rtl">
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div ref={menuRef} style={style} role="menu"
             className="fixed z-50 min-w-[210px] max-w-[calc(100vw-16px)] bg-white border border-line rounded-xl shadow-lg py-1">
@@ -4898,7 +5013,7 @@ function MenuBtn({ label, items, badge = 0 }: {
                 className="block w-full text-right px-3.5 py-2 [@media(pointer:coarse)]:min-h-[44px] max-sm:min-h-[44px] text-xs font-semibold text-deep hover:bg-paper2">{it.label}</button>
             ))}
           </div>
-        </>
+        </div>, document.body,
       )}
     </>
   );
@@ -6838,8 +6953,8 @@ function rentOddity(rent: number, freq: string): null | { kind: "high" | "low"; 
 function PortfolioStat({ v, l, tone }: { v: string; l: string; tone?: "warn" }) {
   return (
     <div>
-      <div className={`font-display font-bold text-lg leading-none ${tone === "warn" ? "text-[#F5A9A4]" : "text-[#EAF1EE]"}`}>{v}</div>
-      <div className="text-xs text-[#C9D8D4] mt-1">{l}</div>
+      <div className={`font-display font-bold text-lg leading-none ${tone === "warn" ? "text-late" : "text-ink"}`}>{v}</div>
+      <div className="text-xs text-muted mt-1">{l}</div>
     </div>
   );
 }

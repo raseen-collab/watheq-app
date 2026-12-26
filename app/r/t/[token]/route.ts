@@ -1,3 +1,4 @@
+import { iconizeHtml } from "@/lib/emoji-icons";
 import { portalHeaders, denyHeaders, TOKEN_RE } from "@/lib/hoaPortal";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PHOTO_BUCKET } from "@/lib/maintenance";
@@ -13,7 +14,7 @@ export const fetchCache = "force-no-store";
  * والمستحق عليه (إن لم يخفه المكتب)، ويبلّغ عن حوالته أو عطل.
  * الرمز المجهول والمُبطَل وما بعد الإخلاء أو تغيّر المستأجر: الرد نفسه.
  */
-const deny = (msg?: string, status = 404) => new Response(renderTenantDeny(msg), { status, headers: denyHeaders });
+const deny = (msg?: string, status = 404) => new Response(iconizeHtml(renderTenantDeny(msg)), { status, headers: denyHeaders });
 
 /* v79: صور الصيانة من مضيف Supabase — يُسمح به وحده في img-src (كصفحة المعروض /l) */
 function pageHeaders(nonce: string): Record<string, string> {
@@ -69,7 +70,7 @@ export async function GET(req: Request, { params }: { params: { token: string } 
     /* (v105) بلغة المستأجر، وزرّ التبديل يمرّ بـ ?lang= */
     const lang = portalLang((d.tenant as any)?.msg_lang, sp.get("lang"));
     const html = renderTenantPage(d, { nonce, base: `/r/t/${token}`, flash: m && TENANT_FLASH_CODES.has(m) ? m : null, photos, lang });
-    return new Response(html, { headers: pageHeaders(nonce) });
+    return new Response(iconizeHtml(html), { headers: pageHeaders(nonce) });
   } catch (e: any) {
     console.error("tenant portal failed", e?.message);
     return deny("تعذّر تحميل الصفحة الآن — أعد فتح الرابط بعد قليل", 503);
