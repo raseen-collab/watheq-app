@@ -380,6 +380,8 @@ const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc
   .box .r{display:table;width:100%;font-size:.84rem;padding:3px 0}
   .box .r span{display:table-cell}
   .box .r span:first-child{color:#5C6B67;text-align:right}
+  /* (26 ديسمبر 2026) عناوين «صافي المالك» كانت رمادية على أخضر داكن — لا تُقرأ مطبوعة */
+  .box.dk .r span:first-child{color:#EAF1EE}
   .box .r span:last-child{font-weight:600;text-align:left;padding-inline-start:10px;overflow-wrap:anywhere}
   /* لا يُقسم صندوق أو صفّ بين صفحتين عند الطباعة */
   .box,.due,.note,.tot,.sign,tr{break-inside:avoid;page-break-inside:avoid}
@@ -4053,7 +4055,7 @@ ${sorted.length ? `<div class="scrollx"><table>
   </tbody>
 </table></div>
 
-${F ? `<div class="box" style="margin-top:16px">
+${F ? `<div class="box" style="display:block;width:auto;margin-top:16px">
   ${F.vat > 0 ? `<div class="r"><span>إجمالي المقبوض</span><span>${sar(F.gross)}</span></div>
   <div class="r"><span>(−) ضريبة القيمة المضافة المحصَّلة <span style="font-size:.72rem;color:#5C6B67">(تُورَّد للهيئة)</span></span><span>${sar(F.vat)}</span></div>` : ""}
   <div class="r"><span>${F.vat > 0 ? "صافي إيراد المالك من الإيجار" : "المحصَّل خلال الفترة"}</span><span>${sar(F.collected)}</span></div>
@@ -4061,7 +4063,7 @@ ${F ? `<div class="box" style="margin-top:16px">
   ${F.fee > 0 ? `<div class="r"><span>(−) أتعاب الإدارة${F.feePcts.length === 1 ? ` (${F.feePcts[0]}%)` : ""}</span><span>${sar(F.fee)}</span></div>` : ""}
   ${F.feeVat > 0 ? `<div class="r"><span>(−) ضريبة على أتعاب الإدارة</span><span>${sar(F.feeVat)}</span></div>` : ""}
 </div>` : ""}
-<div class="box" style="margin-top:${F ? 8 : 16}px;background:#0E3A37;color:#EAF1EE;border:0">
+<div class="box dk" style="display:block;width:auto;margin-top:${F ? 8 : 16}px;background:#0E3A37;color:#EAF1EE;border:0">
   <div class="r" style="border:0">
     <span style="font-size:1rem">${F ? "صافي المالك" : "صافي الدخل"}</span>
     <span style="font-size:1.35rem;font-weight:800;color:#E7C877">${sar(net)} ريال</span>

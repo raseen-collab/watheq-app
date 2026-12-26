@@ -5167,6 +5167,17 @@ function Shell({ children, onClose, wide }: { children: React.ReactNode; onClose
   );
 }
 
+/** (26 ديسمبر 2026) عقار جديد: الاختياري مطويّ — النوع والاسم والمدينة تكفي للبدء. عند التعديل يظهر كل شيء */
+function ExtraFields({ on, children }: { on: boolean; children: React.ReactNode }) {
+  if (!on) return <>{children}</>;
+  return (
+    <details className="border border-line rounded-xl p-3 bg-paper">
+      <summary className="cursor-pointer text-sm font-semibold text-deep min-h-[28px]">إعدادات إضافية <span className="text-xs text-muted font-normal">— اختيارية، تقدر تضيفها لاحقًا: الاستخدام، العدادات، التنبيه، فترة السماح</span></summary>
+      <div className="space-y-3 mt-3">{children}</div>
+    </details>
+  );
+}
+
 /**
  * عدادات العقار الرئيسية (schema-v68): المصعد والخدمات والماء — غير عدادات الشقق.
  * مطويّة افتراضيًّا لعقار بلا عدادات: أغلب العقارات لا تحتاجها، والنموذج طويل.
@@ -5260,6 +5271,7 @@ function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = 
             المكتب يكتب فيه اسم المالك مرتين (أو هنا لا في «المالك» فلا يُجمَّع كشفه).
             يبقى محفوظًا كما هو (اسم المكتب افتراضيًّا عند الحفظ). */}
         {/* الاستخدام (عوائل/عزّاب) للعمارة والفيلا فقط — لا معنى له لمعرض أو مستودع */}
+        <ExtraFields on={!initial}>
         {(["residential", "mixed", "villa"].includes(d.property_type || "residential") || d.usage) && (
           <Field label="استخدام العقار" hint="يظهر في المستندات والإعلانات">
             <select className="fld" value={d.usage || ""} onChange={(e) => setD({ ...d, usage: e.target.value })}>
@@ -5300,6 +5312,7 @@ function PropertyModal({ open, initial, orgName, officeVat = null, ownerNames = 
               onChange={(e) => setD({ ...d, grace_days: e.target.value })} />
           </div>
         </div>
+        </ExtraFields>
 
         {showFee && (<>
         <Field label="أتعاب الإدارة" hint={d.mgmt_fee_mode === "fixed"
