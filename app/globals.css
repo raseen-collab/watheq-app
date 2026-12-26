@@ -462,3 +462,9 @@ html:not([data-theme="dark"]) .fld::placeholder, html:not([data-theme="dark"]) i
 
 /* (28 نوفمبر — التقييم) الخانة التي رُفض الحفظ بسببها */
 .wq-field-err { border-color: #D0453F !important; box-shadow: 0 0 0 3px rgba(208,69,63,.18) !important; }
+
+/* شعار وثيق: أخضر وذهبي نهارًا، أبيض وذهبي فاتح ليلًا */
+.wq-logo-word { fill: #0E3A37; }
+.wq-logo-waw { stroke: #B8791F; }
+html[data-theme="dark"] .wq-logo-word { fill: #F2F7F5; }
+html[data-theme="dark"] .wq-logo-waw { stroke: #E7C877; }

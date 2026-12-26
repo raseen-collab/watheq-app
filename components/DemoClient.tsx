@@ -1,5 +1,6 @@
 "use client";
 
+import { Logo } from "@/components/Logo";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import PropertyView from "@/components/PropertyView";
@@ -76,7 +77,7 @@ export default function DemoClient() {
       <div className="bg-deep text-[#EAF1EE] sticky top-0 z-30 wq-safe-top">
         <div className="max-w-6xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-display font-bold text-goldSoft">وثيق</span>
+            <Logo tone="dark" height={26} />
             <span className="text-[11px] opacity-75 truncate">تجربة حيّة — بلا تسجيل</span>
           </div>
           <div className="flex gap-2 shrink-0">

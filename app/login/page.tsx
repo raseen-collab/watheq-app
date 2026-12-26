@@ -1,4 +1,5 @@
 "use client";
+import { Logo } from "@/components/Logo";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-client";
@@ -241,10 +242,9 @@ function LoginInner() {
     <div className="min-h-screen grid place-items-center p-4 bg-paper">
       <div className="w-full max-w-md bg-white border border-line rounded-2xl shadow-lg p-8">
         <a href="https://watheqapp.com" className="flex items-center gap-3 mb-6 hover:opacity-90" title="العودة إلى موقع وثيق">
-          <div className="w-10 h-10 rounded-lg bg-deep grid place-items-center text-goldSoft font-bold font-display">و</div>
           <div>
-            <div className="font-bold font-display text-deep text-lg">وثيق</div>
-            <div className="text-xs text-muted">لوحة التحكم</div>
+            <Logo height={38} />
+            <div className="text-xs text-muted mt-1.5">لوحة التحكم</div>
           </div>
         </a>
 

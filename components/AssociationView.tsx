@@ -1,4 +1,5 @@
 "use client";
+import { LogoTile } from "@/components/Logo";
 import { wqConfirm } from "@/lib/confirm";
 import { personChanged, paysAr } from "@/lib/identity-edit";
 import { LIMIT_MSG, atLimit, type LimitsWire } from "@/lib/entitlements";
@@ -1151,7 +1152,7 @@ export default function AssociationView({ initial, issuer, limits }: {
   if (!items.length) {
     return (
       <div className="max-w-lg mx-auto bg-white border border-line rounded-2xl shadow-sm p-8 mt-10 text-center">
-        <div className="w-12 h-12 rounded-lg bg-deep grid place-items-center text-goldSoft font-bold font-display mx-auto mb-4">و</div>
+        <LogoTile size={52} className="mb-4" />
         <h2 className="font-display text-xl font-bold text-deep mb-2">ابدأ بإضافة جمعيتك</h2>
         <p className="text-muted mb-6">أدر ملّاك جمعيتك، حالات السداد، ورصيد الصندوق من مكان واحد.</p>
         <button className="btn btn-gold" onClick={openNewAssoc}>+ إنشاء جمعية</button>

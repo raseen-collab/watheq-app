@@ -13,6 +13,7 @@
 // تعمل كلها في المتصفح: لا خادم ولا قاعدة ولا تكلفة لكل زائر.
 // ============================================================
 
+import { Logo } from "@/components/Logo";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { buildSchedule, FREQUENCIES, freqMonths, periodsPerYear, type Frequency } from "@/lib/contracts";
@@ -98,10 +99,9 @@ export default function HijriScheduleTool() {
       <header className="bg-deep text-[#EAF1EE] wq-safe-top">
         <div className="max-w-3xl mx-auto px-4 py-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl border border-goldSoft/50 grid place-items-center text-goldSoft font-display font-bold">و</span>
             <div>
-              <div className="font-display font-bold text-goldSoft leading-tight">وثيق</div>
-              <div className="text-[11px] opacity-75">أداة مجانية — بلا تسجيل</div>
+              <Logo tone="dark" height={28} />
+              <div className="text-[11px] opacity-75 mt-1">أداة مجانية — بلا تسجيل</div>
             </div>
           </div>
           <Link href="/demo" className="bg-gold text-white rounded-lg px-3 py-1.5 text-xs font-bold">جرّب المنصة</Link>

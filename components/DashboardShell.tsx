@@ -1,4 +1,5 @@
 "use client";
+import { Logo } from "@/components/Logo";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -120,10 +121,9 @@ export default function DashboardShell({
             </Link>
           ) : (
             <a href="https://watheqapp.com" className="flex items-center gap-2.5 font-display font-bold hover:opacity-90" title="العودة إلى موقع وثيق">
-              <span className="w-8 h-8 rounded-lg bg-deep2 grid place-items-center text-goldSoft">و</span>
               <div>
-                <div>وثيق</div>
-                <div className="text-[.65rem] font-normal text-[#9FB8B3] -mt-1">
+                <Logo tone="dark" height={28} />
+                <div className="text-[.65rem] font-normal text-[#9FB8B3] mt-1">
                   {marketer ? "المسوّق العقاري" : onProperty ? "إدارة الأملاك" : "جمعية الملاك"}
                 </div>
               </div>

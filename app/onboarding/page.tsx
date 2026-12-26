@@ -1,4 +1,5 @@
 "use client";
+import { Logo } from "@/components/Logo";
 import { friendlyError } from "@/lib/friendlyError";
 import { useEffect, useRef, useState } from "react";
 import { track } from "@/lib/track";
@@ -165,7 +166,7 @@ export default function OnboardingPage() {
     <div className="min-h-screen bg-paper p-4 py-10">
       <div className="w-full max-w-4xl mx-auto">
         <div className="text-center mb-8">
-          <div className="w-12 h-12 rounded-xl bg-deep grid place-items-center text-goldSoft font-bold font-display text-xl mx-auto mb-4">و</div>
+          <Logo height={44} className="mx-auto mb-5" />
           <h1 className="font-display text-2xl font-bold text-deep">أهلًا بك في وثيق 🌿</h1>
           <p className="text-muted mt-2">اختر نوع حسابك — ستُهيَّأ لوحة التحكم لتناسبك تمامًا.</p>
           <div className="inline-block mt-3 text-sm bg-[#E6F4EC] text-[#137a50] border border-[#B7DFC7] rounded-full px-4 py-1.5 font-semibold">
