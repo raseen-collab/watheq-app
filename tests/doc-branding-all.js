@@ -51,7 +51,7 @@ for (const [name, run] of DOCS) {
 
   const problems = [];
   if (!/<div class="t">مكتب تميز التطوير للعقارات<\/div>/.test(html)) problems.push("اسم المكتب غائب عن الترويسة");
-  if (/<div class="t">وثيق<\/div>/.test(html))                        problems.push("«وثيق» ما زالت في الترويسة");
+  if (/<div class="t">وثيق<\/div>|aria-label="وثيق"/.test(html))                        problems.push("«وثيق» ما زالت في الترويسة");
   if (!/<div class="seal">ت<\/div>/.test(html))                       problems.push("الختم ليس «ت»");
   if (/watheqdocs@gmail\.com/.test(html))                             problems.push("بريد وثيق في المستند");
   if (/FL-763162251/.test(html))                                      problems.push("رقم وثيقة العمل الحر في المستند");
@@ -65,7 +65,7 @@ for (const [name, run] of DOCS) {
 /* الاستثناء الوحيد: فاتورة اشتراك وثيق — مُصدِرها وثيق فعلًا */
 const sub = D.subscriptionInvoiceHTML({ invoice_no: "WTQ-2026-0001", to_name: "عبيد", to_org: "تميز التطوير",
   plan_label: "باقة المكتب", months: 12, amount: 1990, from_date: "2026-10-01", to_date: "2027-09-30" });
-const subOk = /<div class="t">وثيق<\/div>/.test(sub) && /FL-763162251/.test(sub) && !/0501234567/.test(sub);
+const subOk = /aria-label="وثيق"/.test(sub) && /FL-763162251/.test(sub) && !/0501234567/.test(sub);
 if (!subOk) { fails++; console.log("❌ subscriptionInvoiceHTML — يجب أن تبقى باسم وثيق"); }
 else console.log("✓ subscriptionInvoiceHTML (مستثناة عمدًا: باسم وثيق)");
 
