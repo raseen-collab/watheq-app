@@ -1,4 +1,5 @@
 "use client";
+import PropertySelect from "@/components/PropertySelect";
 import { riyadhDate } from "@/lib/utils";
 import { feeAt, loadFeeHistory } from "@/lib/expenses";
 import { wqConfirm } from "@/lib/confirm";
@@ -187,9 +188,7 @@ export default function CollectionStatementModal({ properties: allProperties, is
             </div>
 
             {scopeKind === "property" && (
-              <select className="fld mb-3" value={scope} onChange={(e) => setScope(e.target.value)}>
-                {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
+              <PropertySelect className="fld mb-3" list={properties} value={scope} onChange={setScope} />
             )}
             {scopeKind === "owner" && (
               <>

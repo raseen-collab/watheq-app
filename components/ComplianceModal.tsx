@@ -1,4 +1,5 @@
 "use client";
+import PropertySelect from "@/components/PropertySelect";
 import { wqConfirm } from "@/lib/confirm";
 /**
  * ⚖️ التزامات المكتب العقاري — عقود الوساطة · تراخيص الإعلانات · رخصة فال.
@@ -365,10 +366,7 @@ function ItemForm({ kind, editing, properties, busy, onSave, onCancel }: {
           </F>
           {kind !== "fal_license" && (
             <F label="العقار المرتبط" hint="اختياري">
-              <select className="fld" value={d.property_id} onChange={(e) => setD({ ...d, property_id: e.target.value })}>
-                <option value="">— بلا ربط —</option>
-                {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
+              <PropertySelect list={properties} value={d.property_id} emptyLabel="— بلا ربط —" onChange={(id) => setD({ ...d, property_id: id })} />
             </F>
           )}
         </div>

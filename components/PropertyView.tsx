@@ -1,4 +1,5 @@
 "use client";
+import { PropertyPicker, PICK_MIN } from "@/components/PropertySelect";
 import { withUnitWord } from "@/lib/domain";
 import { wqConfirm } from "@/lib/confirm";
 import { TransferNote } from "@/components/TransferNote";
@@ -371,7 +372,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /* كثافة الجدول: «مضغوط» يعرض نحو 40% صفوفًا أكثر في الشاشة نفسها —
      فرق محسوس مع مئات الوحدات. الاختيار يُحفظ في المتصفح. */
   const [dense, setDense] = useState(false);
-  const [propQ, setPropQ] = useState("");
+  const [pickOpen, setPickOpen] = useState(false);
   useEffect(() => { try { setDense(localStorage.getItem("watheq.units.dense") === "1"); } catch { /* */ } }, []);
   const setDensity = (v: boolean) => { setDense(v); try { localStorage.setItem("watheq.units.dense", v ? "1" : "0"); } catch { /* */ } };
   const cellY = dense ? "py-1" : "py-2";
@@ -2829,34 +2830,25 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3 mb-5 max-sm:mb-4">
         {/* (26 ديسمبر 2026) الاسم عنوانٌ كبير، وهو نفسه قائمة العقارات: كان مكتوبًا مرتين — عنوانًا وقائمة بجواره */}
         <div className="flex-1 min-w-0 max-sm:basis-full max-sm:px-1">
-          <div className="relative inline-flex max-w-full rounded-lg">
-        <select value={p.id} onChange={(e) => { if (e.target.value === "__new") { openNewProperty(); return; } setActiveId(e.target.value); setQ(""); }} aria-label="اختيار العقار"
-          className="peer absolute inset-0 w-full h-full opacity-0 cursor-pointer">
-          {(() => {
-            const q = normalizeSearch(propQ);
-            const list = [...items].sort((a, b) => a.name.localeCompare(b.name, "ar"))
-              .filter((x) => !q || normalizeSearch(`${x.name} ${x.city || ""} ${x.owner_name || ""}`).includes(q) || x.id === p.id);
-            return list.map((x) =>
-              <option key={x.id} value={x.id}>{typeIcon(x.property_type)} {x.name} · {x.tenants.length}</option>);
-          })()}
-          {/* (24 نوفمبر 2026) على الجوال «+ عقار» داخل القائمة نفسها — زرّ أقل فوق الوحدات */}
-          {canAddProps && <option value="__new">＋ إضافة عقار جديد…</option>}
-        </select>
-            <h1 className="pointer-events-none min-w-0 font-display font-bold text-ink text-[28px] sm:text-2xl leading-tight flex items-center gap-2 rounded-lg peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-gold">
+          {/* (26 ديسمبر 2026) الاسم يفتح نافذة البحث: قائمة المتصفح لا يُبحث فيها، ومع أربعين عقارًا أغلبها «عمارة …» تُمرَّر كلها */}
+          <h1 className="min-w-0 font-display font-bold text-ink text-[28px] sm:text-2xl leading-tight">
+            <button type="button" onClick={() => setPickOpen(true)} aria-haspopup="dialog" aria-expanded={pickOpen} aria-label={`${p.name} — تغيير العقار`}
+              className="max-w-full inline-flex items-center gap-2 text-start rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold">
               <span className="truncate">{p.name}</span>
               <span aria-hidden className="shrink-0 text-muted text-base font-normal">▾</span>
-            </h1>
-          </div>
+            </button>
+          </h1>
           <div className="text-sm text-muted truncate mt-0.5">{typeLabel(p.property_type)}{p.city ? ` · ${p.city}` : ""} · {tenants.length} {ul}</div>
         </div>
-{/* مكتب بمئة عقار: قائمة منسدلة بمئة خيار لا يُبحث فيها — وعلى الجوال
-            عجلة طويلة. فوق 12 عقارًا نعرض حقل بحث يصفّي القائمة. */}
-        {items.length > 12 && (
-          /* (30 سبتمبر 2026) نص قصير ووسم للقارئ الآلي — «ابحث في 14 عقارًا…» كان يُقصّ على 390px */
-          <input className="fld flex-1 min-w-[120px] max-w-full sm:max-w-[170px] text-xs" value={propQ} onChange={(e) => setPropQ(e.target.value)} autoComplete="off" type="search" name="prop-search-nofill"
-            aria-label={`بحث في ${items.length} عقارًا`} title={`ابحث في ${items.length} عقارًا بالاسم أو المدينة أو المالك`}
-            placeholder="بحث عقار…" />
+        {items.length > PICK_MIN && (
+          <button type="button" onClick={() => setPickOpen(true)} aria-haspopup="dialog"
+            className="fld flex-1 min-w-[120px] sm:flex-none sm:w-[190px] !text-muted text-sm text-start flex items-center gap-2 max-sm:min-h-[44px]">🔎 <span className="truncate">ابحث عن عقار…</span></button>
         )}
+        {pickOpen && <PropertyPicker list={items} value={p.id}
+          detail={(x) => plural(x.tenants.length, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}
+          onClose={() => setPickOpen(false)}
+          onPick={(id) => { setPickOpen(false); if (id !== p.id) { setActiveId(id); setQ(""); } }}
+          onAdd={canAddProps ? () => { setPickOpen(false); openNewProperty(); } : undefined} />}
         {/* كان max-w-[220px] يقصّ عدد الوحدات من آخر الخيار على 390px — يأخذ الآن ما بقي من السطر (30 سبتمبر 2026) */}
         <div className="wq-cap" role="group" aria-label="أدوات العقار">
 {/* شريط العقار صار للتنقّل وحده. كل الأدوات انتقلت إلى شريط الوحدات

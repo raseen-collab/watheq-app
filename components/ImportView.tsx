@@ -1,4 +1,5 @@
 "use client";
+import PropertySelect from "@/components/PropertySelect";
 import { wqAlert } from "@/lib/confirm";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -421,9 +422,7 @@ export default function ImportView({ properties }: { properties: Prop[] }) {
 
           <div className="bg-white border border-line rounded-2xl p-5 mb-5">
             <label className="block text-sm font-semibold mb-2">العقار الذي ستُضاف إليه الوحدات</label>
-            <select className="fld mb-4" value={propId} onChange={(e) => { setPropId(e.target.value); if (rows.length) checkExisting(rows, e.target.value); }}>
-              {properties.map((p) => <option key={p.id} value={p.id}>{typeIcon(p.property_type)} {p.name}</option>)}
-            </select>
+            <PropertySelect className="fld mb-4" icons list={properties} value={propId} onChange={(id) => { setPropId(id); if (rows.length) checkExisting(rows, id); }} />
 
             <label className="block border-2 border-dashed border-line rounded-xl p-8 text-center cursor-pointer hover:border-goldSoft transition">
               <input type="file" accept=".csv,.txt,.xlsx,.xls" className="hidden"

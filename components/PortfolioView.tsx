@@ -1,4 +1,5 @@
 "use client";
+import { searchProperties } from "@/lib/property-search";
 import { withUnitWord } from "@/lib/domain";
 import { friendlyError } from "@/lib/friendlyError";
 // ============================================================
@@ -212,6 +213,9 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     [t.name, t.unit, t.phone, t.national_id, t.contract_no, t.elec_account, t.water_account, p.name]
       .some((v) => v && normalizeSearch(v).includes(needle))) : [];
 
+  /* (26 ديسمبر 2026) العقار نفسه أولًا: كان اسم العقار يعرض مستأجريه واحدًا واحدًا بلا طريق إليه */
+  const propHits = needle.length >= 2 ? searchProperties(properties, q).slice(0, 8) : [];
+
   const late = rows.filter(({ t, st }) => !isVacant(t) && !t.litigation && st.status === "late").sort((a, b) => dueWithVat(b.st, b.t, b.p) - dueWithVat(a.st, a.t, a.p));
   /* (تدقيق R7) بلا وحدات التنفيذ القضائي — لا تُذكَّر بالدفع، وإجمالي «تستحق» يستثنيها أصلًا */
   const due = rows.filter(({ t, st }) => !isVacant(t) && !t.litigation && st.status === "soon" && st.soonTier !== "near").sort((a, b) => (a.st.daysToNextDue ?? 0) - (b.st.daysToNextDue ?? 0));
@@ -303,10 +307,26 @@ export default function PortfolioView({ properties, windows, compliance, orgName
       {/* ═══ البحث الشامل ═══ */}
       <div className="bg-white border border-line rounded-2xl p-4 mb-4">
         <input className="fld text-base" value={q} onChange={(e) => setQ(e.target.value)} autoFocus autoComplete="off" type="search" name="portfolio-search-nofill"
-          placeholder="ابحث في كل العقارات: اسم المستأجر · الجوال · رقم الهوية · رقم العقد · رقم الوحدة · رقم السند · مرجع الحوالة" />
+          placeholder="ابحث في كل العقارات: اسم العقار · المستأجر · الجوال · رقم الهوية · رقم العقد · رقم الوحدة · رقم السند · مرجع الحوالة" />
         {needle.length >= 2 && (
           <div className="mt-3">
-            {hits.length === 0 ? (!docHits?.length && <p className="text-sm text-muted">لا نتائج لـ«{q}». جرّب جزءًا من الاسم، أو آخر 4 أرقام من الجوال، أو رقم السند (مثل 34).</p>) : (
+            {propHits.length > 0 && (
+              <div className="mb-3" data-testid="prop-hits">
+                <div className="text-xs text-muted mb-1.5">العقارات</div>
+                <div className="space-y-1.5">
+                  {propHits.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-3 border border-line rounded-lg px-3 py-2 text-sm min-w-0">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-deep truncate">{p.name}</div>
+                        <div className="text-[11px] text-muted truncate">{[(p as any).owner_name, p.city].filter(Boolean).join(" · ")}</div>
+                      </div>
+                      <OpenBtn pid={p.id} className="btn btn-ghost text-xs shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {hits.length === 0 ? (!docHits?.length && !propHits.length && <p className="text-sm text-muted">لا نتائج لـ«{q}». جرّب جزءًا من الاسم، أو آخر 4 أرقام من الجوال، أو رقم السند (مثل 34).</p>) : (
               <div className="space-y-1.5">
                 {cut("hits", hits).map(({ p, t, st }) => (
                   <Item key={t.id} p={p} t={t} st={st}
