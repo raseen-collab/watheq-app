@@ -1,4 +1,5 @@
 "use client";
+import { unitTitle } from "@/lib/domain";
 import { wqConfirm } from "@/lib/confirm";
 // ============================================================
 // وثيق — صفحة فحص سلامة البيانات
@@ -122,7 +123,7 @@ export default function DataHealth({ initial }: { initial: any[] }) {
             <div className="mt-2 grid gap-1 text-sm">
               {fs.map((x) => (
                 <div key={x.tenantId} className="flex items-center justify-between gap-2 border-t border-line pt-1.5 flex-wrap">
-                  <span>{x.propertyName} <span className="text-muted">· وحدة {x.unit || "—"}</span>{x.name ? <span className="text-muted"> · {x.name}</span> : null}</span>
+                  <span>{x.propertyName} <span className="text-muted">· {unitTitle("وحدة", x.unit, "plain")}</span>{x.name ? <span className="text-muted"> · {x.name}</span> : null}</span>
                   <span className="text-xs text-muted tabular-nums">البداية المسجَّلة {x.start}</span>
                 </div>
               ))}
@@ -143,7 +144,7 @@ export default function DataHealth({ initial }: { initial: any[] }) {
           <div className="mt-2 space-y-1.5">
             {gaps.map((g) => (
               <div key={g.id} className="flex items-center justify-between gap-2 flex-wrap text-sm border-t border-line pt-1.5">
-                <span>{g.name}{g.unit ? <span className="text-muted"> · وحدة {g.unit}</span> : null}
+                <span>{g.name}{g.unit ? <span className="text-muted"> · {unitTitle("وحدة", g.unit, "plain")}</span> : null}
                   <span className="text-muted text-xs"> — مسجَّل {g.recorded.toLocaleString("en-US")} · المستحق <b className="text-late">{g.expected.toLocaleString("en-US")}</b> ريال</span></span>
                 <button className="btn btn-primary text-xs" disabled={busy} onClick={async () => {
                   if (!(await wqConfirm(`تصحيح دين ${g.name} من ${g.recorded.toLocaleString("en-US")} إلى ${g.expected.toLocaleString("en-US")} ريال؟\n\nيُحفظ التصحيح في سجل الحركات.`))) return;
@@ -225,7 +226,7 @@ function GroupCard({ g }: { g: Group }) {
           {g.items.slice(0, 200).map((f, i) => (
             <div key={f.id + i} className="flex items-center justify-between gap-2 text-[11px]">
               <span className="text-muted min-w-0">
-                <span className="block truncate">{f.propertyName}{f.unit ? ` · وحدة ${f.unit}` : ""}{f.tenantName ? ` · ${f.tenantName}` : ""}</span>
+                <span className="block truncate">{f.propertyName}{f.unit ? ` · ${unitTitle("وحدة", f.unit, "plain")}` : ""}{f.tenantName ? ` · ${f.tenantName}` : ""}</span>
                 {f.detail && <span className="block text-ink">{f.detail}</span>}
               </span>
               {f.propertyId && (
@@ -254,7 +255,7 @@ function Card({ f }: { f: Finding }) {
       </div>
       {(f.propertyName || f.tenantName) && (
         <div className="text-[11px] text-muted mb-1.5">
-          {f.propertyName}{f.unit ? ` · وحدة ${f.unit}` : ""}{f.tenantName ? ` · ${f.tenantName}` : ""}
+          {f.propertyName}{f.unit ? ` · ${unitTitle("وحدة", f.unit, "plain")}` : ""}{f.tenantName ? ` · ${f.tenantName}` : ""}
         </div>
       )}
       <p className="text-sm text-ink leading-relaxed mb-1">{f.why}</p>

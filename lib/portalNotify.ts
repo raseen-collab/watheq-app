@@ -1,3 +1,4 @@
+import { unitTitle } from "./domain";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { tgSend } from "./telegram";
 import { requestCatAr, requestLocAr } from "./hoaMoney";
@@ -85,7 +86,7 @@ export async function notifyTechDone(db: SupabaseClient, info: TechDoneInfo, not
   const work = (async () => {
     if (!info?.office_id) return;
     const path = "/dashboard/property/maintenance";
-    const where = [info.place, info.unit ? `وحدة ${info.unit}` : null].filter(Boolean).join(" · ");
+    const where = [info.place, info.unit ? `${unitTitle("وحدة", info.unit, "plain")}` : null].filter(Boolean).join(" · ");
     const push = pushToOffice(db, { officeId: info.office_id, propertyId: info.property_id || null, perm: "edit_tenants" },
       { title: "✅ أنجز الفني طلب صيانة", body: where || "عبر رابط الفني", url: path, tag: "request" });
     const tg = info.chat_id ? tgSend(info.chat_id, techDoneText(info, note), [[{ text: "افتح الصيانة", url: `https://app.watheqapp.com${path}` }]]) : Promise.resolve(null);

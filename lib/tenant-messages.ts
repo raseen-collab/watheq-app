@@ -12,6 +12,7 @@
  * مستحقات متأخرة» إن لم توجد — لأن المستأجر الذي يُبلَّغ بنهاية عقده أول ما
  * يسأل عنه: هل عليّ شيء؟
  */
+import { unitTitle } from "./domain";
 import { sar } from "@/lib/utils";
 import { arDate } from "@/lib/documents";
 import { hijriText } from "@/lib/hijri";
@@ -472,7 +473,7 @@ export const portalLinkMsgEn = (i: PortalMsgInput) => [`Dear ${i.tenantName || "
 export type PastDebtMsgInput = { name: string; propertyName: string; unit?: string | null; amount: number; signer?: string | null };
 export const pastDebtMsg = (i: PastDebtMsgInput) =>
   `السلام عليكم ورحمة الله، ${i.name}\n\n`
-  + `بخصوص مبلغ متبقٍّ بذمتكم عن ${i.propertyName}${i.unit ? ` — وحدة ${i.unit}` : ""} بمقدار ${sar(i.amount)} ريال.\n`
+  + `بخصوص مبلغ متبقٍّ بذمتكم عن ${i.propertyName}${i.unit ? ` — ${unitTitle("وحدة", i.unit, "plain")}` : ""} بمقدار ${sar(i.amount)} ريال.\n`
   + `نرجو التكرم بسداده أو تحديد موعد يناسبكم.\n\n`
   + `وإن كان السداد قد تم فنعتذر عن التذكير، ونرجو تزويدنا بما يفيد لتحديث السجل.\n\n`
   + `شاكرين لكم حسن تعاونكم،\n${i.signer || ""}`;

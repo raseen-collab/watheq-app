@@ -10,7 +10,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
-import { backupDue } from "@/lib/backupReminder";
+import { backupDue, latestCopy } from "@/lib/backupReminder";
 
 const SNOOZE_KEY = "wq_backup_snooze";
 
@@ -26,9 +26,9 @@ export default function BackupReminder() {
         const supabase = createClient();
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
-        const { data, error } = await supabase.from("profiles").select("last_backup_at, created_at").eq("id", user.id).maybeSingle();
+        const { data, error } = await supabase.from("profiles").select("last_backup_at, office_copy_at, created_at").eq("id", user.id).maybeSingle();
         if (error || !data || off) return;   // قبل v87 أو خطأ عابر: لا تذكير
-        setDue(backupDue({ lastBackup: (data as any).last_backup_at, since: (data as any).created_at, snoozeUntil: snooze, now: new Date() }));
+        setDue(backupDue({ lastBackup: latestCopy((data as any).last_backup_at, (data as any).office_copy_at), since: (data as any).created_at, snoozeUntil: snooze, now: new Date() }));
       } catch { /* */ }
     }
     void check();
@@ -45,8 +45,8 @@ export default function BackupReminder() {
   return (
     <div className="text-sm py-2 px-4 bg-[#E6F4EC] text-[#137a50] border-b border-[#B7DFC7] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center" role="status">
       <span>📦 {due.days === null ? "لم تحفظ نسخة من بياناتك بعد" : `آخر نسخة من بياناتك قبل ${due.days} يومًا`} — صدّرها Excel واحفظها خارج جهازك (دقيقة واحدة).</span>
-      <Link href="/settings#export" className="font-bold underline">تصدير الآن</Link>
-      <button type="button" className="text-xs opacity-80 hover:opacity-100" onClick={later}>لاحقًا</button>
+      <Link href="/settings#data" className="font-bold underline">تصدير الآن</Link>
+      <button type="button" className="text-xs underline" onClick={later}>لاحقًا</button>
     </div>
   );
 }

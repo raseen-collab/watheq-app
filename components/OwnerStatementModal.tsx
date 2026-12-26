@@ -189,7 +189,7 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex overflow-y-auto p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 bg-black/40 flex overflow-y-auto p-4" onClick={onClose}>
       {/* m-auto داخل حاوية تمرير: النافذة الأطول من الشاشة (الجوال) تُمرَّر بدل أن يُقصّ أعلاها وأسفلها */}
       <div className="m-auto w-full max-w-md bg-white rounded-2xl border border-line shadow-xl p-5" onClick={(e) => e.stopPropagation()}>
         <h2 className="font-display font-bold text-deep text-xl mb-1">📑 كشف حساب مالك — مجمّع</h2>
@@ -202,7 +202,7 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
         ) : (
           <>
             <label className="block text-sm font-semibold mb-1">المالك</label>
-            <select className="fld mb-3" value={owner} onChange={(e) => setOwner(e.target.value)}>
+            <select aria-label="المالك" className="fld mb-3" value={owner} onChange={(e) => setOwner(e.target.value)}>
               {owners.map(([n, c]) => <option key={n} value={n}>{n} — {c} {c === 1 ? "عقار" : "عقارات"}</option>)}
             </select>
             {ownerProps.length > 1 && (
@@ -246,11 +246,11 @@ export default function OwnerStatementModal({ properties: allProperties, issuer,
             <div className="mt-3">
               <label className="block text-sm font-semibold mb-1">مستوى التفصيل</label>
               <div className="inline-flex border border-line rounded-lg p-0.5 text-xs">
-                <button type="button" onClick={() => setDetail("full")} className={`px-3 py-1.5 rounded-md ${detail === "full" ? "bg-deep text-goldSoft" : "text-muted"}`}>شامل</button>
-                <button type="button" onClick={() => setDetail("brief")} className={`px-3 py-1.5 rounded-md ${detail === "brief" ? "bg-deep text-goldSoft" : "text-muted"}`}>مختصر</button>
+                <button type="button" onClick={() => setDetail("full")} className={`px-3 py-1.5 max-sm:min-h-[40px] rounded-md ${detail === "full" ? "bg-deep text-goldSoft" : "text-muted"}`}>شامل</button>
+                <button type="button" onClick={() => setDetail("brief")} className={`px-3 py-1.5 max-sm:min-h-[40px] rounded-md ${detail === "brief" ? "bg-deep text-goldSoft" : "text-muted"}`}>مختصر</button>
                 {/* ورقة سؤالها واحد: مَن عليه مبلغ وكم؟ الكشف الشامل يُغرقها
                     في دفعات ومصروفات ووحدات منتظمة لا تحتاج قرارًا. */}
-                <button type="button" onClick={() => setDetail("arrears")} className={`px-3 py-1.5 rounded-md ${detail === "arrears" ? "bg-deep text-goldSoft" : "text-muted"}`}>المتأخرات فقط</button>
+                <button type="button" onClick={() => setDetail("arrears")} className={`px-3 py-1.5 max-sm:min-h-[40px] rounded-md ${detail === "arrears" ? "bg-deep text-goldSoft" : "text-muted"}`}>المتأخرات فقط</button>
               </div>
               <p className="text-[11px] text-muted mt-1">
                 {detail === "full"

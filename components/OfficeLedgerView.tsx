@@ -283,14 +283,14 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
         <div className="ms-auto flex gap-2">
           {canWrite && <button className="btn btn-gold text-sm" onClick={() => { setDraft(null); setAdding(adding === "income" ? null : "income"); }}>+ دخل</button>}
           {canWrite && <button className="btn btn-ghost text-sm" onClick={() => { setDraft(null); setAdding(adding === "expense" ? null : "expense"); }}>+ مصروف مكتب</button>}
-          {can(office, "export_data") && <button className="btn btn-ghost text-sm" onClick={exportCSV} disabled={!sum} title="تصدير CSV (Excel)">⬇ CSV</button>}
+          {can(office, "export_data") && <button className="btn btn-ghost text-sm" onClick={exportCSV} disabled={!sum} title="ملف القيود — يفتح في Excel">⬇ تصدير Excel</button>}
           {can(office, "export_data") && can(office, "view_financials") && <button className="btn btn-ghost text-sm" onClick={() => void exportForAccountant()} disabled={acctBusy}
             title="فواتير الإيجار الصادرة في الفترة — ملف Excel جاهز لاستيراده في برنامجك المحاسبي المربوط بالزكاة">{acctBusy ? "…" : "🧾 فواتير للمحاسب"}</button>}
-          <button className="btn btn-ghost text-sm" onClick={() => window.print()} title="طباعة الدفتر">🖨️</button>
+          <button className="btn btn-ghost text-sm" onClick={() => window.print()} title="طباعة الدفتر">🖨️ طباعة</button>
         </div>
       </div>
 
-      {msg && <div className={`text-sm rounded-lg px-3 py-2 ${msg.k === "ok" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>{msg.m}</div>}
+      {msg && <div className={`text-sm rounded-lg px-3 py-2 ${msg.k === "ok" ? "bg-[#E6F4EC] text-[#137a50]" : "bg-[#FBE9E7] text-[#a5322c]"}`}>{msg.m}</div>}
 
       {adding && dupRef && !draft?.id && <div className="text-xs rounded-lg px-3 py-2 bg-[#FBF1DF] border border-gold print:hidden">⚠️ {dupRef}</div>}
       {adding && <EntryForm key={draft?.id || `new-${adding}`} kind={adding} props={props} busy={busy} initial={draft} onCancel={() => { setAdding(null); setDraft(null); }} onSave={save} />}
@@ -300,7 +300,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
           دفتر المكتب يحتاج تشغيل <code>schema-v84-office-ledger.sql</code> في Supabase أولًا. تظهر الأتعاب المحتسبة ومصروفات العقارات «على المكتب» بعد التشغيل مع القيود اليدوية.
         </div>
       )}
-      {err && <div className="card p-4 text-sm text-red-700">{err}</div>}
+      {err && <div className="card p-4 text-sm text-[#a5322c]">{err}</div>}
       {loading && <div className="text-sm text-muted p-4">⏳ جارٍ جمع أرقام {bounds?.label}…</div>}
 
       {sum && !loading && (
@@ -360,14 +360,14 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
                           {l.label}{l.note ? <span className="text-muted"> — {l.note}</span> : null}
                         </td>
                         <td className="text-muted text-xs">{[l.property, l.unit, l.party].filter(Boolean).join(" · ")}</td>
-                        <td className={`text-end font-semibold whitespace-nowrap ${l.kind === "income" ? "text-green-700" : "text-red-700"}`}>
+                        <td className={`text-end font-semibold whitespace-nowrap ${l.kind === "income" ? "text-[#137a50]" : "text-[#a5322c]"}`}>
                           {l.kind === "income" ? "+" : "−"}{sar(l.amount)}
                         </td>
                         <td className="text-end print:hidden">
                           {l.source === "ledger" && l.kind === "income" && l.id && <button className="text-xs text-deep font-semibold hover:underline me-2" onClick={() => openReceipt(l.id!)} title={(entries.find((x) => x.id === l.id) as any)?.receipt_no || "سند قبض"}>🧾 سند</button>}
                           {l.source === "ledger" && l.kind === "expense" && l.id && <button className="text-xs text-deep font-semibold hover:underline me-2" onClick={() => openVoucher(l.id!)} title={(entries.find((x) => x.id === l.id) as any)?.voucher_no || "سند صرف"}>🧾 سند</button>}
                           {l.source === "ledger" && canWrite && l.id && <button className="text-xs text-muted hover:text-deep me-2" onClick={() => startEdit(l.id!)}>تعديل</button>}
-                          {l.source === "ledger" && canDelete && l.id && <button className="text-xs text-muted hover:text-red-700" onClick={() => remove(l.id!)}>حذف</button>}
+                          {l.source === "ledger" && canDelete && l.id && <button className="text-xs text-muted hover:text-[#a5322c]" onClick={() => remove(l.id!)}>حذف</button>}
                           {l.source === "property" && <span className="text-[10px] text-muted">من مصروفات العقار</span>}
                         </td>
                       </tr>
@@ -390,7 +390,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
 }
 
 function Stat({ label, value, sub, tone, big }: { label: string; value: number; sub?: string; tone: "pos" | "neg" | "muted"; big?: boolean }) {
-  const color = tone === "pos" ? "text-green-800" : tone === "neg" ? "text-red-700" : "text-muted";
+  const color = tone === "pos" ? "text-[#137a50]" : tone === "neg" ? "text-[#a5322c]" : "text-muted";
   return (
     <div className="card p-3">
       <div className="text-xs text-muted">{label}</div>

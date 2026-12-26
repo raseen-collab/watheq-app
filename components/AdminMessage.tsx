@@ -18,7 +18,7 @@ export default function AdminMessage({ kind, ctx, phone }: { kind: MsgKind; ctx:
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4" onClick={() => setOpen(false)}>
+        <div data-wq-modal className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4" onClick={() => setOpen(false)}>
           <div className="bg-white text-deep rounded-2xl border border-line max-w-lg w-full p-5" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-display font-bold mb-3">رسالة جاهزة — {ctx.name}</h3>
             <textarea className="fld h-64 leading-relaxed" defaultValue={text} id={`m-${kind}-${ctx.name}`} />

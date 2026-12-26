@@ -350,7 +350,6 @@ const SHELL = (title: string, inner: string, mark: Mark = "none", en?: EnDoc | n
 const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc | null) => `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${NONCE_MARK}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
 <title>${title}</title>
 <style>
   @page{size:A4;margin:14mm}
@@ -461,6 +460,8 @@ ${mark === "wm" ? `<div class="trialbar">
   انتهت فترة التجربة المجانية ولم يُفعَّل اشتراك، لذا تخرج المستندات بعلامة «نسخة تجريبية».
   لإصدار نسخة نهائية بلا علامة: فعّل اشتراكك عبر watheqdocs@gmail.com
 </div>` : ""}
+${/* (26 ديسمبر 2026) الخط في آخر الصفحة: في أعلاها كان يوقف كل ما بعد أزرار الطباعة حتى يصل من قوقل —
+  شبكة بطيئة = مستند أبيض. الآن يظهر المحتوى فورًا والخط يلحقه */ ""}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
 </body></html>`;
 
 /** إعدادات الضريبة الخاصة بالعقار */
@@ -1878,6 +1879,7 @@ ${/* (30 سبتمبر 2026) المتأخرات السابقة ودين المس�
           : st.inGrace ? '<span class="pill u">فترة سماح</span>'
           : isPartialOnly(st) && st.status === "late" ? '<span class="pill u">سداد جزئي</span>'
           : st.status === "late" ? '<span class="pill l">متأخر</span>'
+          : (st.daysToEnd ?? 0) < 0 ? '<span class="pill l">انتهى العقد</span>'
           : st.status === "soon" ? '<span class="pill u">يستحق قريبًا</span>'
           : '<span class="pill p">منتظم</span>'}</td>
     </tr>`; }).join("")}
@@ -1901,7 +1903,7 @@ ${mode === "full" ? `
 <table>
   <thead><tr><th>الحالة</th><th>عدد الوحدات</th><th>النسبة</th></tr></thead>
   <tbody>
-    ${[["مؤجّرة ومنتظمة", occupied - late - soonCount], ["تستحق قريبًا", soonCount], ["متأخرة", late], ["عقود انتهت أو تنتهي قريبًا", expiringCount], ["شاغرة", vacantCount]]
+    ${[["مؤجّرة ومنتظمة", occupied - late - soonCount], ["تستحق قريبًا", soonCount], ["متأخرة", late], ["شاغرة", vacantCount], ["منها عقود انتهت أو تنتهي قريبًا", expiringCount]]
       .filter(([, n]) => Number(n) > 0)
       .map(([l, n]) => `<tr><td>${l}</td><td>${n}</td><td>${p.tenants.length ? Math.round((Number(n) / p.tenants.length) * 100) : 0}%</td></tr>`).join("")}
   </tbody>
@@ -3234,7 +3236,7 @@ ${exp.length ? `<div class="scrollx"><table>
     <tr><td><b>صافي المالك عن ${period.label}</b></td><td style="text-align:left"><b style="font-size:1.1rem">${sar(fin.net)} ريال</b></td></tr>
     ${ownerPaid > 0.005 ? `<tr><td>(+) مصروفات دفعها المالك بنفسه <span style="font-size:.72rem;color:#5C6B67">(خُصمت أعلاه لأنها من مصروفات العقار، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(ownerPaid)}</td></tr>` : ""}
     ${direct > 0.005 ? `<tr><td>(−) دفعات استلمها المالك مباشرة من المستأجرين <span style="font-size:.72rem;color:#5C6B67">(محصَّلة أعلاه لأن أقساطها سُدّدت، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(direct)}</td></tr>` : ""}
-    ${transfer.show ? `<tr style="background:#F3EEE2"><td><b>${transfer.label}</b>${transfer.value < 0 ? ` <span style="font-size:.72rem;color:#5C6B67">(أتعاب ومصروفات على مبالغ وصلت المالك مباشرة)</span>` : ""}</td><td style="text-align:left"><b style="font-size:1.1rem">${sar(transfer.abs)} ريال</b></td></tr>` : ""}
+    ${transfer.show ? `<tr style="background:#F3EEE2"><td><b>${transfer.label}</b>${transfer.value < 0 ? ` <span style="font-size:.72rem;color:#5C6B67">${directToOwnerOf(payments as any[]) > 0.005 ? "(أتعاب ومصروفات على مبالغ وصلت المالك مباشرة)" : "(المصروفات والأتعاب أكثر من المحصَّل في الفترة)"}</span>` : ""}</td><td style="text-align:left"><b style="font-size:1.1rem">${sar(transfer.abs)} ريال</b></td></tr>` : ""}
   </tbody>
 </table>
 ` : ""}
@@ -3976,7 +3978,7 @@ export type CollectionRow = {
 
 export function collectionStatementHTML(
   rows: CollectionRow[],
-  expenses: { note?: string | null; category?: string | null; amount: number }[],
+  expenses: { note?: string | null; category?: string | null; amount: number; spent_on?: string | null; property?: string | null; unit?: string | null }[],
   period: { label: string; from: string; to: string },
   issuer: any,
   opts?: { title?: string; feePct?: number | null;
@@ -4029,7 +4031,7 @@ ${sorted.length ? `<div class="scrollx"><table>
       <td style="font-size:.7rem">${esc(x.contract_no || "ورقي")}</td>
     </tr>`).join("")}
     <tr style="background:#F6F2E8">
-      <td colspan="5"><b>رصيد السداد المتاح</b></td>
+      <td colspan="5"><b>إجمالي المحصَّل</b></td>
       <td><b>${sar(collected)}</b></td><td>—</td>
     </tr>
     ${direct > 0.005 ? `<tr><td colspan="5">منها استلمها المالك مباشرة — لم تدخل المكتب</td><td>${sar(direct)}</td><td>—</td></tr>
@@ -4039,13 +4041,15 @@ ${sorted.length ? `<div class="scrollx"><table>
 
 <h2>كشف مصروفات</h2>
 <div class="scrollx"><table>
-  <thead><tr><th>البيان</th><th>المبلغ</th></tr></thead>
+  <thead><tr><th>التاريخ</th><th>العقار</th><th>البيان</th><th>المبلغ</th></tr></thead>
   <tbody>
     ${exp.length ? exp.map((e) => `<tr>
+      <td>${e.spent_on ? arDate(e.spent_on) : "—"}</td>
+      <td>${esc(e.property || "—")}${e.unit ? ` · ${esc(unitTitle("وحدة", e.unit, "plain"))}` : ""}</td>
       <td>${esc(e.note || catLabel(e.category || "other"))}</td>
       <td><b>${sar(Number(e.amount) || 0)}</b></td>
-    </tr>`).join("") : `<tr><td>لا مصروفات في الفترة</td><td>0</td></tr>`}
-    <tr style="background:#F6F2E8"><td><b>إجمالي المبلغ</b></td><td><b>${sar(expTotal)}</b></td></tr>
+    </tr>`).join("") : `<tr><td colspan="3">لا مصروفات في الفترة</td><td>0</td></tr>`}
+    <tr style="background:#F6F2E8"><td colspan="3"><b>إجمالي المصروفات</b></td><td><b>${sar(expTotal)}</b></td></tr>
   </tbody>
 </table></div>
 
@@ -4066,14 +4070,14 @@ ${F ? `<div class="box" style="margin-top:16px">
     /* (تدقيق الجزء 2 #7) أكثر من مالك: لا رقم مقاصّة واحد باسم «المالك» — سطر لكل مالك */
     const many = (F.byOwner || []).length > 1;
     if (many) return `<div class="r" style="border:0"><span>صافي المستحق لكل الملاك <span style="font-size:.72rem;opacity:.8">(مقاصّة بين ملّاك مختلفين — التفصيل أدناه)</span></span><span style="font-weight:800;color:#E7C877">${sar(Math.round(((F.byOwner || []).reduce((a: number, o: any) => a + o.value, 0)) * 100) / 100)} ريال</span></div>`
-      + (F.byOwner || []).map((o: any) => `<div class="r" style="border:0;font-size:.85rem"><span>• ${esc(o.owner)}: ${o.value >= 0 ? "المستحق تحويله له" : "المستحق للمكتب منه"}</span><span>${sar(Math.abs(o.value))} ريال</span></div>`).join("");
+      + (F.byOwner || []).filter((o: any) => Math.abs(o.value) > 0.005).map((o: any) => `<div class="r" style="border:0;font-size:.85rem"><span>• ${esc(o.owner)}: ${o.value >= 0 ? "المستحق تحويله له" : "المستحق للمكتب منه"}</span><span>${sar(Math.abs(o.value))} ريال</span></div>`).join("");
     return tr.show ? `<div class="r" style="border:0"><span>${tr.label} <span style="font-size:.72rem;opacity:.8">(${[F.ownerPaid > 0.005 ? `+ ${sar(F.ownerPaid)} مصروفات دفعها بنفسه` : "", (F.direct || 0) > 0.005 ? `− ${sar(F.direct || 0)} استلمها مباشرة` : ""].filter(Boolean).join(" · ")})</span></span>
     <span style="font-weight:800;color:#E7C877">${sar(tr.abs)} ريال</span></div>` : ""; })()}
 </div>
 
 <div class="note">
   ${F ? "صافي المالك بالمعادلة نفسها في تقرير المالك: المقبوض − ضريبة الهيئة − المصروفات على المالك − أتعاب الإدارة."
-      : `صافي الدخل = رصيد السداد المتاح (${sar(collected)}) − إجمالي المصروفات (${sar(expTotal)}).`}
+      : `صافي الدخل = إجمالي المحصَّل (${sar(collected)}) − إجمالي المصروفات (${sar(expTotal)}).`}
   والمبالغ من الدفعات المسجَّلة في وثيق بتاريخ استلامها.
 </div>
 `;

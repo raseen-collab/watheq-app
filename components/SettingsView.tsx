@@ -12,6 +12,7 @@ import ExportData from "@/components/ExportData";
 import DeleteAccount from "@/components/DeleteAccount";
 import { useRouter } from "next/navigation";
 import { ACCOUNT_TYPES, normalizeAccountType } from "@/lib/roles";
+import ThemeChoice from "@/components/ThemeChoice";
 import InstallApp from "@/components/InstallApp";
 
 const BOT_USERNAME = "watheqapp_bot"; // غيّره لاسم بوتك من BotFather
@@ -221,7 +222,8 @@ export default function SettingsView({ profile }: { profile: any }) {
           </div>
           <p className="text-[11px] text-muted mt-3">اسم المكتب والجوال يُعدَّلان من «🧾 الفوترة والضريبة». ولتغيير البريد راسلنا على واتساب.</p>
         </section>
-        <InstallApp />
+        <ThemeChoice />
+      <InstallApp />
         <PasswordSection onMsg={setMsg} />
       </>)}
 
@@ -387,7 +389,7 @@ export default function SettingsView({ profile }: { profile: any }) {
             <label className="block">
               <span className="block text-sm font-semibold mb-1"><span className="inline-block w-2.5 h-2.5 rounded-full bg-[#DC2626] me-1" />«ينتهي قريبًا» — قبل انتهاء العقد بـ</span>
               <input className="fld" type="number" min={1} max={180} value={p.expiring_days ?? 60} onChange={(e) => setP({ ...p, expiring_days: e.target.value })} />
-              <span className="block text-[11px] text-muted mt-1">يظهر بالأحمر في فلتر «تجديد». مثلًا 49 يومًا.</span>
+              <span className="block text-[11px] text-muted mt-1">يظهر في فلتر «تجديد». مثلًا 49 يومًا.</span>
             </label>
             <label className="block">
               <span className="block text-sm font-semibold mb-1"><span className="inline-block w-2.5 h-2.5 rounded-full bg-[#D97706] me-1" />«مستحق» — قبل الاستحقاق بـ</span>
@@ -489,7 +491,7 @@ export default function SettingsView({ profile }: { profile: any }) {
             <div className="text-sm text-[#137a50]">
               <b>حسابك مربوط بتليجرام</b>
               {p.telegram_username ? ` — @${p.telegram_username}` : ""}
-              <div className="text-xs mt-1 opacity-80">جرّب في البوت: /summary أو /late</div>
+              <div className="text-xs mt-1">جرّب في البوت: /summary أو /late</div>
             </div>
             <div className="flex gap-2">
               <button onClick={testTelegram} disabled={testing} className="btn btn-ghost text-sm">{testing ? "..." : "رسالة تجريبية"}</button>

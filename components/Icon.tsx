@@ -23,9 +23,12 @@ export type IconName =
   /* المسوّق العقاري (2 نوفمبر 2026) */
   | "eye" | "users" | "percent" | "undo" | "calendar"
   /* قسم الصيانة (5 نوفمبر 2026) */
+  | "moon" | "sun"
   | "wrench" | "drop" | "bolt" | "snow" | "elevator" | "broom" | "lock" | "image";
 
 const PATHS: Record<IconName, string> = {
+  moon: "M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z",
+  sun: "M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8",
   building: "M3 21h18M5 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M15 9h3a1 1 0 0 1 1 1v11M8 8h2M8 12h2M8 16h2",
   owner: "M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM4.5 20a7.5 7.5 0 0 1 15 0",
   data: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",

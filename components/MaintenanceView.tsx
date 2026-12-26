@@ -25,7 +25,7 @@ import {
   type Vendor, VENDOR_SPECIALTY, vendorsFor, cleanVendor,
 } from "@/lib/maintenance";
 import { type TechLinkRow, techLinkState, techLinkText, techLinkUrl, photoWho, TECH_LINK_DAYS } from "@/lib/techLink";
-import { unitWordFor } from "@/lib/domain";
+import { unitWordFor, unitTitle } from "@/lib/domain";
 
 type Prop = { id: string; name: string };
 type Tenant = { id: string; property_id: string; name: string; unit: string | null; phone: string | null; status?: string | null };
@@ -317,7 +317,7 @@ function ReqCard({ r, today, office, v79, canWork, canExpense, property, tenant,
               <span className={`shrink-0 text-[11.5px] font-bold rounded-full border px-2.5 py-0.5 ${meta.pill}`}>{meta.label}</span>
             </div>
             <div className="text-[13px] text-muted mt-0.5 truncate">
-              {r.tenant_name || "بدون مستأجر"}{r.unit ? ` · وحدة ${r.unit}` : ""} · {property}
+              {r.tenant_name || "بدون مستأجر"}{r.unit ? ` · ${unitTitle("وحدة", r.unit, "plain")}` : ""} · {property}
             </div>
           </div>
         </div>
@@ -862,7 +862,7 @@ function FinishModal({ r, db, canExpense, today, onClose, onDone, setStatus }: {
       <div className="flex items-start justify-between gap-3 mb-4">
         <div>
           <h3 className="font-display font-bold text-deep text-lg inline-flex items-center gap-2"><Icon name="check" size={20} /> {alreadyDone ? "تكلفة الصيانة" : "إنجاز الطلب"}</h3>
-          <p className="text-xs text-muted mt-0.5">{requestCatAr(r.category)}{r.unit ? ` · وحدة ${r.unit}` : ""}{r.tenant_name ? ` · ${r.tenant_name}` : ""}</p>
+          <p className="text-xs text-muted mt-0.5">{requestCatAr(r.category)}{r.unit ? ` · ${unitTitle("وحدة", r.unit, "plain")}` : ""}{r.tenant_name ? ` · ${r.tenant_name}` : ""}</p>
         </div>
         <button className="btn btn-ghost text-sm" onClick={onClose}>إغلاق</button>
       </div>

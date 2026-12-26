@@ -272,7 +272,7 @@ export default function PropertyDocsModal({ property, canEdit, demo = false, sel
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div className="bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] overflow-y-auto overflow-x-hidden" onClick={(e) => e.stopPropagation()}
         role="dialog" aria-modal="true" aria-label="مستندات العقار">
         <div className="sticky top-0 bg-white border-b border-line px-5 max-sm:px-4 py-3 flex items-center justify-between gap-3 z-10">

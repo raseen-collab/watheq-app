@@ -60,6 +60,8 @@ export default function DashboardShell({
 
   /* عدّاد طلبات الصيانة المفتوحة بجوار رابطها (v79) — فشل القراءة يُخفي العدّاد فقط */
   const [maintOpen, setMaintOpen] = useState(0);
+  const [moreNav, setMoreNav] = useState(false);
+  useEffect(() => { setMoreNav(false); }, [pathname]);
   useEffect(() => {
     if (marketer || !onProperty) return;
     const supabase = createClient();
@@ -100,7 +102,7 @@ export default function DashboardShell({
   return (
     <div className="min-h-screen bg-paper">
       <header className="bg-deep text-[#EAF1EE] wq-safe-top overflow-x-hidden">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-2.5 pb-1.5">
           {brand ? (
             <Link href="/dashboard" className="flex items-center gap-2.5 font-display font-bold hover:opacity-90 min-w-0" title={brand.name}>
               {brand.logo ? (
@@ -128,42 +130,24 @@ export default function DashboardShell({
             </a>
           )}
 
-          <div className="flex items-center gap-2 flex-wrap min-w-0 order-3 w-full sm:order-none sm:w-auto">
-            {/* مبدّل اللوحتين — للحساب المزدوج فقط */}
+          {/* مبدّل اللوحتين — للحساب المزدوج فقط */}
             {showSwitcher && allProps && (
-              <div className="flex flex-wrap gap-1 bg-white/10 border border-white/15 rounded-xl p-1 max-w-full" role="tablist" aria-label="تبديل اللوحة">
+              <div className="flex gap-1 bg-white/10 border border-white/15 rounded-xl p-1 max-w-full " role="tablist" aria-label="تبديل اللوحة">
                 <Link href="/dashboard/property" role="tab" aria-selected={onProperty}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold transition ${
+                  className={`px-2.5 sm:px-3.5 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
                     onProperty ? "bg-goldSoft text-deep2" : "text-[#CFE0DB] hover:bg-white/10"}`}>
                   🏢 الأملاك
                 </Link>
                 <Link href="/dashboard/association" role="tab" aria-selected={!onProperty}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold transition ${
+                  className={`px-2.5 sm:px-3.5 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
                     !onProperty ? "bg-goldSoft text-deep2" : "text-[#CFE0DB] hover:bg-white/10"}`}>
                   🏗️ الجمعية
                 </Link>
               </div>
             )}
 
-            {/* روابط اللوحة الحالية */}
-            {/* الروابط كانت inline-flex فلا تلتفّ ولا تُمرَّر: على الجوال يفيض
-                آخر رابط («المستشار») خارج الشاشة فيظهر نصفه مقصوصًا.
-                الآن تلتفّ إلى سطر ثانٍ، ومع ذلك تُمرَّر أفقيًّا كشبكة أمان. */}
-            <nav className="flex flex-wrap gap-1 bg-white/5 border border-white/10 rounded-xl p-1 max-w-full overflow-x-auto">
-              {nav.map((n) => (
-                <Link key={n.href} href={n.href}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition whitespace-nowrap shrink-0 ${
-                    pathname === n.href ? "bg-white/15 text-white" : "text-[#CFE0DB] hover:bg-white/10"}`}>
-                  {n.label}
-                  {n.href === "/dashboard/property/maintenance" && maintOpen > 0 && (
-                    <span className="ms-1.5 inline-grid place-items-center min-w-[18px] h-[18px] px-1 rounded-full bg-goldSoft text-deep text-[11px] font-bold tabular-nums">{maintOpen}</span>
-                  )}
-                </Link>
-              ))}
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-2 text-sm">
+          {/* على الجوال: المساعدة والإعدادات والخروج مع «المزيد» — كانت صفًّا دائمًا فوق كل صفحة */}
+          <div className={`${moreNav ? "flex" : "hidden"} lg:flex flex-wrap items-center gap-2 text-sm order-4 lg:order-none w-full lg:w-auto`}>
             {/* (24 نوفمبر 2026 — تقييم P2-8) المساعدة كانت مخفية داخل زرّ الترس العائم — صارت ظاهرة في الشريط */}
             <InstallChip />
             <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("watheq:help"))}
@@ -176,6 +160,25 @@ export default function DashboardShell({
             <button onClick={signOut} className="btn text-sm bg-white/10 text-[#EAF1EE] hover:bg-white/20 border border-white/15">خروج</button>
           </div>
         </div>
+        {/* (26 ديسمبر 2026) كان الشريط أربعة صفوف (≈220px) على اللابتوب: ثلث الشاشة قبل أول رقم.
+            صار صفّين: الهوية والحساب، ثم الأقسام في سطر واحد. على الجوال: الأربعة الأكثر استعمالًا
+            + القسم المفتوح، والباقي تحت «المزيد» — بلا سطر مقصوص ولا أربعة أسطر من الأزرار. */}
+        <nav aria-label="أقسام اللوحة" className="max-w-6xl mx-auto px-3 sm:px-4 pb-2 flex flex-wrap gap-1 sm:gap-0.5">
+          {nav.map((n, i) => (
+            <Link key={n.href} href={n.href} aria-current={pathname === n.href ? "page" : undefined}
+              className={`${i >= 4 && !moreNav && pathname !== n.href ? "hidden lg:inline-flex" : "inline-flex"} items-center min-h-[40px] lg:min-h-[36px] px-2.5 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
+                pathname === n.href ? "bg-white/15 text-white" : "text-[#CFE0DB] hover:bg-white/10"}`}>
+              {n.label}
+              {n.href === "/dashboard/property/maintenance" && maintOpen > 0 && (
+                <span className="ms-1.5 inline-grid place-items-center min-w-[18px] h-[18px] px-1 rounded-full bg-goldSoft text-deep2 text-[11px] font-bold tabular-nums">{maintOpen}</span>
+              )}
+            </Link>
+          ))}
+          <button type="button" aria-expanded={moreNav} onClick={() => setMoreNav(!moreNav)}
+              className="lg:hidden inline-flex items-center min-h-[40px] px-2.5 rounded-lg text-sm font-semibold text-goldSoft hover:bg-white/10">
+              {moreNav ? "أقل ▴" : nav.length > 5 ? "المزيد ▾" : "الحساب والمساعدة ▾"}
+            </button>
+        </nav>
       </header>
 
       {/* (v87) تذكير شهري بحفظ نسخة من البيانات — لصاحب المكتب */}

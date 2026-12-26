@@ -130,7 +130,7 @@ export default function DemoClient() {
       }} />
 
       {joinOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/50 grid place-items-center p-4" onClick={() => setJoinOpen(false)}>
+        <div data-wq-modal className="fixed inset-0 z-[60] bg-black/50 grid place-items-center p-4" onClick={() => setJoinOpen(false)}>
           <div className="bg-white rounded-2xl border border-line max-w-sm w-full p-6 text-center" onClick={(e) => e.stopPropagation()}>
             <div className="text-3xl mb-2">🚀</div>
             <h3 className="font-display font-bold text-deep text-lg mb-2">جاهز لبياناتك؟</h3>

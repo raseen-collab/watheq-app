@@ -94,7 +94,7 @@ export default function AdComposer({ listing, orgName, phone, onClose }: {
   const xLen = tab === "x" ? text.length : 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
       <div className="w-full max-w-lg bg-white rounded-2xl border border-line shadow-xl p-5 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}>
 

@@ -37,7 +37,7 @@ function Dialog({ req, onDone }: { req: ConfirmReq; onDone: (v: boolean) => void
         aria-describedby={body ? "wq-confirm-body" : undefined}
         className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl p-5 sm:p-6 max-h-[85vh] overflow-auto">
         <h3 id="wq-confirm-title" className="font-display font-bold text-deep text-lg leading-snug">{title}</h3>
-        {body && <p id="wq-confirm-body" className="text-sm text-ink/80 mt-2 leading-relaxed whitespace-pre-line">{body}</p>}
+        {body && <p id="wq-confirm-body" className="text-sm text-ink mt-2 leading-relaxed whitespace-pre-line">{body}</p>}
         <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-start gap-2">
           {req.kind === "confirm" && (
             <button ref={backRef} type="button" onClick={() => onDone(false)}

@@ -30,7 +30,10 @@ export default function FloatingMenu({ isAdmin, signedIn }: { isAdmin: boolean; 
   }, []);
 
   useEffect(() => {
-    setDark(document.documentElement.getAttribute("data-theme") === "dark");
+    const read = () => setDark(document.documentElement.getAttribute("data-theme") === "dark");
+    read();
+    window.addEventListener("wq-theme", read);
+    return () => window.removeEventListener("wq-theme", read);
   }, []);
   useEffect(() => {
     if (!open) return;
@@ -45,6 +48,7 @@ export default function FloatingMenu({ isAdmin, signedIn }: { isAdmin: boolean; 
     else document.documentElement.setAttribute("data-theme", "dark");
     try { localStorage.setItem("watheq_theme", isDark ? "light" : "dark"); } catch { /* */ }
     setDark(!isDark);
+    window.dispatchEvent(new Event("wq-theme"));
     setOpen(false);
   }
 
@@ -54,7 +58,7 @@ export default function FloatingMenu({ isAdmin, signedIn }: { isAdmin: boolean; 
     { label: "مساعدة", icon: "note" as IconName,
       run: () => { window.dispatchEvent(new CustomEvent("watheq:help")); setOpen(false); } },
     ...(signedIn ? [{ label: "المستشار الذكي", icon: "chart" as IconName, href: "/dashboard/advisor" }] : []),
-    { label: dark ? "الوضع النهاري" : "الوضع الليلي", icon: dark ? "check" : "shield", run: toggleTheme },
+    { label: dark ? "الوضع النهاري" : "الوضع الليلي", icon: (dark ? "sun" : "moon") as IconName, run: toggleTheme },
     ...(isAdmin ? [{ label: "لوحة الإدارة", icon: "key" as IconName, href: "/admin" }] : []),
   ];
 

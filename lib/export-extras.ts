@@ -1,3 +1,4 @@
+import { unitTitle } from "./domain";
 // ============================================================
 // وثيق — مساعدات التصدير (24 نوفمبر 2026)
 // دوال صافية لتُختبر: وقت الرياض، فرق «قبل ← بعد» لتعديل الدفعة، ومسار الصورة داخل ZIP.
@@ -62,7 +63,7 @@ export const AUDIT_TABLE_AR: Record<string, string> = {
 export function auditSubject(a: { old_row?: any; new_row?: any }, propName: Record<string, string> = {}): string {
   const r = { ...(a.old_row || {}), ...(a.new_row || {}) };
   const parts = [
-    r.property_id && propName[r.property_id], r.unit ? `وحدة ${r.unit}` : "", r.name || r.tenant_name || r.payer_name || r.title || r.customer_name || "",
+    r.property_id && propName[r.property_id], r.unit ? `${unitTitle("وحدة", r.unit, "plain")}` : "", r.name || r.tenant_name || r.payer_name || r.title || r.customer_name || "",
     r.receipt_no || r.voucher_no || r.doc_no || r.code || "", r.amount != null && r.amount !== "" ? `${Number(r.amount).toLocaleString("en-US")} ريال` : "",
     !r.name && r.text ? String(r.text).slice(0, 60) : "",
   ].filter(Boolean);

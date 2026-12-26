@@ -166,6 +166,9 @@ html[data-theme="dark"] [class*="border-[#F2DCA4]"] { border-color: #5A4520 !imp
 html[data-theme="dark"] [class*="border-[#B7DFC7]"] { border-color: #1E5641 !important; }
 html[data-theme="dark"] [class*="border-[#EBD9AA]"] { border-color: #55441F !important; }
 
+/* (26 ديسمبر 2026) نص ذهبي على خلفية فاتحة كان 3.4:1 — يُقرأ بصعوبة. ليلًا يبقى الذهبي الفاتح */
+html:not([data-theme="dark"]) .text-gold { color: #8A5A11; }
+
 /* ── زرّ تبديل الوضع ── */
 .wq-theme-btn {
   display: inline-flex; align-items: center; gap: 7px;

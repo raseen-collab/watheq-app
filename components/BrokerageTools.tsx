@@ -16,7 +16,7 @@ import {
 } from "@/lib/listings";
 
 const Box = ({ children, onClose, label }: { children: React.ReactNode; onClose: () => void; label: string }) => (
-  <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
+  <div data-wq-modal className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
     <div role="dialog" aria-modal="true" aria-label={label} className="w-full max-w-lg bg-white rounded-2xl border border-line shadow-xl p-5 max-h-[90vh] overflow-y-auto"
       onClick={(e) => e.stopPropagation()}>{children}</div>
   </div>

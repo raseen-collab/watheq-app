@@ -7,6 +7,7 @@
 // على المالك والفترة والتصنيف، وتفصل ما يتحمّله المالك عمّا على المكتب.
 // ============================================================
 
+import { unitTitle } from "@/lib/domain";
 import { useEffect, useMemo, useState } from "react";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { createClient } from "@/lib/supabase-client";
@@ -108,7 +109,7 @@ export default function ExpensesOverview({ properties, issuer, onClose }: {
   })();
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 grid place-items-center p-2 sm:p-3" onClick={onClose}>
+    <div data-wq-modal className="fixed inset-0 z-50 bg-black/45 grid place-items-center p-2 sm:p-3" onClick={onClose}>
       <div className="bg-paper rounded-2xl border border-line w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="bg-deep text-[#EAF1EE] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 shrink-0">
           <div>
@@ -116,7 +117,7 @@ export default function ExpensesOverview({ properties, issuer, onClose }: {
             {/* السطر الشارح يزاحم زرّ الإغلاق على الجوال */}
             <div className="text-[11px] opacity-75 hidden sm:block">كل العقارات · فلترة بالمالك والفترة والتصنيف · جاهزة للطباعة</div>
           </div>
-          <button className="text-sm opacity-80 hover:opacity-100 shrink-0 px-2 py-1" onClick={onClose} aria-label="إغلاق">✕</button>
+          <button className="text-sm opacity-95 hover:opacity-100 shrink-0 px-2 py-1" onClick={onClose} aria-label="إغلاق">✕</button>
         </div>
 
         {/* الفلاتر */}
@@ -203,7 +204,7 @@ export default function ExpensesOverview({ properties, issuer, onClose }: {
                     {shown.slice(0, 300).map((r) => (
                       <tr key={r.id} className="border-t border-line">
                         <td className="px-3 py-1.5 whitespace-nowrap tabular-nums">{r.spent_on}</td>
-                        <td className="px-3 py-1.5">{r.property_name}{r.unit ? <span className="text-[11px] text-muted"> · وحدة {r.unit}</span> : null}</td>
+                        <td className="px-3 py-1.5">{r.property_name}{r.unit ? <span className="text-[11px] text-muted"> · {unitTitle("وحدة", r.unit, "plain")}</span> : null}</td>
                         <td className="px-3 py-1.5">{catLabel(r.category)}</td>
                         <td className="px-3 py-1.5 text-muted">{r.vendor || "—"}{r.invoice_no ? <div className="text-[10px]" dir="ltr">{r.invoice_no}</div> : null}</td>
                         <td className="px-3 py-1.5 text-left font-semibold tabular-nums">{sar(r.amount)}</td>

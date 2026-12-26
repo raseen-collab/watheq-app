@@ -89,19 +89,19 @@ export default function DateField({ value, onChange, id, relative }: {
       </div>
 
       {cal === "g" ? (
-        <input id={id} className="fld" type="date" value={value || ""} onChange={(e) => onChange(e.target.value, "g")} />
+        <input id={id} aria-label="التاريخ" className="fld" type="date" value={value || ""} onChange={(e) => onChange(e.target.value, "g")} />
       ) : (
-        <div className="grid grid-cols-3 gap-2">
-          <input className="fld" inputMode="numeric" placeholder="اليوم" value={hd}
+        <div className="grid grid-cols-[3.2rem_minmax(6.5rem,1fr)_4.4rem] gap-1.5">
+          <input className="fld !px-2 text-center" inputMode="numeric" placeholder="اليوم" aria-label="اليوم الهجري" value={hd}
             onChange={(e) => pushHijri(hy, hm, latinDigits(e.target.value).replace(/\D/g, "").slice(0, 2))} />
-          <select className="fld" value={hm} onChange={(e) => pushHijri(hy, e.target.value, hd)}>
+          <select className="fld !px-2" aria-label="الشهر الهجري" value={hm} onChange={(e) => pushHijri(hy, e.target.value, hd)}>
             <option value="">الشهر</option>
             {/* الرقم مع الاسم: المكتب يكتب في عقده «1448/2/18» ويعرف أن 2 هو
                 الشهر الثاني، لكنه قد لا يعرف أن اسمه «صفر» فيختار «محرم» —
                 خطأ شهر كامل في بداية العقد. الرقم يزيل اللبس. */}
             {MONTHS.map((n, i) => <option key={n} value={i + 1}>{i + 1} — {n}</option>)}
           </select>
-          <input className="fld" inputMode="numeric" placeholder="السنة" value={hy}
+          <input className="fld !px-2 text-center" inputMode="numeric" placeholder="السنة" aria-label="السنة الهجرية" value={hy}
             onChange={(e) => pushHijri(latinDigits(e.target.value).replace(/\D/g, "").slice(0, 4), hm, hd)} />
         </div>
       )}
@@ -119,7 +119,7 @@ export default function DateField({ value, onChange, id, relative }: {
           {value
             ? <>{value && relative?.warn ? "⚠️ " : ""}{cal === "g" ? `${gregorianAr(value)} · الموافق ${hijriText(value)}` : `= ${gregorianAr(value)}`}
                 {relative?.from && dateDistanceAr(relative.from, value, relative.what) ? ` · ${dateDistanceAr(relative.from, value, relative.what)}` : ""}</>
-            : (cal === "h" && (hd || hm || hy) ? "أكمل اليوم والشهر والسنة" : "—")}
+            : (cal === "h" && (hd || hm || hy) ? "أكمل اليوم والشهر والسنة" : "")}
         </p>
       )}
     </div>
