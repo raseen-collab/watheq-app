@@ -2,18 +2,33 @@
 @tailwind components;
 @tailwind utilities;
 
+/* الخط من موقعنا — نفس قواعد lib/font.ts */
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 400; font-display: swap; src: url(/fonts/plex-1/arabic-400.woff2) format("woff2"); unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 500; font-display: swap; src: url(/fonts/plex-1/arabic-500.woff2) format("woff2"); unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 600; font-display: swap; src: url(/fonts/plex-1/arabic-600.woff2) format("woff2"); unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 700; font-display: swap; src: url(/fonts/plex-1/arabic-700.woff2) format("woff2"); unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 400; font-display: swap; src: url(/fonts/plex-1/latin-400.woff2) format("woff2"); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122, U+2212; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 500; font-display: swap; src: url(/fonts/plex-1/latin-500.woff2) format("woff2"); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122, U+2212; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 600; font-display: swap; src: url(/fonts/plex-1/latin-600.woff2) format("woff2"); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122, U+2212; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 700; font-display: swap; src: url(/fonts/plex-1/latin-700.woff2) format("woff2"); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122, U+2212; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 400; font-display: swap; src: url(/fonts/plex-1/extra-400.woff2) format("woff2"); unicode-range: U+2190-2199, U+2260, U+2264-2265, U+2713; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 500; font-display: swap; src: url(/fonts/plex-1/extra-500.woff2) format("woff2"); unicode-range: U+2190-2199, U+2260, U+2264-2265, U+2713; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 600; font-display: swap; src: url(/fonts/plex-1/extra-600.woff2) format("woff2"); unicode-range: U+2190-2199, U+2260, U+2264-2265, U+2713; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 700; font-display: swap; src: url(/fonts/plex-1/extra-700.woff2) format("woff2"); unicode-range: U+2190-2199, U+2260, U+2264-2265, U+2713; }
+
 :root { color-scheme: light; }
 html, body { padding: 0; margin: 0; }
 body {
-  font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
-  background: #FBF8F1;
+  /* أجهزة أبل بخطها (SF Arabic)، وغيرها بـPlex */
+  font-family: -apple-system, BlinkMacSystemFont, "IBM Plex Sans Arabic", system-ui, sans-serif;
+  background: #F2F1ED;
   color: #0B211F;
   -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
 
 /* أنماط قابلة لإعادة الاستخدام */
-.btn { display:inline-flex; align-items:center; gap:.5rem; font-weight:600; padding:.55rem 1rem; border-radius:.6rem; transition:all .15s ease; }
+.btn { display:inline-flex; align-items:center; gap:.5rem; font-weight:600; padding:.55rem 1rem; border-radius:12px; transition:all .15s ease; }
 /* (التقييم العاشر) الزر المعطّل كان يبدو مفعّلًا (تسجيل الدفعة الذهبي بلا مبلغ) */
 .btn:disabled { opacity:.5; cursor:not-allowed; }
 /* (التقييم العاشر F6) حلقة تركيز ظاهرة على الأزرار الداكنة — الافتراضية 1px داكنة تختفي على الأخضر */
@@ -22,11 +37,11 @@ body {
 .btn-primary:hover { background:#0A2C2A; }
 .btn-gold { background:#B8791F; color:#fff; }
 .btn-gold:hover { background:#8a5a11; }
-.btn-ghost { background:#fff; color:#0E3A37; border:1px solid #E4DDCD; }
-.btn-ghost:hover { background:#F3EEE2; }
+.btn-ghost { background:#fff; color:#0E3A37; border:1px solid #DDDBD3; }
+.btn-ghost:hover { background:#EAE8E2; }
 .btn-wa { background:#1FA855; color:#fff; }
 .btn-wa:hover { background:#18944a; }
-.fld { background:#FBF8F1; border:1px solid #E4DDCD; border-radius:.5rem; padding:.55rem .7rem; font-size:.9rem; width:100%; color:#0B211F; }
+.fld { background:#F7F6F3; border:1px solid #DDDBD3; border-radius:12px; padding:.55rem .7rem; font-size:.9rem; width:100%; color:#0B211F; }
 .fld:focus { outline:2px solid #E7C877; outline-offset:1px; }
 /* ══════════════════════════════════════════════════════════
    وثيق — الوضع الليلي للوحات التحكّم

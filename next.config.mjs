@@ -25,6 +25,8 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
+      /* الخط: يُحفظ سنة، ويُقرأ من مستند محفوظ خارج الموقع */
+      { source: "/fonts/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }, { key: "Access-Control-Allow-Origin", value: "*" }] },
       /* رابط المالك: لا يُرسل عنوانه لأي موقع آخر أبدًا */
       { source: "/r/:token*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
       /* رابط المعروض للزبون (v78): نفس الحماية */

@@ -16,6 +16,7 @@ import { summarize as custodySummarize, spendLabel as custodySpendLabel, METHOD_
 import { sellerOf, isTaxInvoice, isValidVatNo, zatcaTlvBase64, qrTimestamp, isStandardKind, PAYMENT_MEANS, PAYMENT_MEANS_EN, type Seller, type InvoiceSnap } from "./einvoice";
 import { feeInvoiceCalc, feeInvoiceExplain, feePeriodLabel, FEE_PAYMENT_MEANS, FEE_PAYMENT_MEANS_EN } from "./fee-invoice";
 import { enDate, methodEn, freqEn, unitWordEn, propertyTypeEn, usageEn, periodLabelEn, riyalsInWordsEn, receiptStatementEn, instalmentsEn } from "./docEn";
+import { fontFaces, FONT_ORIGIN } from "./font";
 
 const sar = (n: number) => {
   const v = Number(n) || 0;
@@ -331,8 +332,8 @@ const newNonce = (): string => {
   }
 };
 export const docCsp = (nonce: string) =>
-  `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline' https://fonts.googleapis.com; ` +
-  `img-src data: blob:; font-src data: https://fonts.gstatic.com; form-action 'self'; base-uri 'none'`;
+  `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; ` +
+  `img-src data: blob:; font-src data: ${FONT_ORIGIN}; form-action 'self'; base-uri 'none'`;
 
 /**
  * (18 نوفمبر 2026 — طلب مكتب «الأولى») نسخة إنجليزية داخل المستند نفسه: زرّ «English» في
@@ -352,6 +353,7 @@ const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <style>
+  ${fontFaces()}
   @page{size:A4;margin:14mm}
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{max-width:100%;overflow-x:hidden}
@@ -462,8 +464,6 @@ ${mark === "wm" ? `<div class="trialbar">
   انتهت فترة التجربة المجانية ولم يُفعَّل اشتراك، لذا تخرج المستندات بعلامة «نسخة تجريبية».
   لإصدار نسخة نهائية بلا علامة: فعّل اشتراكك عبر watheqdocs@gmail.com
 </div>` : ""}
-${/* (26 ديسمبر 2026) الخط في آخر الصفحة: في أعلاها كان يوقف كل ما بعد أزرار الطباعة حتى يصل من قوقل —
-  شبكة بطيئة = مستند أبيض. الآن يظهر المحتوى فورًا والخط يلحقه */ ""}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
 </body></html>`;
 
 /** إعدادات الضريبة الخاصة بالعقار */
