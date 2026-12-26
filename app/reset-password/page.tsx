@@ -7,6 +7,7 @@
  *  - بلا جلسة: لا نعرض النموذج أصلًا، بل رسالة «الرابط منتهٍ» وطريق العودة.
  *  - بجلسة: حقلا كلمة المرور والتأكيد → updateUser → دخول مباشر للوحة.
  */
+import { Logo } from "@/components/Logo";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase-client";
 
@@ -58,10 +59,9 @@ export default function ResetPasswordPage() {
     <div className="min-h-screen grid place-items-center p-4 bg-paper">
       <div className="w-full max-w-md bg-white border border-line rounded-2xl shadow-lg p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-lg bg-deep grid place-items-center text-goldSoft font-bold font-display">و</div>
           <div>
-            <div className="font-bold font-display text-deep text-lg">وثيق</div>
-            <div className="text-xs text-muted">تعيين كلمة مرور جديدة</div>
+            <Logo height={38} />
+            <div className="text-xs text-muted mt-1.5">تعيين كلمة مرور جديدة</div>
           </div>
         </div>
 

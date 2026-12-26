@@ -40,7 +40,7 @@ ok("الختم أول حرف من الاسم بعد «مكتب» لا «م»",
    /<div class="seal">ت<\/div>/.test(ownerDoc),
    (ownerDoc.match(/<div class="seal">.<\/div>/) || [])[0]);
 ok("لم تعد «وثيق» عنوان الترويسة",
-   !/<div class="t">وثيق<\/div>/.test(ownerDoc));
+   !/<div class="t">وثيق<\/div>|aria-label="وثيق"/.test(ownerDoc));
 ok("كشف المستأجر يحمل الترويسة نفسها",
    /<div class="t">مكتب تميز التطوير للعقارات<\/div>/.test(tenantDoc));
 
@@ -53,7 +53,7 @@ ok("سطر إخلاء المسؤولية باقٍ (يحمي الطرفين)",
 
 /* ═══ 3) مكتب بلا اسم: لا يخرج مستند بلا هوية ═══ */
 const anon = D.ownerReportHTML({ ...prop, tenants: [tenant] }, period, [], NO_NAME, {}, "full");
-ok("بلا اسم مكتب تعود ترويسة وثيق", /<div class="t">وثيق<\/div>/.test(anon));
+ok("بلا اسم مكتب تعود ترويسة وثيق", /aria-label="وثيق"/.test(anon));
 ok("وبلا اسم يعود التذييل الأصلي", /FL-763162251/.test(anon));
 
 /* ═══ 4) فاتورة اشتراك وثيق مستثناة — مُصدِرها وثيق فعلًا ═══ */
@@ -62,7 +62,7 @@ const sub = D.subscriptionInvoiceHTML({
   plan_label: "باقة المكتب", months: 12, amount: 1990,
   from_date: "2026-10-01", to_date: "2027-09-30",
 });
-ok("فاتورة الاشتراك تبقى باسم وثيق", /<div class="t">وثيق<\/div>/.test(sub));
+ok("فاتورة الاشتراك تبقى باسم وثيق", /aria-label="وثيق"/.test(sub));
 ok("وفيها رقم وثيقة العمل الحر", /FL-763162251/.test(sub));
 
 /* ═══ 5) منطق العلامة لم يتغيّر: التجربة سطر، والمنتهية علامة مائية ═══ */

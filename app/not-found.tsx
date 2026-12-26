@@ -1,3 +1,4 @@
+import { LogoTile } from "@/components/Logo";
 import Link from "next/link";
 
 export const metadata = { title: "الصفحة غير موجودة — وثيق" };
@@ -13,7 +14,7 @@ export default function NotFound() {
   return (
     <main className="min-h-screen bg-paper grid place-items-center p-6" dir="rtl">
       <div className="w-full max-w-md text-center">
-        <div className="w-14 h-14 rounded-2xl bg-deep grid place-items-center text-goldSoft font-display font-bold text-2xl mx-auto mb-5">و</div>
+        <LogoTile size={60} className="mb-5" />
         <h1 className="font-display font-bold text-deep text-2xl mb-2">الصفحة غير موجودة</h1>
         <p className="text-sm text-muted leading-relaxed mb-6">
           الرابط الذي فتحته لم يعد موجودًا أو كُتب خطأً. بياناتك سليمة ولم يتغيّر منها شيء.

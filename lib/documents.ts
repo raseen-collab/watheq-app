@@ -1,3 +1,4 @@
+import { logoSvg, LOGO_GOLD_SOFT } from "./logo";
 import { contractState, buildSchedule, freqLabel, splitVat, settleDeposit, vacancyDays, isVacant, unitVatApplies, expectedNext12, lastInstallmentOf, paidValue } from "./contracts";
 import { complianceState, brokerageEnd, expectedCommission, UI_LEGAL, LEGAL_DISCLAIMER, DEFAULT_COMMISSION_PCT, type ComplianceItem } from "./compliance";
 import { KIND_META as L_KIND, OFFER_LABEL, STATUS_META, freshness, pricePerMeter, shortDesc, sortListings, summarize, STALE_DAYS, type Listing } from "./listings";
@@ -750,7 +751,7 @@ const header = (docTitle: string, docNo: string, issuer?: Issuer | null, date?: 
   const seal = name ? (name.replace(/^(مكتب|شركة|مؤسسة|وكالة)\s+/, "").trim()[0] || name[0]) : "و";
   return `${name ? brandCss(issuer) : ""}
 <div class="hd">
-  <div class="lg">${name ? brandMark(issuer, seal) : `<div class="seal">${escH(seal)}</div>`}<div><div class="t">${escH(name || "وثيق")}</div></div></div>
+  <div class="lg">${name ? `${brandMark(issuer, seal)}<div><div class="t">${escH(name)}</div></div>` : logoSvg(46, "#FFFFFF", LOGO_GOLD_SOFT)}</div>
   <div class="meta">${docTitle}<b>${docNo}</b>التاريخ: ${arDate(date || today())}</div>
 </div>`;
 };
@@ -789,7 +790,7 @@ const headerEn = (docTitle: string, docNo: string, issuer?: Issuer | null, date?
   const seal = name ? (name.replace(/^(مكتب|شركة|مؤسسة|وكالة)\s+/, "").trim()[0] || name[0]) : "W";
   return `${name ? brandCss(issuer) : ""}
 <div class="hd">
-  <div class="lg">${name ? brandMark(issuer, seal) : `<div class="seal">${escH(seal)}</div>`}<div><div class="t">${escH(name || "Watheq")}</div></div></div>
+  <div class="lg">${name ? `${brandMark(issuer, seal)}<div><div class="t">${escH(name)}</div></div>` : logoSvg(46, "#FFFFFF", LOGO_GOLD_SOFT)}</div>
   <div class="meta">${docTitle}<b dir="auto">${docNo}</b>Date: ${enDate(date || today())}</div>
 </div>`;
 };
