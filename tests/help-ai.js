@@ -31,6 +31,19 @@ for (const e of K.KB) { const w = A.checkAnswer({ kind: "answer", entries: [e], 
 const h = A.expertMessages("طيب وللجوال؟", [1, 2, 3, 4, 5].map((i) => ({ q: `س${i}`, a: `ج${i}` })));
 ck("آخر ثلاث جولات ثم السؤال", h.length === 7 && h[0].content === "س3" && h[6].role === "user");
 ck("جولة ناقصة تُهمل", A.expertMessages("س", [{ q: "x", a: "" }, null]).length === 1);
+// ثلاثة تحسينات من اختبار 250 سؤالًا
+ck("سؤال توضيحي بلا مصدر يمرّ", A.checkAnswer(mk("وش تبي تعدّل؟ دفعة ولا بيانات وحدة؟", null)) === null);
+ck("سؤال فيه زر بلا مصدر يُرفض", A.checkAnswer(mk("هل ضغطت «المصروفات»؟", null)) === "no-source");
+ck("«أسبوعين» تسمح بـ14", A.checkAnswer(mk("اكتب 14 في الخانة.", "s-3"), "قبل الانتهاء بأسبوعين") === null);
+ck("مثال رقم السند ليس معلومة", A.checkAnswer(mk("مثل RC-00001 ثم RC-00002.", "d-receipt")) === null);
+ck("ذكر الدليل يُرفض", A.checkAnswer(mk("الدليل ما يذكر هذا.")) === "leak");
+(async () => { const good = "KIND: answer\nIDS: e-1\n\nافتح «المصروفات»."; let calls = [];
+  const run = async (...rs) => { calls = []; return A.askExpert(async (m) => { calls.push(m); return rs.length ? rs.shift() : null; }, "س", []); };
+  let z = await run({ raw: good }); if (z.why || z.tries !== 1 || calls.length !== 1) { console.log("❌ جواب سليم لا يُعاد"); process.exitCode = 1; }
+  z = await run({ raw: "افتح «المصروفات»." }, { raw: good }); if (z.why || z.tries !== 2 || calls[1].length !== 3) { console.log("❌ شكل ناقص يُعاد مرة"); process.exitCode = 1; }
+  z = await run({ raw: good.replace("المصروفات", "زر وهمي") }, { raw: "بلا شكل" }); if (!z.why || !z.x) { console.log("❌ فشل الثانية يُبقي سبب الرفض"); process.exitCode = 1; }
+  z = await run({ raw: "بلا شكل" }); if (z.x) { console.log("❌ لا جواب بلا شكل"); process.exitCode = 1; }
+  z = await run(); if (z !== null) { console.log("❌ تعذّر الاتصال"); process.exitCode = 1; } })();
 // القائمة والبديل
 ck("كل سؤال مقترح مدخل مكتوب", K.SUGGESTED.every((q) => K.exactEntry(q)), K.SUGGESTED.filter((q) => !K.exactEntry(q)).join());
 ck("سؤال المستخدم ليس مدخلًا حرفيًّا", K.exactEntry("كيف أعدل مصروف") === null);
