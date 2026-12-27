@@ -5,7 +5,10 @@
 export const MAX_ENTRY = 50_000_000;
 
 /** يوم بعد n يومًا من تاريخ ISO */
-export const addDaysISO = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+export const addDaysISO = (iso: string, n: number) => {
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  return new Date((Number.isNaN(t) ? Date.now() : t) + n * 86_400_000).toISOString().slice(0, 10);
+};
 
 export function expenseInputError(x: { amount?: unknown; spent_on?: string | null; status?: string | null }, todayISO: string): string | null {
   if (Number(x.amount) > MAX_ENTRY) return "المبلغ أكبر من المعقول — راجع الأصفار.";

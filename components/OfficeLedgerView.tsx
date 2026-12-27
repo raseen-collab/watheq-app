@@ -1,4 +1,5 @@
 "use client";
+import { expenseInputError } from "@/lib/input-limits";
 import PropertySelect from "@/components/PropertySelect";
 import MonthField from "@/components/MonthField";
 import { wqConfirm } from "@/lib/confirm";
@@ -442,7 +443,8 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
     amount: initial?.amount ?? "", entry_on: initial?.entry_on || today(), property_id: initial?.property_id || "",
     unit: initial?.unit || "", party: initial?.party || "", note: initial?.note || "", reference: initial?.reference || "",
   });
-  const ready = Number(d.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(d.entry_on);
+  const wrong = expenseInputError({ amount: d.amount, spent_on: d.entry_on }, today())?.replace(/ — إن لم يُدفع.*$/, " — صحّح التاريخ.");
+  const ready = Number(d.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(d.entry_on) && !wrong;
   return (
     <div className="card p-4 border-gold bg-[#FBF1DF] space-y-3 print:hidden">
       <div className="font-semibold">{editing ? "تعديل قيد — " : ""}{kind === "income" ? "دخل للمكتب" : "مصروف على المكتب"}</div>
@@ -485,6 +487,7 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
         <TransferNote value={d.note || ""} max={LEDGER_NOTE_MAX} onChange={(v) => setD((x: any) => ({ ...x, note: v }))}
           refValue={d.reference} onRef={(r) => setD((x: any) => ({ ...x, reference: r }))}
           placeholder={kind === "income" ? "سعي تأجير شقة 3 — أو الصق رسالة التحويل كاملة" : "إيجار المكتب — نوفمبر — أو الصق رسالة التحويل كاملة"} /></label>
+      {wrong && <p role="alert" className="text-xs font-semibold text-late">{wrong}</p>}
       <div className="flex gap-2 justify-end">
         <button className="btn btn-ghost text-sm" onClick={onCancel} disabled={busy}>إلغاء</button>
         <button className="btn btn-gold text-sm" disabled={!ready || busy} onClick={() => onSave({

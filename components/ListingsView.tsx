@@ -786,7 +786,9 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
   }
 
   const mapCheck = cleanMapUrl(d.map_url);
-  const ready = String(d.code || "").trim().length > 0 && mapCheck.ok;
+  const wrong = Number(d.price) < 0 || Number(d.price) > 1e11 ? "سعر المعروض غير صحيح — راجع الرقم."
+    : Number(d.area) < 0 || Number(d.area) > 1e9 ? "المساحة غير صحيحة — راجع الرقم." : null;
+  const ready = String(d.code || "").trim().length > 0 && mapCheck.ok && !wrong;
 
   function submit() {
     const num = (v: any) => (v === "" || v === null || v === undefined ? null : Number(v));
@@ -1008,6 +1010,7 @@ function ListingForm({ editing, all, brokerages, busy, onSave, onCancel, markete
           <input className="fld" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} />
         </F>
 
+        {wrong && <p role="alert" className="text-xs font-semibold text-late">{wrong}</p>}
         <div className="flex gap-2 justify-end pt-1">
           <button className="btn btn-ghost text-sm" onClick={onCancel} disabled={busy}>رجوع</button>
           <button className="btn btn-gold text-sm" onClick={submit} disabled={!ready || busy}>
