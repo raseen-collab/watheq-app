@@ -2,21 +2,20 @@
 // ============================================================
 // وثيق — مساعد الموقع
 //
-// يجيب من قاعدة معرفة مكتوبة ومتحقَّق منها — لا من نموذج يؤلّف.
-// وحين لا يجد، يقولها ويحوّل المستخدم إلى واتساب المكتب بدل أن يخمّن.
-//
-// البحث بالكلمات في المتصفح أولًا (فوري ومجاني). وحين لا يجد أو يجد مطابقة ضعيفة
-// (v100) يسأل /api/help-ai: نموذج «يطابق» السؤال بأي صيغة على مداخل القاعدة نفسها،
-// ويُعرض الجواب المكتوب حرفيًّا — النموذج لا يكتب للمستخدم شيئًا.
+// كل سؤال مكتوب يذهب إلى /api/help-ai مع ما سبق من المحادثة: يكتب جوابًا على قدر
+// السؤال من دليل lib/help-kb وحده، ويُفحص قبل عرضه. وتحت الجواب «الشرح الكامل» وهو
+// المدخل المكتوب حرفيًّا. السؤال المختار من القائمة يُعرض شرحه مباشرة بلا نموذج.
+// وإن تعذّر النموذج: بحث الكلمات في المتصفح (searchKB). وما لا يعرفه يقوله ويحوّله للدعم.
 // ============================================================
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { searchKB, SUGGESTED, KB, CATEGORIES, type HelpEntry } from "@/lib/help-kb";
-import { needsAI } from "@/lib/help-ai";
+import { searchKB, exactEntry, SUGGESTED, KB, CATEGORIES, type HelpEntry } from "@/lib/help-kb";
 import { openExternal, WATHEQ_WA } from "@/lib/utils";
 
 /* rated: تقييم المستخدم للجواب (6 نوفمبر 2026) — «وجد جوابًا» لا يعني «أفاد» */
-type Msg = { who: "user" | "bot"; text: string; entries?: HelpEntry[]; noAnswer?: boolean; q?: string; rated?: "up" | "down" };
+type Kind = "answer" | "account" | "general" | "none";
+/* ai: جواب مكتوب للسؤال نفسه، وentries شرحه الكامل المطويّ تحته */
+type Msg = { who: "user" | "bot"; text: string; entries?: HelpEntry[]; ai?: Kind; noAnswer?: boolean; q?: string; rated?: "up" | "down" };
 /* (v130) محادثة الدعم الفني داخل الموقع — نفس موظف الدعم الآلي ومراجعه */
 type SupMsg = { id: string; mine: boolean; text: string; by?: string; at: string };
 
@@ -122,39 +121,47 @@ export default function HelpAssistant() {
   const reply = (t: string, entries: HelpEntry[]): Msg =>
     entries.length ? { who: "bot", text: "", entries, q: t } : { who: "bot", noAnswer: true, text: NO_ANSWER };
 
-  /** (v100) مطابقة بالنموذج — يعيد مداخل من القاعدة أو null إن تعذّر (فنرجع للكلمات) */
-  async function aiMatch(t: string): Promise<HelpEntry[] | null> {
+  type Expert = { kind: Kind; text: string; entries: HelpEntry[] };
+  /** جواب الخبير من الدليل، أو null إن تعذّر (فنرجع للكلمات) */
+  async function askExpert(t: string): Promise<Expert | null> {
+    /* آخر ثلاث جولات: «ما لقيت الزر» و«طيب وللجوال؟» تُفهم مما قبلها */
+    const history: { q: string; a: string }[] = [];
+    msgs.forEach((m, i) => {
+      if (m.who !== "bot" || msgs[i - 1]?.who !== "user") return;
+      history.push({ q: msgs[i - 1].text, a: m.ai ? m.text : m.entries?.[0]?.a || m.text });
+    });
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 22000);
     try {
-      const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 9000);
       const r = await fetch("/api/help-ai", {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
-        body: JSON.stringify({ question: t, path: typeof location !== "undefined" ? location.pathname : null }),
+        body: JSON.stringify({ question: t, history: history.slice(-3), path: typeof location !== "undefined" ? location.pathname : null }),
       });
-      clearTimeout(timer);
       const j = await r.json().catch(() => null);
-      if (!j?.ok || j.error || j.capped || j.limited || j.off) return null;
+      if (!j?.ok || !j.kind) return null;
       const byId = new Map(KB.map((e) => [e.id, e]));
-      return (j.ids || []).map((id: string) => byId.get(id)).filter(Boolean) as HelpEntry[];
-    } catch { return null; }
+      return { kind: j.kind, text: String(j.text || ""), entries: (j.ids || []).map((id: string) => byId.get(id)).filter(Boolean) as HelpEntry[] };
+    } catch { return null; } finally { clearTimeout(timer); }
   }
 
   async function ask(text: string) {
     const t = text.trim();
     if (!t || thinking) return;
-    const hits = searchKB(t, 3);
     setQ(""); setBrowse(false);
-    if (!needsAI(hits)) {
-      log(t, hits);
-      setMsgs((m) => [...m, { who: "user", text: t }, reply(t, hits.map((h) => h.entry))]);
+    const exact = exactEntry(t);
+    if (exact) {
+      log(t, [{ entry: exact, score: 10 }]);
+      setMsgs((m) => [...m, { who: "user", text: t }, reply(t, [exact])]);
       return;
     }
     setMsgs((m) => [...m, { who: "user", text: t }]);
     setThinking(true);
-    const ai = await aiMatch(t);
+    const x = await askExpert(t);
     setThinking(false);
-    if (ai === null) log(t, hits);            // تعذّر النموذج: نسجّل نتيجة الكلمات (والخادم لم يسجّل)
-    const entries = ai && ai.length ? ai : hits.map((h) => h.entry);
-    setMsgs((m) => [...m, reply(t, entries)]);
+    if (x?.text) { setMsgs((m) => [...m, { who: "bot", text: x.text, ai: x.kind, entries: x.entries, q: t }]); return; }
+    if (x) { setMsgs((m) => [...m, reply(t, x.entries)]); return; }   // لم يجتز الفحص: الشرح المكتوب حرفيًّا
+    const hits = searchKB(t, 3);
+    log(t, hits);                             // تعذّر النموذج: الخادم لم يسجّل
+    setMsgs((m) => [...m, reply(t, hits.map((h) => h.entry))]);
   }
 
   /** «أفاد / ما أفاد» — يُسجَّل مرة لكل جواب، ولا ينتظره المستخدم */
@@ -219,7 +226,7 @@ export default function HelpAssistant() {
 
       <div className="flex border-b border-line text-xs font-semibold shrink-0" role="tablist">
         <button role="tab" aria-selected={view === "help"} onClick={() => setView("help")}
-          className={`flex-1 py-2.5 min-h-[44px] ${view === "help" ? "text-deep border-b-2 border-gold" : "text-muted"}`}>📖 الأسئلة الشائعة</button>
+          className={`flex-1 py-2.5 min-h-[44px] ${view === "help" ? "text-deep border-b-2 border-gold" : "text-muted"}`}>💬 اسأل المساعد</button>
         <button role="tab" aria-selected={view === "support"} onClick={() => openSupport()}
           className={`flex-1 py-2.5 min-h-[44px] ${view === "support" ? "text-deep border-b-2 border-gold" : "text-muted"}`}>🛟 اسأل الدعم الفني</button>
       </div>
@@ -273,7 +280,7 @@ export default function HelpAssistant() {
         {!msgs.length && !browse && (
           <>
             <p className="text-sm text-ink leading-relaxed">
-              أهلًا. اسألني بلغتك العادية — مثل «سجّلت دفعة غلط» أو «وش أرسل للمالك».
+              أهلًا. اسألني عن أي شيء في وثيق بلغتك العادية، مثل «المستأجر دفع نص الإيجار» أو «كيف أعدّل مصروف». وتقدر تكمّل السؤال إذا ما وضح الجواب.
             </p>
             <div className="space-y-1.5">
               {SUGGESTED.map((s) => (
@@ -316,14 +323,36 @@ export default function HelpAssistant() {
               </span>
             ) : (
               <div className="space-y-2">
-                {m.entries?.map((e, k) => (
+                {m.ai && (
+                  <div className="bg-paper border border-line rounded-xl p-3">
+                    <div className="text-[14px] text-ink leading-[1.9] whitespace-pre-line">{m.text}</div>
+                    {!!m.entries?.length && m.ai !== "none" && (
+                      <div className="mt-2.5 pt-1.5 border-t border-line/70">
+                        {m.entries.map((e) => (
+                          <details key={e.id} className="group">
+                            <summary className="cursor-pointer list-none min-h-[40px] flex items-center gap-1.5 text-[12.5px] font-semibold text-goldInk">
+                              <span aria-hidden className="transition group-open:-rotate-90">‹</span><span>{e.q}</span>
+                            </summary>
+                            <div className="text-[13px] text-ink leading-[1.9] whitespace-pre-line pb-2">{e.a}</div>
+                          </details>
+                        ))}
+                      </div>
+                    )}
+                    {m.ai !== "answer" && (
+                      m.ai === "general"
+                        ? <a href="/dashboard/advisor" className="btn btn-ghost text-xs w-full justify-center min-h-[44px] mt-2">🧠 افتح المستشار الذكي</a>
+                        : <button className="btn btn-gold text-xs w-full justify-center min-h-[44px] mt-2" onClick={() => openSupport(m.q || "")}>🛟 اسأل الدعم الفني</button>
+                    )}
+                  </div>
+                )}
+                {!m.ai && m.entries?.map((e, k) => (
                   <div key={e.id} className="bg-paper border border-line rounded-xl p-3">
                     {k > 0 && <div className="text-[10px] text-muted mb-1">وقد تقصد أيضًا:</div>}
                     <div className="font-semibold text-deep text-sm mb-1.5">{e.q}</div>
                     <div className="text-[13px] text-ink leading-[1.9] whitespace-pre-line">{e.a}</div>
                   </div>
                 ))}
-                {!!m.entries?.length && (
+                {(m.ai === "answer" || (!m.ai && !!m.entries?.length)) && (
                   <div className="flex items-center gap-2 text-[11px] text-muted ps-1">
                     {!m.rated ? (
                       <>
@@ -354,14 +383,14 @@ export default function HelpAssistant() {
             )}
           </div>
         ))}
-        {thinking && <div className="text-xs text-muted ps-1 animate-pulse" aria-live="polite">أدوّر لك على الجواب…</div>}
+        {thinking && <div className="text-xs text-muted ps-1 animate-pulse" aria-live="polite">أكتب لك الجواب…</div>}
         <div ref={endRef} />
       </div>
 
       <div className="border-t border-line p-2.5 shrink-0">
         <form onSubmit={(e) => { e.preventDefault(); ask(q); }} className="flex gap-2">
           <input className="fld text-sm flex-1" value={q} onChange={(e) => setQ(e.target.value)}
-            placeholder="اكتب سؤالك…" aria-label="سؤالك" />
+            placeholder={msgs.length ? "كمّل سؤالك…" : "اكتب سؤالك…"} maxLength={500} aria-label="سؤالك" />
           <button type="submit" className="btn btn-gold text-sm px-4" disabled={!q.trim() || thinking}>اسأل</button>
         </form>
         {msgs.length > 0 && (

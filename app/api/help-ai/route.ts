@@ -1,29 +1,35 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase-server";
 import { createClient as admin } from "@supabase/supabase-js";
-import { HELP_AI_SYSTEM, kbCatalog, parseIds, riyadhDayStartISO } from "@/lib/help-ai";
+import { EXPERT_SYSTEM, checkAnswer, expertMessages, kbGuide, parseExpert, riyadhDayStartISO, type Turn } from "@/lib/help-ai";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 20;
+export const maxDuration = 30;
 
 /**
- * (v100) مطابقة سؤال المساعد بالنموذج — يعيد أرقام مداخل من قاعدة المعرفة فقط.
+ * مساعد وثيق: يكتب الجواب من دليل lib/help-kb وحده، ويُفحص قبل عرضه (lib/help-ai).
  *
- * حدود التكلفة: معدّل لكل عنوان (8 أسئلة / 10 دقائق)، وسقف يومي للمنصة كلها
- * (HELP_AI_DAILY، افتراضيًّا 200). عند تجاوز أيٍّ منهما يعود المساعد للبحث بالكلمات
- * بصمت — لا خطأ أمام المستخدم. الفهرس مخزَّن مؤقتًا (prompt caching) فتكلفة السؤال صغيرة.
- * لا يُرسَل للنموذج إلا نص السؤال — لا بيانات حساب ولا وحدات ولا مستأجرين.
+ * يعيد: { ok, kind, text, ids } — وtext فارغ يعني أن الجواب لم يجتز الفحص، فتعرض
+ * الواجهة المداخل المكتوبة حرفيًّا. وعند أي تعذّر (off/capped/limited/error) تعود
+ * الواجهة للبحث بالكلمات بصمت.
+ *
+ * التكلفة: الدليل مخزَّن مؤقتًا (prompt caching)، ومعدّل لكل عنوان (20 سؤالًا/10 دقائق)،
+ * وسقف يومي للمنصة (HELP_AI_DAILY، افتراضيًّا 200).
+ * لا يُرسل للنموذج إلا نص المحادثة نفسها — لا بيانات حساب ولا وحدات ولا مستأجرين.
  */
 const RATE = new Map<string, { n: number; t: number }>();
-const WINDOW = 10 * 60_000, MAX = 8;
-const CATALOG = kbCatalog();
+const WINDOW = 10 * 60_000;
+const PREVIEW = process.env.VERCEL_ENV === "preview";   // نسخة الاختبار: لا تكتب في سجل الأسئلة
+const MAX = PREVIEW ? 200 : 20;
+const SYSTEM = EXPERT_SYSTEM + kbGuide();
 
 export async function POST(req: Request) {
-  const none = (extra: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ids: [], ...extra });
+  const none = (extra: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ids: [], text: "", ...extra });
   try {
     const body = await req.json().catch(() => null);
-    const question = String(body?.question || "").trim().slice(0, 300);
+    const question = String(body?.question || "").trim().slice(0, 500);
     if (question.length < 2) return NextResponse.json({ ok: false }, { status: 400 });
+    const history: Turn[] = Array.isArray(body?.history) ? body.history.slice(-3) : [];
 
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
     const now = Date.now(), cur = RATE.get(ip);
@@ -45,25 +51,30 @@ export async function POST(req: Request) {
     try { uid = (await createClient().auth.getUser()).data?.user?.id ?? null; } catch { /* زائر */ }
 
     const res = await fetch("https://api.anthropic.com/v1/messages", {
-      cache: "no-store", method: "POST",
+      cache: "no-store", method: "POST", signal: AbortSignal.timeout(20_000),
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
-        model: process.env.HELP_MODEL || "claude-haiku-4-5",
-        max_tokens: 40, temperature: 0,
-        system: [{ type: "text", text: HELP_AI_SYSTEM + CATALOG, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: `سؤال المستخدم: ${question}` }],
+        model: process.env.HELP_MODEL || "claude-haiku-5-5",
+        max_tokens: 1200,
+        system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+        messages: expertMessages(question, history),
       }),
     });
     if (!res.ok) { console.error("help-ai", res.status, (await res.text()).slice(0, 200)); return none({ error: true }); }
     const data = await res.json();
-    const text = (data?.content || []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join(" ");
-    const hits = parseIds(text);
+    const raw = (data?.content || []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("\n");
+    const x = parseExpert(raw);
+    if (!x) { console.error("help-ai: شكل غير متوقع"); return none({ error: true }); }
+    const why = checkAnswer(x, [question, ...history.map((h) => String(h?.q || ""))].join("\n"));
+    if (why) console.warn("help-ai: لم يجتز الفحص", why);
 
-    await db.from("help_queries").insert({
-      user_id: uid, question, answered: hits.length > 0, matched_id: hits[0]?.id || null, score: null, via: "ai",
+    if (!PREVIEW) await db.from("help_queries").insert({
+      user_id: uid, question: question.slice(0, 300), answered: x.kind === "answer" && x.entries.length > 0,
+      matched_id: x.entries[0]?.id || null, score: null, via: "ai",
       path: body?.path ? String(body.path).slice(0, 120) : null,
     });
-    return NextResponse.json({ ok: true, ids: hits.map((e) => e.id) });
+    return NextResponse.json({ ok: true, kind: x.kind, text: why ? "" : x.text, ids: x.entries.map((e) => e.id),
+      ...(PREVIEW ? { why, raw, usage: data?.usage } : {}) });
   } catch (e) {
     console.error("help-ai", e);
     return none({ error: true });
