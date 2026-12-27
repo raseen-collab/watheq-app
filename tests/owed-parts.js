@@ -24,5 +24,8 @@ for (const f of ["monthly", "quarterly", "semiannual", "yearly"]) for (const cal
 }
 ok(same, "مجموع الأجزاء = المتأخر المعتمد في كل الدورات والتقاويم");
 const v = fs.readFileSync(path.join(root, "components/PropertyView.tsx"), "utf8");
-ok(v.includes("بعد الحفظ يصير عليه") && v.includes("partialLandsOn(d, n)"), "نموذج التعديل يعرض النتيجة قبل الحفظ");
+ok(v.includes('partQ && !isAnswered("part", partSig)'), "تغيير «مسدَّد حتى» مع سداد جزئي لا يُحفظ بلا جواب");
+ok(/partChanged\) guard\("partial_amount", init\.partial_amount\)/.test(v), "الجزئي لا يُكتب فوق دفعة سجّلها زميل");
+/* الأجوبة الثلاثة لحالة الملحم 6: كان 3 مسدَّدة + 898، واختار الخامسة */
+ok(st(4)[1].amountDue === 902 && st(5, { partial_amount: 0 })[1].amountDue === 900 && st(5)[1].amountDue === 2, "ناقصة 902 · كاملة 900 · للشهر التالي 2");
 if (bad) process.exit(1);

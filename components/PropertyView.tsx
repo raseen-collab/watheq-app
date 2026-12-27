@@ -1577,8 +1577,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       const prev = active.tenants.find((x) => x.id === id);
       /* القيم التي فُتح بها النموذج (30 سبتمبر 2026) — أساس «هل غيّر الموظف العدّادات؟»
          وأساس حارس التزامن أدناه. بدونها: النموذج المفتوح دقائق يحمل نسخة قديمة. */
-      const init: { paid_periods: number | null; carried_debt: number | null } =
-        (d as any)._init || { paid_periods: prev?.paid_periods ?? null, carried_debt: (prev as any)?.carried_debt ?? null };
+      const init: { paid_periods: number | null; carried_debt: number | null; partial_amount?: number | null } =
+        (d as any)._init || { paid_periods: prev?.paid_periods ?? null, carried_debt: (prev as any)?.carried_debt ?? null, partial_amount: (prev as any)?.partial_amount ?? null };
       /* (17 ديسمبر 2026 — مكتب الأولى، محل م8) «🔑 تأجير جديد» يكتب عقدًا جديدًا لمستأجر جديد:
          عدّادات السابق (دفعاته ودورته وإيجاره) تُؤرشف معه ولا تخصّ الجديد. كانت حرّاس «تغيير
          دورة السداد» و«تغيير الإيجار» تقرأ دفعات السابق فتمنع الحفظ («4 دفعات بالدورة القديمة»). */
@@ -1720,6 +1720,10 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
          بالسجل ويجعل تقرير المالك يخالف حالة الوحدة. */
       const paidNew = Math.max(0, Math.floor(Number(d.paid_periods) || 0));
       const paidChanged = paidNew !== (Number(init.paid_periods) || 0);
+      /* (27 ديسمبر 2026) جواب «الجزئي لأي دفعة؟»: «الشهر مدفوع كامل» يُدخل الجزئي في المسدَّد، فلا ينتقل للشهر التالي */
+      const partNew = Math.max(0, Number(d.partial_amount) || 0);
+      const partAnswered = !!(d as any)._partAnswered;
+      const partChanged = partAnswered && !reletNew && Math.abs(partNew - (Number(init.partial_amount) || 0)) > 0.005;
       const carriedChanged = Math.abs((Number(payload.carried_debt) || 0) - (Number(init.carried_debt) || 0)) > 0.005;
       if (prev && paidChanged && !reletNew) {
         const recorded = await recordedCount();
@@ -1729,12 +1733,13 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         if (!isVacant(prev)) {
           const opts = { graceDays: Number(active.grace_days) || 0, ...windowsOf(active) };
           const before = contractState(prev, opts).amountDue || 0;
-          const after = contractState({ ...(prev as any), ...payload, paid_periods: paidNew } as any, opts).amountDue || 0;
+          const after = contractState({ ...(prev as any), ...payload, paid_periods: paidNew, ...(partChanged ? { partial_amount: partNew } : {}) } as any, opts).amountDue || 0;
           debtUp = after - before > 0.5;
           if (Math.abs(before - after) > 0.5) moneyLine = `ما على ${String(prev.name || "").trim() || "المستأجر"} الآن: ${sar(before)} ريال ← بعد الحفظ: ${sar(after)} ريال.\n\n`;
         }
         /* بلا دفعات مسجّلة لا نسأل إلا إذا ارتفع الدين: رفع «مسدَّد حتى» عند إدخال البيانات أول مرة لا يزعج */
-        if ((recorded > 0 || debtUp) && !(await wqConfirm(
+        /* أجاب عن الجزئي ورأى ما يصير عليه: لا نسأله مرة ثانية */
+        if (!partAnswered && (recorded > 0 || debtUp) && !(await wqConfirm(
           `تغيير «الدفعات المسدَّدة» من ${Number(init.paid_periods) || 0} إلى ${paidNew}؟\n\n`
           + moneyLine
           + (recorded > 0 ? `على هذه الوحدة ${paysAr(recorded)} في السجل.\n` : "")
@@ -1858,19 +1863,21 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       const { carried_debt: _cdNew, ...base } = payload as any;
       const full: any = { ...base,
         ...(paidChanged ? { paid_periods: paidNew } : {}),
+        ...(partChanged ? { partial_amount: partNew } : {}),
         ...(carriedChanged ? { carried_debt: _cdNew } : {}) };
       let upd: any = supabase.from("tenants").update(full).eq("id", id);
       const guard = (col: string, v: any) => { upd = v === null || v === undefined ? upd.is(col, null) : upd.eq(col, v); };
-      if (paidChanged) guard("paid_periods", init.paid_periods);
+      if (paidChanged || partChanged) guard("paid_periods", init.paid_periods);
+      if (paidChanged || partChanged) guard("partial_amount", init.partial_amount);
       if (carriedChanged) guard("carried_debt", init.carried_debt);
       const { data: _u2, error } = await upd.select("id");
       if (error) { console.error("Watheq save error:", error); return fail(friendlyError(error.message)); }
       if (!_u2 || _u2.length === 0) {
-        if (paidChanged || carriedChanged) {
+        if (paidChanged || partChanged || carriedChanged) {
           /* صفر صفوف مع حارس: إمّا تغيّر العدّاد في القاعدة، وإمّا الصلاحيات. نقرأ لنعرف */
           const { data: cur } = await supabase.from("tenants").select("*").eq("id", id).limit(1);
           const row = Array.isArray(cur) ? cur[0] : null;
-          if (row && (Number(row.paid_periods) !== Number(init.paid_periods ?? 0) || Math.abs((Number(row.carried_debt) || 0) - (Number(init.carried_debt) || 0)) > 0.005)) {
+          if (row && (Number(row.paid_periods) !== Number(init.paid_periods ?? 0) || Math.abs((Number(row.partial_amount) || 0) - (Number(init.partial_amount) || 0)) > 0.005 || Math.abs((Number(row.carried_debt) || 0) - (Number(init.carried_debt) || 0)) > 0.005)) {
             setItems(items.map((pp) => pp.id === active.id
               ? { ...pp, tenants: pp.tenants.map((x) => (x.id === id ? { ...x, ...row } as Tenant : x)) } : pp));
             return fail(`لم يُحفظ شيء: سجّل أحد الزملاء دفعة أو عدّل رصيد هذه ${ul} أثناء فتحك النموذج `
@@ -5685,7 +5692,7 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
 }) {
   const [d, setD] = useState<any>(initial || { payment_frequency: "monthly", contract_start: today() });
   /* لقطة العدّادات لحظة الفتح — يقارن بها الحفظ ويحرس بها التزامن (30 سبتمبر 2026) */
-  const [init0] = useState(() => initial ? { paid_periods: initial.paid_periods ?? null, carried_debt: (initial as any).carried_debt ?? null } : null);
+  const [init0] = useState(() => initial ? { paid_periods: initial.paid_periods ?? null, carried_debt: (initial as any).carried_debt ?? null, partial_amount: (initial as any).partial_amount ?? null } : null);
   /* ردود المكتب على التنبيهات (Advisory). «أول استحقاق» المحفوظ سابقًا مؤكَّد من قبل —
      لا يُسأل عنه في كل حفظ لبيانات راجعها المكتب (كما كان confirm يفعل). */
   const [adv, setAdv] = useState<Record<string, AdvAnswer>>(() => {
@@ -5786,7 +5793,15 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
   /* التنبيهات الظاهرة بلا رد — الحفظ ينتظرها. (startTooLate خطأ لا يُتجاوز: حارسه أدناه) */
   const isAnswered = (k: string, sig: string) => adv[k]?.sig === sig;
   const fixedNow = (k: string, sig: string) => adv[k]?.choice === "fix" && adv[k].sig === sig;
+  /* (27 ديسمبر 2026 — التميز، الملحم 6) غيّر «مسدَّد حتى» وعنده سداد جزئي: الجزئي كان ينتقل بصمت
+     لأول دفعة بعد المختارة، فاختفى إيجار شهر (902 صارت 2) رغم رسالة تأكيد فيها المبلغ. لذلك سؤال
+     لا يُحفظ بلا جوابه: الشهر المختار ناقص، أم كامل، أم المبلغ للشهر الذي بعده؟ */
+  const part0 = initial && !isFill ? Math.max(0, Number((initial as any).partial_amount) || 0) : 0;
+  const was0 = Number(initial?.paid_periods) || 0, pickN = Number(d.paid_periods) || 0;
+  const partQ = part0 > 0 && pickN > 0 && pickN !== was0 && String(d.status) !== "vacated" && String(initial?.status || "active") !== "vacated";
+  const partSig = `${pickN}|${Number(d.partial_amount) || 0}`;
   const pendingAdv = [
+    partQ && !isAnswered("part", partSig),
     rentOdd && !isAnswered("rent", rentSig),
     overPaid && !isAnswered("over", overSig),
     futureStartQ && !isAnswered("future", startISO),
@@ -6040,7 +6055,7 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
             : "اختر تاريخ آخر دفعة دفعها، ولو كانت قبل أن تبدأ مع وثيق — ووثيق يحسب منها القادمة والمتأخرة"}>
           {sched.length > 0 ? (
             <select aria-label="مسدَّد حتى: آخر دفعة دفعها المستأجر" className={`fld ${paidUnpicked ? "border-late" : ""}`} value={paidUnpicked ? "" : String(Number(d.paid_periods) || 0)}
-              onChange={(e) => setD({ ...d, paid_periods: Number(e.target.value), _paidPicked: true })}>
+              onChange={(e) => { unanswer("part"); setD({ ...d, paid_periods: Number(e.target.value), _paidPicked: true, ...(part0 > 0 ? { partial_amount: part0, _partAnswered: false } : {}) }); }}>
               {paidUnpicked && <option value="" disabled>— اختر آخر دفعة دفعها —</option>}
               <option value="0">لم يدفع أي دفعة من هذا العقد</option>
               {sched.map((x) => {
@@ -6064,22 +6079,50 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
               تظهر هنا تواريخ الدفعات بعد إدخال «بداية العقد» و«دفعة الإيجار» — اختر منها آخر دفعة دفعها.
             </div>
           )}
-          {/* (27 ديسمبر 2026 — التميز) المبلغ الجزئي يتبع أول دفعة بعد المختارة: نقوله قبل الحفظ لا بعده */}
-          {initial && !isFill && sched.length > 0 && Number(d.partial_amount) > 0 && (() => {
-            const part = Number(d.partial_amount), n = Number(d.paid_periods) || 0, was = Number(initial.paid_periods) || 0;
-            const to = partialLandsOn(d, n), from = partialLandsOn(initial, was);
-            if (!to) return null;
-            const moved = n !== was && !!from && from !== to;
-            const line = preview && preview.amountDue > 0 ? owedLine(d, preview as any, dNoYear) : null;
+          {part0 > 0 && sched.length > 0 && String(d.status) !== "vacated" && (() => {
+            const opts = { graceDays: Number((property as any)?.grace_days) || 0 };
+            const owe = (paid: number, part: number) => {
+              const t = { ...d, contract_end: null, paid_periods: paid, partial_amount: part };
+              const st = contractState(t, opts);
+              return { sum: st.amountDue > 0 ? `${sar(withVat(st.amountDue, d, property))} ريال` : "لا متأخر", line: Math.abs(withVat(st.amountDue, d, property) - st.amountDue) < 0.01 ? owedLine(t, st as any, dNoYear) : null };
+            };
+            const mon = (n: number) => dNoYear(sched[n - 1]?.date);
+            const settle = (paid: number, part: number, note: string) => {
+              const o = owe(paid, part);
+              setD({ ...d, paid_periods: paid, partial_amount: part, _paidPicked: true, _partAnswered: true });
+              answer("part", { choice: "ack", sig: `${paid}|${part}`, note: `${note} — يصير عليه ${o.sum}` });
+            };
+            const back = () => { setD({ ...d, paid_periods: was0, partial_amount: part0, _partAnswered: false }); unanswer("part"); };
+            if (!partQ) {
+              const to = partialLandsOn(d, pickN), o = owe(pickN, part0);
+              return to && (
+                <div role="status" className="text-[13px] mt-1.5 rounded-lg border px-3 py-2 leading-relaxed bg-paper border-line text-muted">
+                  مسجّل له أيضًا <b className="text-ink">{sar(part0)} ريال</b> من دفعة {dNoYear(to)}، ولم تكتمل.
+                  <div className="mt-1">عليه الآن: <b className="text-ink">{o.sum}</b>{o.line ? ` (${o.line})` : ""}</div>
+                </div>);
+            }
+            if (isAnswered("part", partSig)) return <Advisory sig={partSig} answer={adv.part} title="" onUndo={back} />;
+            const left = Math.max(0, Math.round((installmentAt({ ...d, contract_periods: sched.length } as any, pickN - 1) - part0) * 100) / 100);
+            const Opt = ({ paid, part, label, note, hint }: { paid: number; part: number; label: string; note: string; hint?: string }) => {
+              const o = owe(paid, part);
+              return (
+                <button type="button" onClick={() => settle(paid, part, note)} className="w-full text-start rounded-xl border border-line bg-white px-3 py-2.5 min-h-[56px] hover:border-gold">
+                  <span className="block text-[14px] font-semibold text-deep">{label}</span>
+                  {hint && <span className="block text-[12px] text-muted">{hint}</span>}
+                  <span className="block text-[12px] text-muted">يصير عليه: <b className="text-ink">{o.sum}</b>{o.line ? ` (${o.line})` : ""}</span>
+                </button>);
+            };
             return (
-              <div role="status" className={`text-[13px] mt-1.5 rounded-lg border px-3 py-2 leading-relaxed ${moved ? "bg-[#FFF6E5] border-[#F2D49B] text-[#8a5a11]" : "bg-paper border-line text-muted"}`}>
-                {moved ? (<>
-                  <b>انتبه: له {sar(part)} ريال مدفوعة كسداد جزئي.</b> كانت من دفعة {dNoYear(from)}، وبهذا الاختيار تُحسب من دفعة <b>{dNoYear(to)}</b>.
-                  {" "}إذا كانت فعلًا من دفعة {dNoYear(from)}، اترك الاختيار كما كان. وإذا كانت من دفعة غيرها، فاختر الدفعة <b>التي قبلها</b>.
-                </>) : (<>مسجّل له أيضًا <b className="text-ink">{sar(part)} ريال</b> من دفعة {dNoYear(to)}.</>)}
-                {preview && <div className="mt-1">بعد الحفظ يصير عليه: <b className="text-ink">{preview.amountDue > 0 ? `${sar(preview.amountDue)} ريال` : "لا متأخر"}</b>{line && preview.amountDue > 0 ? ` (${line})` : ""}</div>}
-              </div>
-            );
+              <div role="alert" data-adv-pending="1" className="mt-2 rounded-xl border p-3 text-[13px] leading-relaxed border-[#F2D49B] bg-[#FFF6E5] text-[#7A4800]"
+                onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) e.preventDefault(); }}>
+                <b>له {sar(part0)} ريال مسجّلة كجزء من دفعة. وش وضع دفعة {mon(pickN)}؟</b>
+                <div className="grid gap-2 mt-2">
+                  {left > 0 && <Opt paid={pickN - 1} part={part0} label={`ناقصة — دفع منها ${sar(part0)} وباقي ${sar(left)}`} note={`دفعة ${mon(pickN)} ناقصة`} />}
+                  <Opt paid={pickN} part={0} label={`مدفوعة كاملة — والـ${sar(part0)} داخلة فيها`} note={`دفعة ${mon(pickN)} مدفوعة كاملة`} />
+                  {pickN < sched.length && <Opt paid={pickN} part={part0} label={`مدفوعة كاملة — والـ${sar(part0)} من دفعة ${mon(pickN + 1)}`} note={`دفعة ${mon(pickN)} كاملة و${sar(part0)} من دفعة ${mon(pickN + 1)}`} />}
+                </div>
+                <button type="button" className="underline underline-offset-4 text-[12px] min-h-[40px] mt-1" onClick={back}>إلغاء التغيير — أرجعها كما كانت</button>
+              </div>);
           })()}
           {askOcc && occ === "current" && !startTooLate && preview && preview.nextDueDate && (
             <div className="text-[12px] mt-1.5 rounded-lg bg-paper border border-line px-3 py-2">
