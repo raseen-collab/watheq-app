@@ -188,6 +188,14 @@ function table(store: SandboxStore, name: keyof SandboxStore) {
             for (const r of rows.filter((x) => ids.has(x.id))) {
               const changed: Row = {};
               for (const [k, v] of Object.entries(pending!.payload || {})) if (JSON.stringify(r[k] ?? null) !== JSON.stringify(v ?? null)) changed[k] = v;
+              /* مثل tenants_counter_audit: تعديل «مسدَّد حتى» باليد */
+              if (name === "tenants" && ("paid_periods" in changed || "partial_amount" in changed)) {
+                const adj = ((store as any).ledger_adjustments ||= []) as Row[];
+                const np = "paid_periods" in changed ? Number(changed.paid_periods) : Number(r.paid_periods) || 0;
+                adj.unshift({ id: `la-${adj.length + 1}`, tenant_id: r.id, property_id: r.property_id, kind: "counter", delta: np - (Number(r.paid_periods) || 0), amount: r.rent_amount,
+                  note: `تعديل يدوي للعدّاد: من ${Number(r.paid_periods) || 0} إلى ${np}` + ("partial_amount" in changed ? ` · الجزئي من ${Number(r.partial_amount) || 0} إلى ${Number(changed.partial_amount) || 0}` : ""),
+                  created_at: new Date().toISOString(), created_by: r.user_id || null });
+              }
               if (Object.keys(changed).length) log.unshift({ id: `al-${log.length + 1}`, table_name: name, row_id: r.id, op: "UPDATE",
                 actor: r.user_id || null, at: new Date().toISOString(), old_row: clone(r), new_row: changed });
             }

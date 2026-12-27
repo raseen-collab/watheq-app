@@ -296,6 +296,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   // ⚖️ التزامات المكتب: تُدار محليًّا وتُزامَن مع بيانات السيرفر عند كل refresh
   const [ownerStmtOpen, setOwnerStmtOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [logFor, setLogFor] = useState<{ id: string; name: string; unit: string } | null>(null);
+  const whoEdited = (t: Tenant) => (may("view_activity") ? [{ label: "🕘 مين عدّل هنا؟", run: () => { setLogFor({ id: t.id, name: isVacant(t) ? "الوحدة" : t.name, unit: String(t.unit || "") }); setLogOpen(true); } }] : []);
   const [chatTenant, setChatTenant] = useState<Tenant | null>(null);
   /* حارس النقر المزدوج: على شبكة جوال بطيئة يضغط المحصّل «✔» مرتين قبل أن
      يرد الخادم، فتُسجَّل دفعتان — مال يُضاف للمستأجر بلا سبب. مجموعة
@@ -3232,7 +3234,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                 ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
                 ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
                 { label: "تصدير Excel (CSV)", run: exportCSV },
-                ...(may("view_activity") ? [{ label: "🕘 سجل العمليات — من فعل ماذا", run: () => setLogOpen(true) }] : []),
+                ...(may("view_activity") ? [{ label: "🕘 سجل العمليات — من فعل ماذا", run: () => { setLogFor(null); setLogOpen(true); } }] : []),
                 ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
               ]} />
 
@@ -3499,6 +3501,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                                   /* نفس أقسام قائمة الجوال حرفيًّا (التقييم الثاني) */
                                   /* (التقييم العاشر) أكثر بند يُطلب كان على عمق 3 (⋯ ← العقد ← تعديل) — صار أول القائمة */
                                   ...(may("edit_tenants") && !isVacant(t) ? [{ label: "✏️ تعديل البيانات", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
+                      ...whoEdited(t),
                                   { sep: "💰 التحصيل والمدفوعات" } as any,
                                   { label: "🧾 سجل المدفوعات وتصحيحها", run: () => openHistory(t) },
                                   ...(!isVacant(t) && !t.covered_by && (Number(t.paid_periods) > 0 || Number(t.partial_amount) > 0) ? [{ label: "🧾 سند قبض آخر دفعة", run: () => { void openReceipt(t); } }] : []),
@@ -3581,6 +3584,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                       /* (24 نوفمبر — التقييم الثاني) «سجل المدفوعات» وتصحيح الدفعة كان تحت «مستندات» فلا يُتوقَّع:
                          صار مع التحصيل، والقسم يظهر دائمًا لأن السجل يخصّ الشاغرة أيضًا */
                       ...(may("edit_tenants") && !isVacant(t) ? [{ label: "✏️ تعديل البيانات", run: () => setModal({ kind: "tenant", id: t.id }) }] : []),
+                      ...whoEdited(t),
                       { sep: "💰 التحصيل والمدفوعات" } as any,
                       ...(key !== "vacant" && key !== "litigation" && canCollect ? [{ label: "💰 تسجيل دفعة", run: () => setPaying(t) }] : []),
                       ...(key !== "vacant" && key !== "litigation" && canRemind ? [{ label: "💬 تذكير واتساب", run: () => openExternal(remindLink(t)) }] : []),
@@ -3858,7 +3862,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                   ...(may("edit_tenants") ? [demo ? { label: "رفع من Excel", run: demoJoin } : { label: "رفع من Excel", href: "/dashboard/property/import" }] : []),
                   ...(may("edit_tenants") ? [{ label: "📥 نرفع بياناتك عنك (24 ساعة)", run: () => (demo ? demoJoin() : setSetupOpen(true)) }] : []),
                   { label: "تصدير Excel (CSV)", run: exportCSV },
-                  ...(may("view_activity") ? [{ label: "🕘 سجل العمليات — من فعل ماذا", run: () => setLogOpen(true) }] : []),
+                  ...(may("view_activity") ? [{ label: "🕘 سجل العمليات — من فعل ماذا", run: () => { setLogFor(null); setLogOpen(true); } }] : []),
                   ...(!may("view_financials") && canTrust ? [{ label: "🛡️ الضمان وحصص العدادات المشتركة", run: () => setTrustFor({ tenantId: null }) }] : []),
                   /* (محاكاة 10 ديسمبر) «تسجيل المصروفات» بلا «أرقام المالك» كان بلا طريق للمصروفات */
                   ...(!may("view_financials") && may("manage_expenses") ? [{ label: "المصروفات", run: () => setExpensesOpen(true) }] : []),
@@ -3972,7 +3976,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       )}
 
       {ownerStmtOpen && <OwnerStatementModal properties={[...items, ...(archivedFull || [])]} issuer={issuer} db={db} onClose={() => setOwnerStmtOpen(false)} />}
-      {logOpen && <ActivityLog properties={items} db={db} onClose={() => setLogOpen(false)} />}
+      {logOpen && <ActivityLog properties={items} db={db} tenant={logFor} onClose={() => setLogOpen(false)} />}
       {choiceEl}
       {/* الصفحة العامة ترسم دليلها بنفسها — لا نكرّره هنا */}
       {dueOpen && <DueListModal properties={items as any} issuer={issuer} db={db} onClose={() => setDueOpen(false)} />}
