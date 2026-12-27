@@ -17,6 +17,7 @@ import { arDate, openDoc, expenseVoucherHTML, type ExpenseVoucher } from "@/lib/
 import { EXPENSE_CATS, catIcon, catLabel, sumExpenses, PAID_BY, type ExpenseRow, type ExpenseCategory, type ExpenseTemplate } from "@/lib/expenses";
 import DateField from "@/components/DateField";
 import { systemGap } from "@/lib/friendlyError";
+import { expenseInputError } from "@/lib/input-limits";
 import { expensePatch, revertOf, touchesVoucher } from "@/lib/expense-edit";
 
 const AR_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
@@ -420,7 +421,9 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
     Math.abs(Number(d.amount) - Number(initial!.amount)) >= 0.005 || d.spent_on !== initial!.spent_on
     || String(d.payee_name || "").trim() !== String(initial!.payee_name || "").trim()
     || String(d.payee_ref || "").trim() !== String(initial!.payee_ref || "").trim());
-  const ready = Number(d.amount) > 0 && !!d.spent_on && (!d.voucher || !!String(d.payee_name || "").trim())
+  /* (v150) تاريخ لم يأتِ لمصروف «مدفوع»، أو سنة خاطئة، أو أصفار زائدة: يُقال تحت الخانة قبل الحفظ — والقاعدة ترفضه كذلك */
+  const wrong = expenseInputError({ amount: d.amount, spent_on: d.spent_on, status: d.voucher ? "paid" : d.status }, today());
+  const ready = Number(d.amount) > 0 && !!d.spent_on && !wrong && (!d.voucher || !!String(d.payee_name || "").trim())
     && (!coreChanged || reason.trim().length >= 3);
   return (
     <div className="mt-4 border border-line rounded-xl p-4 bg-paper space-y-3">
@@ -445,6 +448,7 @@ function ExpenseForm({ unitWord, busy, onSave, onCancel, payeeHints, selfMode = 
         <label className="block min-w-0"><span className="block text-sm font-semibold mb-1">{unitWord} <span className="text-muted text-xs font-normal">— اختياري</span></span>
           <input className="fld" value={d.unit} onChange={(e) => setD({ ...d, unit: e.target.value })} /></label>
       </div>
+      {wrong && <p role="alert" className="text-xs font-semibold text-late">{wrong}</p>}
       <div className="grid grid-cols-2 gap-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">المورّد <span className="text-muted text-xs font-normal">— اختياري</span></span>
           <input className="fld" value={d.vendor || ""} onChange={(e) => setD({ ...d, vendor: e.target.value })} placeholder="مؤسسة الصيانة السريعة" /></label>

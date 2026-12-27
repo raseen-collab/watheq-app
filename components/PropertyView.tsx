@@ -2838,7 +2838,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           {portfolio.overdue === 0 && (portfolio.due + portfolio.soon) === 0 && portfolio.expiring === 0 && (
             <div className="text-xs text-[#137a50]">لا متأخرات ولا استحقاقات قريبة ✓</div>
           )}
-          <PortfolioStat v={`${occupancyPct}%`} l={`إشغال (${portfolio.vacant === 0 ? "لا شاغر" : plural(portfolio.vacant, "وحدة شاغرة", "وحدتان شاغرتان", "شاغرة", "شاغرة")})`} tone={portfolio.vacant ? "warn" : undefined} />
+          <PortfolioStat v={`${occupancyPct}%`} l={`إشغال (${portfolio.vacant === 0 ? "لا شاغر" : plural(portfolio.vacant, "وحدة شاغرة", "وحدتان شاغرتان", "شاغرة", "شاغرة")})`} />
           </div>
             {/* «دخل شهري تقريبي» للمكتب كله أزيل من صفحة العمارة: نطاق آخر يُقرأ مناقضًا — مكانه «نظرة عامة» */}
         </div>
@@ -4999,18 +4999,24 @@ function UnitRow({ tone, unit, name, sub, line, more, amount, onWhy, actions, ms
   amount: string; onWhy?: () => void; actions: React.ReactNode; msgs: number;
 }) {
   return (
-    <div className="wq-row flex items-start gap-3 py-3">
-      <span className={`wq-unit wq-unit-${tone}`} dir="auto">{unit || "—"}</span>
-      <div className="min-w-0 flex-1 text-[13px] leading-snug">
-        <div className="text-base font-semibold text-ink truncate">{name}{msgs > 0 && <span className="ms-1 text-[10px] bg-deep text-goldSoft rounded-full px-1.5 py-0.5" title="رسائل الفريق على هذه الوحدة">💬 {msgs}</span>}</div>
-        {sub && <div className="text-muted mt-0.5">{sub}</div>}
-        <div className={`mt-0.5 ${tone === "red" ? "text-late" : tone === "amber" ? "text-[#8a5a11]" : tone === "green" ? "text-[#137a50]" : "text-muted"}`}>{line}</div>
+    <div className="wq-row py-3">
+      {/* (28 ديسمبر 2026) التفاصيل بعرض الصف كله: كانت محشورة بجانب الأزرار فتنكسر أسطرًا، والاسم يُقصّ */}
+      <div className="flex items-start gap-3">
+        <span className={`wq-unit wq-unit-${tone}`} dir="auto">{unit || "—"}</span>
+        <div className="min-w-0 flex-1 text-[13px] leading-snug">
+          <div className="text-base font-semibold text-ink break-words line-clamp-2">{name}{msgs > 0 && <span className="ms-1 text-[10px] bg-deep text-goldSoft rounded-full px-1.5 py-0.5" title="رسائل الفريق على هذه الوحدة">💬 {msgs}</span>}</div>
+          {sub && <div className="text-muted mt-0.5">{sub}</div>}
+        </div>
+        {amount && <span className={`shrink-0 text-lg leading-tight font-bold tabular-nums ${onWhy ? "text-late" : "text-muted"}`}>{amount}</span>}
+      </div>
+      <div className="mt-1.5 text-[13px] leading-snug">
+        <div className={tone === "red" ? "text-late" : tone === "amber" ? "text-[#8a5a11]" : tone === "green" ? "text-[#137a50]" : "text-muted"}>{line}</div>
         <div className="text-xs">{more}</div>
       </div>
-      <div className="shrink-0 flex flex-col items-end gap-1.5">
-        {amount && (onWhy
-          ? <button type="button" onClick={onWhy} aria-label={`${amount} ريال — ليش هذا المبلغ؟`} className="text-lg leading-tight font-bold tabular-nums text-late underline decoration-dotted decoration-1 underline-offset-4 min-h-[28px]">{amount}</button>
-          : <span className="text-lg leading-tight font-bold tabular-nums text-muted">{amount}</span>)}
+      <div className="mt-1.5 flex items-center justify-between gap-2">
+        {onWhy
+          ? <button type="button" onClick={onWhy} aria-label={`${amount} ريال — ليش هذا المبلغ؟`} className="min-h-[40px] text-xs font-semibold text-deep underline decoration-dotted decoration-1 underline-offset-4">ليش هذا المبلغ؟</button>
+          : <span />}
         <div className="flex items-center gap-1.5">{actions}</div>
       </div>
     </div>
