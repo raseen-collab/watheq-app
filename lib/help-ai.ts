@@ -83,6 +83,12 @@ export function parseIds(text: string, kb: HelpEntry[] = KB, max = 3): HelpEntry
   return out;
 }
 
+/** «…، والدليل ما يذكر هذا» تُحذف: السائل لا يعرف ما «الدليل»، وباقي الجواب صحيح (4% من 2,749 جوابًا) */
+export const noGuideTalk = (t: string): string => t
+  .replace(/[،,]?\s*(?:و|لأن\s|لأن ?)?(?:ال)?دليل(?: وثيق)? (?:ما|لا|لم)\s[^،.\n]*(?=[،.\n]|$)/g, "")
+  .replace(/\s(?:(?:مذكور|موجود|مكتوب|واضح)[ةه]?\s)?(?:في|حسب|من) الدليل(?=[\s،.:؛]|$)/g, "")
+  .replace(/([.\n؟!])\s*[،,]\s*(?:ف(?=ما |لا |لم ))?/g, "$1 ").replace(/^[،,.\s]+/, "").replace(/ {2,}/g, " ");
+
 export function parseExpert(raw: string): Expert | null {
   const t = String(raw || "").trim();
   const kind = /^\s*KIND:\s*(answer|account|general|none)\b/im.exec(t)?.[1]?.toLowerCase() as Kind | undefined;
@@ -90,7 +96,7 @@ export function parseExpert(raw: string): Expert | null {
   const entries = parseIds(/^\s*IDS:\s*(.*)$/im.exec(t)?.[1] || "");
   const text = t.replace(/^\s*KIND:.*$/im, "").replace(/^\s*IDS:.*$/im, "")
     .replace(/\*\*|__|^#+\s*/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-  return { kind, entries, text };
+  return { kind, entries, text: noGuideTalk(text) };
 }
 
 const digits = (s: string) => String(s || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/(\d)[,٬](?=\d{3})/g, "$1");

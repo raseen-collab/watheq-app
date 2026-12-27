@@ -3,6 +3,7 @@
 const { expenseInputError: E, tenantInputError: U, phoneHint: P, idHint: I, sameUnitNo: S } = require("/tmp/b/input-limits.js");
 const fs = require("fs"), path = require("path");
 let fails = 0; const ok = (n, c) => { if (!c) fails++; console.log((c ? "✓ " : "❌ ") + n); };
+const IP = require("/tmp/b/input-limits-import.js");
 const T = "2026-12-28", x = (o) => E({ amount: 100, spent_on: T, status: "paid", ...o }, T);
 ok("مصروف اليوم مقبول", x({}) === null);
 ok("غدًا مقبول (فرق التوقيت)", x({ spent_on: "2026-12-29" }) === null);
@@ -24,6 +25,11 @@ for (const g of ["", "0551234567", "551234567", "+966551234567", "00966551234567
 for (const g of ["05512345", "055123456789", "ما عنده", "0112345678"]) ok(`جوال «${g}» ينبّه`, !!P(g));
 for (const g of ["", "1012345678", "2412345678", "7012345678", "4030123456", "A1234567"]) ok(`هوية «${g}» بلا تنبيه`, I(g) === null);
 for (const g of ["10123", "24123456789"]) ok(`هوية «${g}» تنبّه`, !!I(g));
+/* رفع Excel: الصف الخاطئ يُقال عنه، ولا يُقلب السالب موجبًا */
+const row = (o) => { const r = { "اسم المستأجر": "أحمد", "رقم الوحدة": "1", "دفعة الإيجار": "3000", "دورة السداد": "شهري", "بداية العقد": "2026-01-01", "عدد الدفعات": "12", ...o };
+  return IP.parseGrid([IP.HEADERS, IP.HEADERS.map((h) => r[h] ?? "")], [{ id: "p", name: "ع", property_type: null }], T).rows[0]._error; };
+ok("Excel: صف سليم", !row({}));
+for (const [n, o] of [["إيجار سالب", { "دفعة الإيجار": "-3000" }], ["إيجار مليار", { "دفعة الإيجار": "1000000000" }], ["دفعات سالبة", { "عدد الدفعات": "-3" }], ["دفعات 9999", { "عدد الدفعات": "9999" }], ["سنة 1980", { "بداية العقد": "1980-01-01" }], ["سنة 2035", { "بداية العقد": "2035-01-01" }], ["اسم 500", { "اسم المستأجر": "س".repeat(500) }]]) ok(`Excel: ${n} يُرفض`, !!row(o));
 const R = [{ id: "a", unit: "103" }, { id: "b", unit: "١٠٤" }];
 ok("رقم مكرر", S(R, " 103 ").length === 1 && S(R, "104").length === 1 && S(R, "103", "a").length === 0 && S(R, "").length === 0);
 if (fails) { console.log(`\n${fails} فشل`); process.exit(1); } console.log("\nكل الفحوص ناجحة");

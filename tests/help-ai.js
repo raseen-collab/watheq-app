@@ -37,6 +37,9 @@ ck("سؤال فيه زر بلا مصدر يُرفض", A.checkAnswer(mk("هل ض�
 ck("«أسبوعين» تسمح بـ14", A.checkAnswer(mk("اكتب 14 في الخانة.", "s-3"), "قبل الانتهاء بأسبوعين") === null);
 ck("مثال رقم السند ليس معلومة", A.checkAnswer(mk("مثل RC-00001 ثم RC-00002.", "d-receipt")) === null);
 ck("ذكر الدليل يُرفض", A.checkAnswer(mk("الدليل ما يذكر هذا.")) === "leak");
+for (const [a, b] of [["ما عندي معلومة عن هذي المشكلة بالتحديد، والدليل ما يذكرها. جرّب التحديث.", "ما عندي معلومة عن هذي المشكلة بالتحديد. جرّب التحديث."],
+  ["ما عندي في الدليل حل لهذي المشكلة، ولا أبغى أخمّن.", "ما عندي حل لهذي المشكلة، ولا أبغى أخمّن."], ["افتح دليل البداية ثم «المصروفات».", "افتح دليل البداية ثم «المصروفات»."]])
+  ck("ذكر الدليل يُحذف وباقي الجواب يبقى", A.noGuideTalk(a) === b, A.noGuideTalk(a));
 (async () => { const good = "KIND: answer\nIDS: e-1\n\nافتح «المصروفات»."; let calls = [];
   const run = async (...rs) => { calls = []; return A.askExpert(async (m) => { calls.push(m); return rs.length ? rs.shift() : null; }, "س", []); };
   let z = await run({ raw: good }); if (z.why || z.tries !== 1 || calls.length !== 1) { console.log("❌ جواب سليم لا يُعاد"); process.exitCode = 1; }
