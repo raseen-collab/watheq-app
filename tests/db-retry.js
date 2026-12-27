@@ -37,18 +37,32 @@ const run = async () => {
   r = await withClockSkewRetry(() => {
     calls++;
     return Promise.resolve(calls === 1
-      ? { data: null, error: { message: "JWT issued at future" } }
+      ? { data: null, error: { message: "Gateway Timeout" } }
       : { data: ["ok"], error: null });
   }, [5, 5]);
-  eq("انحراف عابر يُمتص في المحاولة الثانية", [calls, r.error, r.data], [2, null, ["ok"]]);
+  eq("خطأ عابر يُمتص في المحاولة الثانية", [calls, r.error, r.data], [2, null, ["ok"]]);
 
   /* يفشل دائمًا: يعود الخطأ كما هو بعد استنفاد المحاولات */
   calls = 0;
   r = await withClockSkewRetry(() => {
     calls++;
-    return Promise.resolve({ data: null, error: { message: "JWT issued at future" } });
+    return Promise.resolve({ data: null, error: { message: "Gateway Timeout" } });
   }, [5, 5]);
-  eq("الانحراف الطويل يعود خطأً صريحًا", [calls, r.error.message], [3, "JWT issued at future"]);
+  eq("العطل الطويل يعود خطأً صريحًا", [calls, r.error.message], [3, "Gateway Timeout"]);
+
+  /* انحراف الساعة أُعيد في طبقة fetch — لا يُضاعف الانتظار هنا */
+  calls = 0;
+  r = await withClockSkewRetry(() => { calls++; return Promise.resolve({ data: null, error: { message: "JWT issued at future" } }); }, [5, 5]);
+  eq("انحراف الساعة لا يُعاد مرتين", calls, 1);
+
+  /* signal جديد مع الإعادة — وإلا أعاد React الردّ المحفوظ */
+  const sig = []; calls = 0;
+  r = await withClockSkewRetry(() => {
+    const res = { data: null, error: { message: "fetch failed" } };
+    const b = { then: (f) => { calls++; f(res); }, abortSignal: (x) => { sig.push(x); return b; } };
+    return b;
+  }, [1, 1]);
+  eq("كل إعادة بـsignal مستقل", [calls, sig.length, sig[0] !== sig[1]], [3, 2, true]);
 
   /* خطأ صلاحيات: محاولة واحدة فقط — لا تأخير بلا فائدة */
   calls = 0;

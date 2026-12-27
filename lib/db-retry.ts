@@ -6,9 +6,8 @@
  * فتُرفض القراءة، ويرتد المستخدم بخطأ لا ذنب له فيه — رصده Sentry فعليًّا
  * على آيفون بساعة مضبوطة، فالسبب ليس جهاز المستخدم.
  *
- * العلاج: إعادة المحاولة مرة واحدة بعد انتظار قصير. الانحراف ثوانٍ معدودة،
- * فالمحاولة الثانية تنجح عادةً والمستخدم لا يرى شيئًا. وإن فشلت أيضًا،
- * يعود الخطأ كما هو ليظهر صريحًا بدل أن يتنكّر بشاشة ترحيب.
+ * إعادة المحاولة لانحراف الساعة في lib/skew-fetch.ts. وإن استمر الرفض
+ * يعود الخطأ كما هو، فتظهر شاشة RetryScreen بدل أن يتنكّر بشاشة ترحيب.
  */
 
 // النمط ضيّق عمدًا: انحراف الساعة وحده. الجلسة المنتهية أو الناقصة تُعالج
@@ -39,9 +38,13 @@ export function isClockSkew(msg?: string | null): boolean {
 }
 
 /**
- * محاولتان بتصاعد (1.2ث ثم 3ث). سببه أننا لا نعرف مقدار الانحراف: إن كان
- * أقل من ثانية نجحت الأولى، وإن بلغ ثلاثًا نجحت الثانية. وما فوق ذلك لا
- * تنفع معه إعادة المحاولة — ولهذا تُعرض شاشة لطيفة بدل صفحة خطأ.
+ * محاولتان بتصاعد (1.2ث ثم 3ث) للأخطاء العابرة: مهلة وبوابة وشبكة.
+ *
+ * انحراف الساعة لا يُعاد هنا: طبقة fetch (lib/skew-fetch.ts) أعادته ثلاث مرات
+ * قبل أن يصل إلينا، وإعادته ثانيةً تضاعف الانتظار.
+ *
+ * signal جديد مع كل إعادة ضروري: بدونه يعيد React الردّ المحفوظ للطلب نفسه
+ * داخل الصفحة، فلا يخرج أي طلب.
  */
 export async function withClockSkewRetry<T>(
   // مُنشئ استعلام Supabase «thenable» لا Promise حقيقيًّا — لذا PromiseLike
@@ -50,9 +53,10 @@ export async function withClockSkewRetry<T>(
 ): Promise<Result<T>> {
   let last = await run();
   for (const w of waits) {
-    if (!last.error || !isTransient(last.error.message)) return last;
+    if (!last.error || isClockSkew(last.error.message) || !isTransient(last.error.message)) return last;
     await new Promise((r) => setTimeout(r, w));
-    last = await run();
+    const q: any = run();
+    last = await (typeof q?.abortSignal === "function" ? q.abortSignal(new AbortController().signal) : q);
   }
   return last;
 }
