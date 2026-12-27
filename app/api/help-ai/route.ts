@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
         model: process.env.HELP_MODEL || "claude-haiku-5-5",
-        max_tokens: 1200,
+        max_tokens: 4000,   // يشمل تفكير النموذج قبل الجواب؛ 1200 كانت تقطع بعض الأجوبة
         system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
         messages: expertMessages(question, history),
       }),
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
     const raw = (data?.content || []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("\n");
     const x = parseExpert(raw);
     if (!x) { console.error("help-ai: شكل غير متوقع"); return none({ error: true }); }
-    const why = checkAnswer(x, [question, ...history.map((h) => String(h?.q || ""))].join("\n"));
+    const why = data?.stop_reason === "max_tokens" ? "cut" : checkAnswer(x, [question, ...history.map((h) => String(h?.q || ""))].join("\n"));
     if (why) console.warn("help-ai: لم يجتز الفحص", why);
 
     if (!PREVIEW) await db.from("help_queries").insert({
