@@ -34,6 +34,7 @@ import { effectiveVatProperty, contractState, expectedNext12, buildSchedule, FRE
 import { PROPERTY_TYPES, typeLabel, unitLabel, typeIcon, unitWordFor, unitTitle, unitInMsg } from "@/lib/domain";
 import { statementHTML, invoiceHTML, propertyStatementHTML, moveOutSettlementHTML, quotationHTML, ownerReportHTML, ownerReportFinance, feeInvoiceHTML, receiptHTML, DEFAULT_CHARGES, openDoc, type ChargeRow, type OwnerReportPayment } from "@/lib/documents";
 import { whyAmount } from "@/lib/why-amount";
+import { owedLine, partialLandsOn } from "@/lib/owed-parts";
 import { personChanged, unitChanged, paysAr } from "@/lib/identity-edit";
 import { parseDocQuery, paymentsFilter } from "@/lib/doc-search";
 import { feeInvoiceCalc, feeInvoiceGaps, feeInvoiceExplain, feePeriodLabel } from "@/lib/fee-invoice";
@@ -3441,7 +3442,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                                  ونُظهر القادم الحقيقي تحته. كان التاريخ الماضي يُعرض
                                  وحده تحت عنوان «الاستحقاق القادم» فيُربك المكتب. */
                               : st.nextDueDate && (st.daysToNextDue ?? 0) < 0 ? (<>
-                                <div className="text-late text-xs font-semibold">متأخر منذ {arDate(st.nextDueDate)}</div>
+                                <div className="text-late text-xs font-semibold">{key === "partial" ? "باقي من دفعة" : "متأخر منذ"} {arDate(st.nextDueDate)}</div>
                                 {st.upcomingDate
                                   ? <div className="text-[11px] text-muted"><UpcomingLine st={st} rent={rentWithVat(t, active)} due={dueWithVat(st, t, active)} imminentDays={windowsOf(active).imminentDays} /></div>
                                   : st.upcomingDate === null ? <div className="text-[11px] text-muted">{renewalNote(st)}</div> : null}
@@ -3456,6 +3457,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                               {st.totalOwed > 0 ? (<>
                                 {sar(dueWithVat(st, t, active))}
                                 {st.amountDue > 0 && !t.covered_by && <button type="button" onClick={() => setWhy(t)} className="block text-[10px] font-normal text-muted underline decoration-dotted hover:text-deep">ليش هذا المبلغ؟</button>}
+                                {(() => { const l = Math.abs(dueWithVat(st, t, active) - st.amountDue) < 0.01 ? owedLine(t, st, dNoYear) : null;
+                                  return l && <div className="text-[11px] font-normal text-muted whitespace-normal max-w-[13rem]">{l}</div>; })()}
                                 {st.carriedDebt > 0 && <div className="text-[10px] font-normal text-[#9A4B00]">+ {sar(st.carriedDebt)} متأخرات سابقة</div>}
                                 {/* الوحدة فارغة والمبلغ على من سكنها قبل الإخلاء — تسميته «المستحق» توهم أن الشاغرة مدينة */}
                                 {key === "vacant" && <div className="text-[10px] font-normal text-muted">على المستأجر السابق</div>}
@@ -3635,6 +3638,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
                         : st.nextDueDate ? `القادمة ${dShort(st.upcomingDate || st.nextDueDate)}` : ""}
                       more={<>
                         {(key === "late" || key === "partial") && st.upcomingDate && (st.daysToUpcoming ?? 99) <= windowsOf(active).imminentDays && <UpcomingLine st={st} rent={rentWithVat(t, active)} due={dueWithVat(st, t, active)} imminentDays={windowsOf(active).imminentDays} />}
+                        {(() => { const l = key === "late" && Math.abs(dueWithVat(st, t, active) - st.amountDue) < 0.01 ? owedLine(t, st, dNoYear) : null;
+                          return l && <span className="block">{l}</span>; })()}
                         {st.carriedDebt > 0 && <span className="block text-[#9A4B00]">+ {sar(st.carriedDebt)} متأخرات سابقة</span>}
                       </>}
                       amount={(key === "late" || key === "partial") && st.amountDue > 0 ? sar(dueWithVat(st, t, active))
@@ -6059,6 +6064,23 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
               تظهر هنا تواريخ الدفعات بعد إدخال «بداية العقد» و«دفعة الإيجار» — اختر منها آخر دفعة دفعها.
             </div>
           )}
+          {/* (27 ديسمبر 2026 — التميز) المبلغ الجزئي يتبع أول دفعة بعد المختارة: نقوله قبل الحفظ لا بعده */}
+          {initial && !isFill && sched.length > 0 && Number(d.partial_amount) > 0 && (() => {
+            const part = Number(d.partial_amount), n = Number(d.paid_periods) || 0, was = Number(initial.paid_periods) || 0;
+            const to = partialLandsOn(d, n), from = partialLandsOn(initial, was);
+            if (!to) return null;
+            const moved = n !== was && !!from && from !== to;
+            const line = preview && preview.amountDue > 0 ? owedLine(d, preview as any, dNoYear) : null;
+            return (
+              <div role="status" className={`text-[13px] mt-1.5 rounded-lg border px-3 py-2 leading-relaxed ${moved ? "bg-[#FFF6E5] border-[#F2D49B] text-[#8a5a11]" : "bg-paper border-line text-muted"}`}>
+                {moved ? (<>
+                  <b>انتبه: له {sar(part)} ريال مدفوعة كسداد جزئي.</b> كانت من دفعة {dNoYear(from)}، وبهذا الاختيار تُحسب من دفعة <b>{dNoYear(to)}</b>.
+                  {" "}إذا كانت فعلًا من دفعة {dNoYear(from)}، اترك الاختيار كما كان. وإذا كانت من دفعة غيرها، فاختر الدفعة <b>التي قبلها</b>.
+                </>) : (<>مسجّل له أيضًا <b className="text-ink">{sar(part)} ريال</b> من دفعة {dNoYear(to)}.</>)}
+                {preview && <div className="mt-1">بعد الحفظ يصير عليه: <b className="text-ink">{preview.amountDue > 0 ? `${sar(preview.amountDue)} ريال` : "لا متأخر"}</b>{line && preview.amountDue > 0 ? ` (${line})` : ""}</div>}
+              </div>
+            );
+          })()}
           {askOcc && occ === "current" && !startTooLate && preview && preview.nextDueDate && (
             <div className="text-[12px] mt-1.5 rounded-lg bg-paper border border-line px-3 py-2">
               الدفعة القادمة بحسب ما أدخلت: <b className="text-deep">{arDate(preview.nextDueDate)}</b>
@@ -6779,6 +6801,9 @@ function QuoteModal({ property, unitWord, issuer, onClose }: {
  * المتأخر، والجواب كله في العدّاد. هنا يُشرح الرقم، وتُعرض آخر الدفعات المسجّلة
  * (الخطأ الشائع: مبلغ كُتب غلطًا مثل 909 بدل 700)، ثم الإصلاح الصحيح لكل حالة.
  */
+/** التاريخ بلا سنة إن كانت السنة الحالية */
+const dNoYear = (d?: string | null) => arDate(d).replace(new RegExp(` ${today().slice(0, 4)}$`), "");
+
 function WhyAmountModal({ tenant, st, unitWord, db, graceDays, vatTotal, onClose, onPay, onHistory, onEdit, onRenew, onSchedule }: {
   tenant: Tenant; st: ReturnType<typeof contractState>; unitWord: string; db: any; graceDays: number; vatTotal: number;
   onClose: () => void; onPay?: () => void; onHistory: () => void; onEdit?: () => void; onRenew?: () => void; onSchedule: () => void;
