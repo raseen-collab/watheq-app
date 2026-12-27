@@ -1,7 +1,7 @@
 "use client";
 import { searchTenants } from "@/lib/tenant-search";
 import { searchProperties } from "@/lib/property-search";
-import { withUnitWord } from "@/lib/domain";
+import { withUnitWord, unitWordFor, unitInMsg } from "@/lib/domain";
 import { friendlyError } from "@/lib/friendlyError";
 // ============================================================
 // وثيق — نظرة عامة على المحفظة: كل العقارات في صفحة واحدة
@@ -36,7 +36,6 @@ import { parseDocQuery, paymentsFilter, expensesFilter, snippet } from "@/lib/do
 
 type Tenant = any; type Property = any;
 const PER_MONTH = new Proxy({} as Record<string, number>, { get: (_o, f: string) => f === "daily" ? 30 : f === "weekly" ? 4.33 : 1 / (freqMonths(f) || 1) });
-const UNIT_AR: Record<string, string> = { residential: "شقة", commercial: "محل", office: "مكتب", warehouse: "مستودع", land: "أرض", villa: "فيلا" };
 
 export default function PortfolioView({ properties, windows, compliance, orgName = "", issuer = {}, db, demo = false, onOpen }: {
   properties: Property[];
@@ -282,8 +281,8 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     const one = splitVat(st.unpaid === 0 ? installmentAt(t as any, Number(t.paid_periods) || 0) : Number(t.rent_amount) || 0, v);
     const oneLeft = splitVat(nextInstallmentDue(t as any), v);
     const ri: ReminderInput = {
-      tenantName: t.name || "", unitText: `${UNIT_AR[p.property_type] || "الوحدة"} (${t.unit || "—"})`,
-      unitTextEn: `${unitWordEn(t.unit_type, p.property_type)} (${t.unit || "—"})`, propertyName: p.name,
+      tenantName: t.name || "", unitText: unitInMsg(unitWordFor(t.unit_type, p.property_type), t.unit),
+      unitTextEn: unitInMsg(unitWordEn(t.unit_type, p.property_type), t.unit), propertyName: p.name,
       hijri: t.calendar === "hijri", unpaid: Number(st.unpaid) || 0, nextDueDate: st.nextDueDate || null,
       daysToNextDue: st.daysToNextDue ?? null, upcomingDate: st.upcomingDate || null,
       instalment: one.total, instalmentVat: one.vat, instalmentLeft: st.unpaid === 0 ? oneLeft.total : undefined, partial: st.hasPartial ? Number(st.partial) || 0 : 0,
@@ -300,8 +299,8 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     /* (تدقيق R4) القسط القادم بقيمته الفعلية */
     const one = splitVat(st.unpaid === 0 ? nextInstallmentDue(t as any) : installmentAt(t as any, (Number(t.paid_periods) || 0) + (Number(st.unpaid) || 0)), v);
     const ni: any = {
-      mode: "end", tenantName: t.name || "", unitTextEn: `${unitWordEn(t.unit_type, p.property_type)} (${t.unit || "—"})`,
-      unitText: `${UNIT_AR[p.property_type] || "الوحدة"} (${t.unit || "—"})`, propertyName: p.name,
+      mode: "end", tenantName: t.name || "", unitTextEn: unitInMsg(unitWordEn(t.unit_type, p.property_type), t.unit),
+      unitText: unitInMsg(unitWordFor(t.unit_type, p.property_type), t.unit), propertyName: p.name,
       endDate: st.endDate, daysToEnd: st.daysToEnd, hijri: (t as any).calendar === "hijri",
       overdue: v.enabled ? splitVat(Number(st.amountDue) || 0, v).total : (Number(st.amountDue) || 0), overdueVat: v.enabled,
       unpaid: Number(st.unpaid) || 0, carried: Math.max(0, Number((t as any).carried_debt) || 0),
@@ -316,7 +315,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
   const Item = ({ p, t, st, note, tone }: { p: Property; t: Tenant; st: any; note: string; tone?: "late" | "due" | "exp" }) => (
     <div className="flex items-center justify-between gap-3 bg-white text-deep border border-line rounded-lg px-3 py-2 text-sm min-w-0">
       <div className="min-w-0 flex-1">
-        <div className="font-semibold truncate text-deep">{t.name || <span className="text-muted font-normal">(بلا اسم مستأجر)</span>} <span className="text-muted font-normal text-xs">· {withUnitWord(UNIT_AR[p.property_type] || "وحدة", t.unit)} · {p.name}</span></div>
+        <div className="font-semibold truncate text-deep">{t.name || <span className="text-muted font-normal">(بلا اسم مستأجر)</span>} <span className="text-muted font-normal text-xs">· {withUnitWord(unitWordFor(t.unit_type, p.property_type), t.unit)} · {p.name}</span></div>
         <div className={`text-[11px] truncate ${tone === "late" ? "text-late font-semibold" : tone === "due" ? "text-[#9A4B00]" : tone === "exp" ? "text-[#991B1B]" : "text-muted"}`}>{note}</div>
       </div>
       <div className="flex gap-1.5 shrink-0">
@@ -331,7 +330,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
   const monthName = arDate(`${today().slice(0, 7)}-01`).replace(/^\S+\s+/, "").replace(/\s*\d{4}.*$/, "");
   const rent = annualRentRoll(rows.map((r: any) => r.t));
   const sumOf = (a: any[]) => a.reduce((x, y) => x + (Number(y.amount) || 0), 0);
-  const whereOf = (p: Property, t: Tenant) => `${withUnitWord(UNIT_AR[p.property_type] || "وحدة", t.unit)} · ${p.name}`;
+  const whereOf = (p: Property, t: Tenant) => `${withUnitWord(unitWordFor(t.unit_type, p.property_type), t.unit)} · ${p.name}`;
   /* «ابدأ بالأكبر»: خمسة من ستين متأخرًا عليهم غالبًا جزء كبير من المبلغ */
   const top5 = late.slice(0, 5).reduce((a, r) => a + dueWithVat(r.st, r.t, r.p), 0);
   const tabs = [
@@ -502,7 +501,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
             {cur === "tasks" && cut("tasks", tasksDue).map((n) => (
               <TodoRow key={n.id} pid={n.p.id} title={n.text.slice(0, 120)} where={`${n.p.name}${n.unit ? ` · ${n.unit}` : ""}`} note={n.due < today() ? `متأخرة منذ ${arDate(n.due)}` : "اليوم"} tone={n.due < today() ? "late" : "due"} />))}
             {cur === "vacant" && cut("vacant", vacant).map(({ p, t }) => (
-              <TodoRow key={t.id} pid={p.id} q={t.unit || undefined} title={withUnitWord(UNIT_AR[p.property_type] || "وحدة", t.unit) || "وحدة"} where={p.name} note={t.move_out_date ? `شاغرة منذ ${arDate(t.move_out_date)}` : "شاغرة"} />))}
+              <TodoRow key={t.id} pid={p.id} q={t.unit || undefined} title={withUnitWord(unitWordFor(t.unit_type, p.property_type), t.unit) || "وحدة"} where={p.name} note={t.move_out_date ? `شاغرة منذ ${arDate(t.move_out_date)}` : "شاغرة"} />))}
           </div>
           <More k={String(cur)} n={tabs.find((x) => x.k === cur)?.n || 0} />
         </>)}
@@ -624,7 +623,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
                         <div key={x.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                           <div className="min-w-0">
                             <div className="font-medium truncate">{w ? w.t.name : (x.payer_name ? `${x.payer_name} (سابق)` : "مستأجر سابق")}</div>
-                            <div className="text-[11px] text-muted truncate">{w ? `${w.p.name} · ${withUnitWord(UNIT_AR[w.p.property_type] || "وحدة", w.t.unit)}` : (x.unit_label ? `وحدة ${x.unit_label}` : "")}{x.method && METHOD[x.method] ? ` · ${METHOD[x.method]}` : ""}{x.applies_to === "carried" ? " · سداد متأخرات سابقة" : x.applies_to === "past_debt" ? " · سداد دين سابق" : ""}{openRev.has(String(x.id)) ? " · معكوسة" : ""}</div>
+                            <div className="text-[11px] text-muted truncate">{w ? `${w.p.name} · ${withUnitWord(unitWordFor(w.t.unit_type, w.p.property_type), w.t.unit)}` : (x.unit_label ? `وحدة ${x.unit_label}` : "")}{x.method && METHOD[x.method] ? ` · ${METHOD[x.method]}` : ""}{x.applies_to === "carried" ? " · سداد متأخرات سابقة" : x.applies_to === "past_debt" ? " · سداد دين سابق" : ""}{openRev.has(String(x.id)) ? " · معكوسة" : ""}</div>
                           </div>
                           <div className={`tabular-nums font-semibold whitespace-nowrap ${amt < 0 ? "text-late" : "text-[#137a50]"}`}>
                             {amt < 0 ? `تراجع ${sar(Math.round(-amt))}` : sar(Math.round(amt))}</div>

@@ -12,6 +12,7 @@ import { daysAr, monthsAr, today as riyadhTodayISO, riyadhDate } from "./utils";
 import { moneySigned } from "./hoaMoney";
 import { metersCountLine, METER_TYPE_AR, type PropertyMeter } from "./meters";
 import { riyalsInWords } from "./tafqit";
+import { iconizeHtml } from "./emoji-icons";
 import { trustDocTitle, isTrustIn, isDepositKind, type TrustRow } from "./trust";
 import { summarize as custodySummarize, spendLabel as custodySpendLabel, METHOD_LABEL as CU_METHOD, type CustodyFund, type CustodyEntry } from "./custody";
 import { sellerOf, isTaxInvoice, isValidVatNo, zatcaTlvBase64, qrTimestamp, isStandardKind, PAYMENT_MEANS, PAYMENT_MEANS_EN, type Seller, type InvoiceSnap } from "./einvoice";
@@ -346,7 +347,8 @@ const SHELL = (title: string, inner: string, mark: Mark = "none", en?: EnDoc | n
   const nonce = newNonce();
   /* السكربتات الثابتة تحمل nonce="__WQ_NONCE__" ويُستبدل هنا. نصّ المستخدم لا
      يستطيع إنتاج هذه السمة: علامة " فيه مُهرَّبة دائمًا. */
-  return SHELL_RAW(title, inner, mark, en).split(`nonce="${NONCE_MARK}"`).join(`nonce="${nonce}"`)
+  /* أيقونات المستند من مجموعة التطبيق نفسها، لا رموز ملوّنة يختلف شكلها بين الأجهزة */
+  return iconizeHtml(SHELL_RAW(title, inner, mark, en)).split(`nonce="${NONCE_MARK}"`).join(`nonce="${nonce}"`)
     .replace(`content="${NONCE_MARK}"`, `content="${docCsp(nonce)}"`);
 };
 const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc | null) => `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">
@@ -355,7 +357,7 @@ const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc
 <title>${title}</title>
 <style>
   ${fontFaces()}
-  @page{size:A4;margin:14mm}
+  @page{size:A4;margin:12mm 12mm 14mm;@bottom-center{content:"صفحة " counter(page) " من " counter(pages);font:9px "IBM Plex Sans Arabic",Tahoma,sans-serif;color:#5C6B67}}
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{max-width:100%;overflow-x:hidden}
   /* هوامش الجسم: بدونها يلتصق المحتوى بحافة النافذة ويُقصّ أول سطر في RTL */
@@ -381,13 +383,21 @@ const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc
   .box{display:table-cell;width:50%;vertical-align:top;border:1px solid #E4DDCD;border-radius:10px;padding:12px 14px;background:#FBF8F1}
   .box h3{font-size:.78rem;color:#8a5a11;margin-bottom:7px;font-weight:700}
   .box .r{display:table;width:100%;font-size:.84rem;padding:3px 0}
-  .box .r span{display:table-cell}
-  .box .r span:first-child{color:#5C6B67;text-align:right}
+  .box .r>span{display:table-cell}
+  .box .r>span:first-child{color:#5C6B67;text-align:right}
   /* (26 ديسمبر 2026) عناوين «صافي المالك» كانت رمادية على أخضر داكن — لا تُقرأ مطبوعة */
-  .box.dk .r span:first-child{color:#EAF1EE}
-  .box .r span:last-child{font-weight:600;text-align:left;padding-inline-start:10px;overflow-wrap:anywhere}
+  .box.dk .r>span:first-child{color:#EAF1EE}
+  .box .r>span:last-child{font-weight:600;text-align:left;padding-right:10px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+  /* (27 ديسمبر 2026) بطاقة السند وحدها خارج الشبكة: كانت أضيق من الترويسة وملتصقة بما تحتها */
+  :where(body,#wq-ar,#wq-en)>.box{display:block;width:100%;margin-bottom:14px}
   /* لا يُقسم صندوق أو صفّ بين صفحتين عند الطباعة */
-  .box,.due,.note,.tot,.sign,tr{break-inside:avoid;page-break-inside:avoid}
+  .box,.due,.note,.tot,.sign,.ft,tr{break-inside:avoid;page-break-inside:avoid}
+  /* العنوان لا يبقى وحده آخر الصفحة، والتوقيع والتذييل لا ينفردان بصفحة فارغة */
+  h1,h2,thead,.sign{break-after:avoid;page-break-after:avoid}
+  .sign+.note{margin-top:14px}
+  .note:has(+.sign){break-after:avoid;page-break-after:avoid}
+  .ft{break-before:avoid;page-break-before:avoid}
+  thead{display:table-header-group}
   table{width:100%;border-collapse:collapse;font-size:.83rem;margin-bottom:16px}
   /* جدول أعرض من الشاشة يُمرَّر بدل أن يُقصّ */
   .scrollx{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-bottom:16px}
@@ -417,7 +427,15 @@ const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc
   .noprint button{font-family:inherit;font-weight:600;font-size:.9rem;padding:10px 20px;border-radius:9px;border:0;cursor:pointer}
   .noprint .a{background:#0E3A37;color:#F6F1E4}
   .noprint .b{background:#fff;color:#0E3A37;border:1px solid #E4DDCD}
-  @media print{.noprint{display:none}}
+  @media print{
+    .noprint{display:none}
+    /* الورق: مسافات أضيق بنفس حجم الخط، فلا تخرج صفحة ثانية لسطر واحد */
+    body{line-height:1.55}
+    .hd{padding:13px 18px} h1{margin-top:15px} h2{margin:14px 0 7px} .sub{margin-bottom:11px}
+    th,td{padding:6px 9px} table{margin-bottom:12px}
+    .grid,.tot,.due{margin-bottom:12px} .box{padding:9px 13px} .tot>div{padding:8px} .due{padding:12px 18px}
+    .note{padding:8px 12px;margin-bottom:10px} .sign{margin-top:16px} .ft{margin-top:14px;padding-top:9px;line-height:1.45}
+  }
   /* الجوال (أقل من 480px): الترويسة والصندوقان المتجاوران والمربّعات تتراكب بدل أن تفيض */
   @media screen and (max-width:480px){
     body{padding:10px}
@@ -444,8 +462,9 @@ const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc
       padding:11px 15px;margin:14px 0 0;font-size:.82rem;font-weight:600;line-height:1.75}
   /* ── النسخة الإنجليزية: الاتجاه من اليسار، والمحاذاة الثابتة (right/left) تنقلب ── */
   #wq-en{font-family:"Segoe UI",Roboto,Helvetica,Arial,"IBM Plex Sans Arabic",sans-serif;line-height:1.6}
-  #wq-en .hd .lg,#wq-en .box .r span:first-child,#wq-en th,#wq-en .due .l{text-align:left}
-  #wq-en .hd .meta,#wq-en .box .r span:last-child,#wq-en .due .v{text-align:right}
+  #wq-en .hd .lg,#wq-en .box .r>span:first-child,#wq-en th,#wq-en .due .l{text-align:left}
+  #wq-en .hd .meta,#wq-en .box .r>span:last-child,#wq-en .due .v{text-align:right}
+  #wq-en .box .r>span:last-child{padding-right:0;padding-left:10px}
   @media screen and (max-width:480px){#wq-en .hd .meta,#wq-en .due,#wq-en .due .l,#wq-en .due .v{text-align:left}}
   [hidden]{display:none!important}
 </style></head><body>
@@ -644,8 +663,9 @@ function unitsRegisterHTML(p: any, tenants: any[], g: any, issuer: any = {}): st
         : `<span style="color:#137a50">لا شيء</span>`);
     }
     /* عدادا الوحدة (v15) — للشاغرة والمؤجّرة: الرقم يتبع الوحدة لا المستأجر */
-    if (t.elec_account) body += KV("عداد الكهرباء", `<span dir="ltr">${t.elec_account}</span>`);
-    if (t.water_account) body += KV("عداد الماء", `<span dir="ltr">${t.water_account}</span>`);
+    if (t.elec_account && t.water_account) body += KV("العدادات", `كهرباء <span dir="ltr">${t.elec_account}</span> · ماء <span dir="ltr">${t.water_account}</span>`);
+    else if (t.elec_account) body += KV("عداد الكهرباء", `<span dir="ltr">${t.elec_account}</span>`);
+    else if (t.water_account) body += KV("عداد الماء", `<span dir="ltr">${t.water_account}</span>`);
     return `<div style="border:1px solid #D9E2DF;border-radius:10px;padding:8px 10px;break-inside:avoid;page-break-inside:avoid">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>${unitTitle(type, t.unit, "plain")}</b>${pill}</div>
       ${desc ? `<div style="font-size:.78em;color:#5C6B67;margin:2px 0 4px">${desc}</div>` : `<div style="height:4px"></div>`}
@@ -740,6 +760,8 @@ export const brandInkOf = (issuer?: any): string | null => {
   const c = brandColorOf(issuer);
   return c ? (luminance(c) > 0.4 ? hexMix(c, "#000000", 0.55) : c) : null;
 };
+/** حرف الختم: «مكتب تميز» ← «ت»، و«مكتب الأفق» ← «أ» لا «ا» */
+const sealOf = (name: string) => name.replace(/^(مكتب|شركة|مؤسسة|وكالة)\s+/, "").trim().replace(/^ال(?=\S{2})/, "")[0] || name[0];
 const brandMark = (issuer: any, seal: string) => {
   const logo = brandLogoOf(issuer);
   return logo ? `<img class="logo" src="${logo}" alt="">` : `<div class="seal">${escH(seal)}</div>`;
@@ -748,7 +770,7 @@ const brandMark = (issuer: any, seal: string) => {
 const header = (docTitle: string, docNo: string, issuer?: Issuer | null, date?: string | null) => {
   const name = issuerName(issuer);
   /* الختم حرف واحد: «مكتب تميز» → «ت» لا «م» */
-  const seal = name ? (name.replace(/^(مكتب|شركة|مؤسسة|وكالة)\s+/, "").trim()[0] || name[0]) : "و";
+  const seal = name ? (sealOf(name)) : "و";
   return `${name ? brandCss(issuer) : ""}
 <div class="hd">
   <div class="lg">${name ? `${brandMark(issuer, seal)}<div><div class="t">${escH(name)}</div></div>` : logoSvg(46, "#FFFFFF", LOGO_GOLD_SOFT)}</div>
@@ -787,7 +809,7 @@ const footer = (issuer?: Issuer | null) => {
 /** ترويسة النسخة الإنجليزية — هوية المكتب كما سجّلها (الاسم لا يُترجم) */
 const headerEn = (docTitle: string, docNo: string, issuer?: Issuer | null, date?: string | null) => {
   const name = issuerName(issuer);
-  const seal = name ? (name.replace(/^(مكتب|شركة|مؤسسة|وكالة)\s+/, "").trim()[0] || name[0]) : "W";
+  const seal = name ? (sealOf(name)) : "W";
   return `${name ? brandCss(issuer) : ""}
 <div class="hd">
   <div class="lg">${name ? `${brandMark(issuer, seal)}<div><div class="t">${escH(name)}</div></div>` : logoSvg(46, "#FFFFFF", LOGO_GOLD_SOFT)}</div>
@@ -979,7 +1001,7 @@ ${shownPays.length ? `
       <td>${r.paid_on ? arDate(r.paid_on) : "—"}</td>
       <td>${sar(grossPay(r))}</td>
       <td>${payMethod(r)}</td>
-      <td>${[r.receipt_no ? `<span dir="ltr" style="font-family:monospace">سند ${escH(r.receipt_no)}</span>` : "", r.applies_to === "carried" ? "سداد متأخرات سابقة" : r.applies_to === "past_debt" ? "سداد دين سابق" : "", r.note ? escH(r.note) : ""].filter(Boolean).join(" · ") || "—"}</td>
+      <td>${[r.receipt_no ? `<span dir="ltr" style="font-variant-numeric:tabular-nums">سند ${escH(r.receipt_no)}</span>` : "", r.applies_to === "carried" ? "سداد متأخرات سابقة" : r.applies_to === "past_debt" ? "سداد دين سابق" : "", r.note ? escH(r.note) : ""].filter(Boolean).join(" · ") || "—"}</td>
     </tr>`).join("")}
     <tr style="background:#F3EEE2;font-weight:700">
       <td colspan="2">إجمالي المستلم</td>
@@ -1121,7 +1143,7 @@ ${shownPays.length ? `
       <td>${r.paid_on ? enDate(r.paid_on) : "—"}</td>
       <td>${sar(grossPay(r))}</td>
       <td>${Number(r.amount) < 0 ? "Correction" : methodEn(r.method)}</td>
-      <td>${[r.receipt_no ? `<span dir="ltr" style="font-family:monospace">Receipt ${escH(r.receipt_no)}</span>` : "", r.applies_to === "carried" ? "Carried-debt payment" : r.applies_to === "past_debt" ? "Previous-debt payment" : "", r._adjust ? "Correction to a previously recorded payment" : r.note ? `<span dir="auto">${escH(r.note)}</span>` : ""].filter(Boolean).join(" · ") || "—"}</td>
+      <td>${[r.receipt_no ? `<span dir="ltr" style="font-variant-numeric:tabular-nums">Receipt ${escH(r.receipt_no)}</span>` : "", r.applies_to === "carried" ? "Carried-debt payment" : r.applies_to === "past_debt" ? "Previous-debt payment" : "", r._adjust ? "Correction to a previously recorded payment" : r.note ? `<span dir="auto">${escH(r.note)}</span>` : ""].filter(Boolean).join(" · ") || "—"}</td>
     </tr>`).join("")}
     <tr style="background:#F3EEE2;font-weight:700">
       <td colspan="2">Total received</td>
@@ -1306,7 +1328,7 @@ ${vatNoWarn ? `<div class="note" style="border-inline-start-color:#D0453F;backgr
 ${isCN ? "" : `<div class="note">
   ${isTax ? "" : "فاتورة صادرة عن المؤجّر لغرض التوثيق بين الطرفين. "}السداد يتم مباشرةً للمؤجّر بالوسيلة المتفق عليها.
 </div>`}
-${isTax && !voided ? `<div class="note">
+${isTax && isCN && !voided ? `<div class="note">
   <b>عن الفوترة الإلكترونية:</b> هذا المستند ${isCN ? "إشعار دائن لمطالبة" : "مطالبة"} وليس فاتورة ضريبية — وثيق لا يُصدر فواتير ضريبية ولا يرتبط بمنصة «فاتورة».
   إن كانت المنشأة مسجّلة في الضريبة فتُصدر فاتورتها الضريبية من نظام فوترة مرتبط.
 </div>` : ""}
@@ -1392,7 +1414,7 @@ ${v.enabled ? `<table style="max-width:340px;margin-inline-start:auto">
 ${pm && !isCN ? `<div class="sub" style="margin-top:6px">Payment means: <b>${PAYMENT_MEANS_EN[pm]}</b></div>` : ""}
 
 ${claimNoteEn}
-${isTax && !voided ? `<div class="note">This is a payment request, not a tax invoice. The Arabic version of this document (same number) is the binding one; this English copy is for reference.</div>` : ""}
+${isTax && !voided ? `<div class="note">${isCN ? "This is a payment request, not a tax invoice. " : ""}The Arabic version of this document (same number) is the binding one; this English copy is for reference.</div>` : ""}
 
 ${snapOnNoVatNo && !voided ? `<div class="note"><b>Copy of a document issued as a tax invoice:</b> no valid VAT number is stored, so the QR code is not drawn on this copy.</div>` : ""}
 ${vatNoWarn ? `<div class="note" style="border-inline-start-color:#D0453F;background:#FBE9E7;color:#a5322c">
@@ -1522,7 +1544,7 @@ ${claimNoteAr}
 <div class="note">
   <b>كيف حُسبت:</b> ${explain.map((l) => `<div>• ${l}</div>`).join("")}
 </div>
-${isTax && !voided ? `<div class="note">
+${isTax && isCN && !voided ? `<div class="note">
   <b>عن الفوترة الإلكترونية:</b> هذا المستند ${isCN ? "إشعار دائن لمطالبة أتعاب" : "مطالبة أتعاب"} وليس فاتورة ضريبية — وثيق لا يُصدر فواتير ضريبية ولا يرتبط بمنصة «فاتورة».
 </div>` : vatOn ? "" : `<div class="note">فاتورة صادرة عن المكتب لتوثيق أتعاب الإدارة بين الطرفين، بلا ضريبة قيمة مضافة لأن المكتب غير مسجَّل في الضريبة.</div>`}
 
@@ -1981,9 +2003,10 @@ function showDocInline(html: string, actions?: DocAction[]) {
     "flex:0 0 auto;display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#0E3A37;" +
     "align-items:center;padding-top:calc(10px + env(safe-area-inset-top))";
 
+  const setLabel = (b: HTMLElement, label: string) => { b.innerHTML = iconizeHtml(escH(label)); };
   const mkBtn = (label: string, bg: string, color: string) => {
     const b = document.createElement("button");
-    b.textContent = label;
+    setLabel(b, label);
     b.style.cssText =
       `appearance:none;border:0;border-radius:10px;padding:10px 16px;font-size:15px;` +
       `font-weight:700;cursor:pointer;background:${bg};color:${color};` +
@@ -2029,7 +2052,7 @@ function showDocInline(html: string, actions?: DocAction[]) {
      كان في الإشعار الذي يختفي بعد ثوانٍ، أو في سجل المدفوعات */
   /* بزرّ إضافي تضيق الشاشة: نختصر «طباعة» وحشو الأزرار حتى تبقى في سطر واحد على 390px */
   if (actions?.length) {
-    printBtn.textContent = "🖨️ طباعة / PDF";
+    setLabel(printBtn, "🖨️ طباعة / PDF");
     [printBtn, closeBtn].forEach((b) => { b.style.paddingInline = "12px"; });
   }
   (actions || []).forEach((a) => {
@@ -3152,33 +3175,23 @@ ${totalDue > 0 || expiring > 0 ? `<div class="note">${[
     expiring ? `${expiring === 1 ? "عقد واحد ينتهي" : expiring === 2 ? "عقدان ينتهيان" : `${countAr(expiring, "عقد")} تنتهي`} خلال 60 يومًا — قرار التجديد مطلوب` : "",
   ].filter(Boolean).join(" · ")}</div>` : ""}
 
-${mode === "full" ? `
-<h2>بيانات العقار</h2>
-<div class="grid">
-  <div class="box">
-    <div class="r"><span>النوع</span><span>${typeLabel(p.property_type)}</span></div>
-    ${p.usage ? `<div class="r"><span>الاستخدام</span><span>${USAGE_AR[String(p.usage)] || p.usage}</span></div>` : ""}
-    ${p.address ? `<div class="r"><span>العنوان</span><span>${p.address}</span></div>` : ""}
-    ${p.city ? `<div class="r"><span>المدينة</span><span>${p.city}</span></div>` : ""}
-  </div>
-  <div class="box">
-    <div class="r"><span>عدد الوحدات</span><span>${p.tenants.length}</span></div>
-    ${/* (30 سبتمبر 2026) المربّع أعلاه «المُحصَّل خلال الفترة» = إجمالي المقبوض (14,500)،
-         وهذا بعد استبعاد الضريبة (13,000) — رقمان مختلفان تحت اسم واحد. */ ""}
-    <div class="r"><span>${(fin.vatCollected || 0) > 0 ? "صافي الإيجار بعد الضريبة" : "المحصَّل خلال الفترة"}</span><span><b style="color:#137a50">${sar(fin.collected)}</b> ريال</span></div>
-    ${direct > 0.005 ? `<div class="r"><span style="padding-inline-start:12px">— منها استلمها المالك مباشرة</span><span>${sar(direct)} ريال</span></div>` : ""}
-    <div class="r"><span>المتأخرات القائمة</span><span><b style="color:${totalDue > 0 ? "#a5322c" : "#137a50"}">${sar(totalDue)}</b> ريال</span></div>
-    ${arr.litigation > 0 ? `<div class="r"><span style="padding-inline-start:12px">— قيد المطالبة</span><span>${sar(arr.current)} ريال</span></div>
-    <div class="r"><span style="padding-inline-start:12px">— تحت التنفيذ القضائي</span><span>${sar(arr.litigation)} ريال</span></div>` : ""}
-    ${arr.carried > 0 ? `<div class="r"><span>دين مُرحَّل من مدة سابقة</span><span><b style="color:#9A4B00">${sar(arr.carried)}</b> ريال</span></div>` : ""}
-    ${arr.legacy > 0 ? `<div class="r"><span>على مستأجرين سابقين (وحدات شاغرة)</span><span><b style="color:#9A4B00">${sar(arr.legacy)}</b> ريال</span></div>` : ""}
-    ${arr.grand !== arr.total ? `<div class="r"><span><b>إجمالي المستحق على العقار</b></span><span><b style="color:${arr.grand > 0 ? "#a5322c" : "#137a50"}">${sar(arr.grand)}</b> ريال</span></div>` : ""}
-    ${feeLabel({ ...(p as any), mgmt_fee_pct: extra.fee_pct ?? (p as any).mgmt_fee_pct }) ? `<div class="r"><span>أتعاب الإدارة</span><span>${feeLabel({ ...(p as any), mgmt_fee_pct: extra.fee_pct ?? (p as any).mgmt_fee_pct })}${fin.feeFixed && fin.feeTimes !== undefined && fin.feeTimes !== 1 ? (fin.feeTimes === 0 ? " — لا استحقاق في هذه الفترة" : ` × ${fin.feeTimes}`) : ""}</span></div>` : ""}
-    ${Number(p.grace_days) > 0 ? `<div class="r"><span>فترة السماح</span><span>${daysAr(Number(p.grace_days))}</span></div>` : ""}
-  </div>
-</div>
-${propertyMetersHTML(p, (t) => `<h2>${t}</h2>`)}` : ""}
-
+${/* (27 ديسمبر 2026) المالك يسأل «كم لي؟» أولًا: كان الجواب في الصفحة السابعة بعد بطاقات الوحدات */ ""}
+${showFinance ? `
+<h2>الحساب الختامي للمالك</h2>
+<table>
+  <tbody>
+    ${(fin.vatCollected || 0) > 0 ? `<tr><td>إجمالي المقبوض خلال الفترة${vt.onTop > 0 ? ` <span style="font-size:.72rem;color:#5C6B67">(يشمل ${sar(vt.onTop)} ضريبة دُفعت فوق الإيجار)</span>` : ""}</td><td style="text-align:left">${sar(fin.grossCollected || 0)}</td></tr>
+    <tr><td>(−) ضريبة القيمة المضافة المحصَّلة <span style="font-size:.72rem;color:#5C6B67">(تُورَّد للهيئة — ليست إيرادًا للمالك)</span></td><td style="text-align:left">${sar(fin.vatCollected || 0)}</td></tr>` : ""}
+    <tr><td>${(fin.vatCollected || 0) > 0 ? "صافي إيراد المالك من الإيجار" : "المحصَّل خلال الفترة"}</td><td style="text-align:left"><b>${sar(fin.collected)}</b></td></tr>
+    <tr><td>(−) مصروفات الفترة</td><td style="text-align:left">${sar(fin.expenses)}</td></tr>
+    ${fin.feePct !== null || (fin.fee || 0) > 0 ? `<tr><td>(−) أتعاب الإدارة (${fin.feePct !== null ? `${fin.feePct}% من صافي الإيجار${(fin.feeExempt || 0) > 0 ? ` عدا تعويض التلفيات ${sar(fin.feeExempt || 0)}` : ""}` : escH(feeLabel(p as any) || "مبلغ ثابت")}${(p as any).fee_vat_inclusive && (fin.feeVat || 0) > 0 ? " — شاملة الضريبة" : ""})</td><td style="text-align:left">${sar(fin.feeBase ?? fin.fee)}</td></tr>${(fin.feeVat || 0) > 0 ? `<tr><td>(−) ضريبة على أتعاب الإدارة (${feeVatRate}%)</td><td style="text-align:left">${sar(fin.feeVat || 0)}</td></tr>` : ""}` : ""}
+    <tr><td><b>صافي المالك عن ${period.label}</b></td><td style="text-align:left"><b style="font-size:1.1rem">${sar(fin.net)} ريال</b></td></tr>
+    ${ownerPaid > 0.005 ? `<tr><td>(+) مصروفات دفعها المالك بنفسه <span style="font-size:.72rem;color:#5C6B67">(خُصمت أعلاه لأنها من مصروفات العقار، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(ownerPaid)}</td></tr>` : ""}
+    ${direct > 0.005 ? `<tr><td>(−) دفعات استلمها المالك مباشرة من المستأجرين <span style="font-size:.72rem;color:#5C6B67">(محصَّلة أعلاه لأن أقساطها سُدّدت، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(direct)}</td></tr>` : ""}
+    ${transfer.show ? `<tr style="background:#F3EEE2"><td><b>${transfer.label}</b>${transfer.value < 0 ? ` <span style="font-size:.72rem;color:#5C6B67">${directToOwnerOf(payments as any[]) > 0.005 ? "(أتعاب ومصروفات على مبالغ وصلت المالك مباشرة)" : "(المصروفات والأتعاب أكثر من المحصَّل في الفترة)"}</span>` : ""}</td><td style="text-align:left"><b style="font-size:1.1rem">${sar(transfer.abs)} ريال</b></td></tr>` : ""}
+  </tbody>
+</table>
+` : ""}
 ${(fin.feeExceedsCollected || (fin.feePct !== null && fin.feePct >= 30)) ? `
 <div class="note" style="border-inline-start-color:#a5322c;background:#FBE9E7;color:#a5322c">
   <b>راجع نسبة أتعاب الإدارة (${fin.feePct}%):</b>
@@ -3188,13 +3201,6 @@ ${(fin.feeExceedsCollected || (fin.feePct !== null && fin.feePct >= 30)) ? `
   وأتعاب الإدارة في السوق 2.5–15% عادةً، فالأرجح أن النسبة أُدخلت خطأً —
   صحّحها من إعدادات العقار وأعد إصدار التقرير.
 </div>` : ""}
-
-<h2>الوحدات — وصفها وإيجارها وحالتها في نهاية الفترة</h2>
-${unitsRegisterHTML(p, p.tenants || [], g, issuer)}
-<div class="box" style="margin-top:8px">
-  <div class="r"><span><b>إجمالي المتأخر</b> <span style="font-size:.72rem;color:#5C6B67">(${activeLate ? `متأخرات على ${countAr(activeLate, "وحدة", true)}` : "لا وحدات متأخرة"}${vacantOwing ? ` · شاغرة عليها دين سابق: ${vacantOwing}` : ""})</span></span>
-    <span><b>${sar(activeOwed)}</b>${legacyOwed > 0 ? ` <span style="font-size:.72rem;color:#5C6B67">+ ${sar(legacyOwed)} على مستأجرين سابقين</span>` : ""}</span></div>
-</div>
 
 <h2>الدفعات المستلمة خلال الفترة (${shownPays.length})</h2>
 ${shownPays.length ? `<div class="scrollx"><table>
@@ -3228,21 +3234,42 @@ ${exp.length ? `<div class="scrollx"><table>
   </tbody>
 </table></div>` : `<div class="sub">لا مصروفات مسجّلة خلال هذه الفترة.</div>`}
 
-<h2>الحساب الختامي للمالك</h2>
-<table>
-  <tbody>
-    ${(fin.vatCollected || 0) > 0 ? `<tr><td>إجمالي المقبوض خلال الفترة${vt.onTop > 0 ? ` <span style="font-size:.72rem;color:#5C6B67">(يشمل ${sar(vt.onTop)} ضريبة دُفعت فوق الإيجار)</span>` : ""}</td><td style="text-align:left">${sar(fin.grossCollected || 0)}</td></tr>
-    <tr><td>(−) ضريبة القيمة المضافة المحصَّلة <span style="font-size:.72rem;color:#5C6B67">(تُورَّد للهيئة — ليست إيرادًا للمالك)</span></td><td style="text-align:left">${sar(fin.vatCollected || 0)}</td></tr>` : ""}
-    <tr><td>${(fin.vatCollected || 0) > 0 ? "صافي إيراد المالك من الإيجار" : "المحصَّل خلال الفترة"}</td><td style="text-align:left"><b>${sar(fin.collected)}</b></td></tr>
-    <tr><td>(−) مصروفات الفترة</td><td style="text-align:left">${sar(fin.expenses)}</td></tr>
-    ${fin.feePct !== null || (fin.fee || 0) > 0 ? `<tr><td>(−) أتعاب الإدارة (${fin.feePct !== null ? `${fin.feePct}% من صافي الإيجار${(fin.feeExempt || 0) > 0 ? ` عدا تعويض التلفيات ${sar(fin.feeExempt || 0)}` : ""}` : escH(feeLabel(p as any) || "مبلغ ثابت")}${(p as any).fee_vat_inclusive && (fin.feeVat || 0) > 0 ? " — شاملة الضريبة" : ""})</td><td style="text-align:left">${sar(fin.feeBase ?? fin.fee)}</td></tr>${(fin.feeVat || 0) > 0 ? `<tr><td>(−) ضريبة على أتعاب الإدارة (${feeVatRate}%)</td><td style="text-align:left">${sar(fin.feeVat || 0)}</td></tr>` : ""}` : ""}
-    <tr><td><b>صافي المالك عن ${period.label}</b></td><td style="text-align:left"><b style="font-size:1.1rem">${sar(fin.net)} ريال</b></td></tr>
-    ${ownerPaid > 0.005 ? `<tr><td>(+) مصروفات دفعها المالك بنفسه <span style="font-size:.72rem;color:#5C6B67">(خُصمت أعلاه لأنها من مصروفات العقار، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(ownerPaid)}</td></tr>` : ""}
-    ${direct > 0.005 ? `<tr><td>(−) دفعات استلمها المالك مباشرة من المستأجرين <span style="font-size:.72rem;color:#5C6B67">(محصَّلة أعلاه لأن أقساطها سُدّدت، ولم تمرّ بالمكتب)</span></td><td style="text-align:left">${sar(direct)}</td></tr>` : ""}
-    ${transfer.show ? `<tr style="background:#F3EEE2"><td><b>${transfer.label}</b>${transfer.value < 0 ? ` <span style="font-size:.72rem;color:#5C6B67">${directToOwnerOf(payments as any[]) > 0.005 ? "(أتعاب ومصروفات على مبالغ وصلت المالك مباشرة)" : "(المصروفات والأتعاب أكثر من المحصَّل في الفترة)"}</span>` : ""}</td><td style="text-align:left"><b style="font-size:1.1rem">${sar(transfer.abs)} ريال</b></td></tr>` : ""}
-  </tbody>
-</table>
 ` : ""}
+${mode === "full" ? `
+<h2>بيانات العقار</h2>
+<div class="grid">
+  <div class="box">
+    <div class="r"><span>النوع</span><span>${typeLabel(p.property_type)}</span></div>
+    ${p.usage ? `<div class="r"><span>الاستخدام</span><span>${USAGE_AR[String(p.usage)] || p.usage}</span></div>` : ""}
+    ${p.address ? `<div class="r"><span>العنوان</span><span>${p.address}</span></div>` : ""}
+    ${p.city ? `<div class="r"><span>المدينة</span><span>${p.city}</span></div>` : ""}
+  </div>
+  <div class="box">
+    <div class="r"><span>عدد الوحدات</span><span>${p.tenants.length}</span></div>
+    ${/* (30 سبتمبر 2026) المربّع أعلاه «المُحصَّل خلال الفترة» = إجمالي المقبوض (14,500)،
+         وهذا بعد استبعاد الضريبة (13,000) — رقمان مختلفان تحت اسم واحد. */ ""}
+    <div class="r"><span>${(fin.vatCollected || 0) > 0 ? "صافي الإيجار بعد الضريبة" : "المحصَّل خلال الفترة"}</span><span><b style="color:#137a50">${sar(fin.collected)}</b> ريال</span></div>
+    ${direct > 0.005 ? `<div class="r"><span style="padding-inline-start:12px">— منها استلمها المالك مباشرة</span><span>${sar(direct)} ريال</span></div>` : ""}
+    <div class="r"><span>المتأخرات القائمة</span><span><b style="color:${totalDue > 0 ? "#a5322c" : "#137a50"}">${sar(totalDue)}</b> ريال</span></div>
+    ${arr.litigation > 0 ? `<div class="r"><span style="padding-inline-start:12px">— قيد المطالبة</span><span>${sar(arr.current)} ريال</span></div>
+    <div class="r"><span style="padding-inline-start:12px">— تحت التنفيذ القضائي</span><span>${sar(arr.litigation)} ريال</span></div>` : ""}
+    ${arr.carried > 0 ? `<div class="r"><span>دين مُرحَّل من مدة سابقة</span><span><b style="color:#9A4B00">${sar(arr.carried)}</b> ريال</span></div>` : ""}
+    ${arr.legacy > 0 ? `<div class="r"><span>على مستأجرين سابقين (وحدات شاغرة)</span><span><b style="color:#9A4B00">${sar(arr.legacy)}</b> ريال</span></div>` : ""}
+    ${arr.grand !== arr.total ? `<div class="r"><span><b>إجمالي المستحق على العقار</b></span><span><b style="color:${arr.grand > 0 ? "#a5322c" : "#137a50"}">${sar(arr.grand)}</b> ريال</span></div>` : ""}
+    ${feeLabel({ ...(p as any), mgmt_fee_pct: extra.fee_pct ?? (p as any).mgmt_fee_pct }) ? `<div class="r"><span>أتعاب الإدارة</span><span>${feeLabel({ ...(p as any), mgmt_fee_pct: extra.fee_pct ?? (p as any).mgmt_fee_pct })}${fin.feeFixed && fin.feeTimes !== undefined && fin.feeTimes !== 1 ? (fin.feeTimes === 0 ? " — لا استحقاق في هذه الفترة" : ` × ${fin.feeTimes}`) : ""}</span></div>` : ""}
+    ${Number(p.grace_days) > 0 ? `<div class="r"><span>فترة السماح</span><span>${daysAr(Number(p.grace_days))}</span></div>` : ""}
+  </div>
+</div>
+${propertyMetersHTML(p, (t) => `<h2>${t}</h2>`)}` : ""}
+
+
+<h2>الوحدات — وصفها وإيجارها وحالتها في نهاية الفترة</h2>
+${unitsRegisterHTML(p, p.tenants || [], g, issuer)}
+<div class="box" style="margin-top:8px">
+  <div class="r"><span><b>إجمالي المتأخر</b> <span style="font-size:.72rem;color:#5C6B67">(${activeLate ? `متأخرات على ${countAr(activeLate, "وحدة", true)}` : "لا وحدات متأخرة"}${vacantOwing ? ` · شاغرة عليها دين سابق: ${vacantOwing}` : ""})</span></span>
+    <span><b>${sar(activeOwed)}</b>${legacyOwed > 0 ? ` <span style="font-size:.72rem;color:#5C6B67">+ ${sar(legacyOwed)} على مستأجرين سابقين</span>` : ""}</span></div>
+</div>
+
 ${mode === "full" && exp.length && !showFinance ? `
 <h1 style="font-size:1rem">تفصيل مصروفات الفترة</h1>
 <div class="scrollx"><table>
@@ -4226,7 +4253,7 @@ ${header("سند صرف", e.voucher_no || "—", issuer, e.spent_on)}
 <div class="sub">${p.name}${e.unit ? ` · ${unitTitle(ul, e.unit, "plain")}` : ""}</div>
 
 <div class="box" style="margin-top:10px">
-  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${e.voucher_no || "—"}</span></div>
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-variant-numeric:tabular-nums;font-weight:700">${e.voucher_no || "—"}</span></div>
   ${rev > 0 ? `<div class="r"><span>حالة السند</span><span style="color:#B3261E;font-weight:700">معدّل${rev > 1 ? ` (التعديل ${rev})` : ""}${e.voucher_revised_on ? ` — ${arDateH(e.voucher_revised_on)}` : ""}<br><span style="font-weight:400;font-size:.85em;color:#555">هذه النسخة تحل محل أي نسخة سابقة بنفس الرقم</span></span></div>` : ""}
   <div class="r"><span>التاريخ</span><span>${arDateH(e.spent_on)}</span></div>
   <div class="r"><span>صُرف إلى</span><span style="font-weight:700">${e.payee_name || "—"}</span></div>
@@ -4281,7 +4308,7 @@ ${header(title, r.doc_no || "—", issuer, r.entry_on)}
 <div class="sub">${p.name}${unitNo ? ` · ${unitTitle(ul, unitNo, "plain")}` : ""}</div>
 
 <div class="box" style="margin-top:10px">
-  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${r.doc_no || "—"}</span></div>
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-variant-numeric:tabular-nums;font-weight:700">${r.doc_no || "—"}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(r.entry_on)}</span></div>
   <div class="r"><span>${applied ? "المستأجر" : incoming ? "استلمنا من" : "صُرف إلى"}</span><span style="font-weight:700">${party || "________________"}</span></div>
   <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
@@ -4368,7 +4395,7 @@ export function receiptRowsHTML(pay: ReceiptPayment, t: ReceiptTenant, p: Receip
   const rv = receiptVat(pay, t, p);
   const amount = rv.total;
   return `
-  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${pay.receipt_no || "—"}</span></div>
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-variant-numeric:tabular-nums;font-weight:700">${pay.receipt_no || "—"}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(pay.paid_on)}</span></div>
   <div class="r"><span>${pay.received_by === "owner" ? "المسدِّد" : "استلمنا من"}</span><span style="font-weight:700">${pay.payer_name || t.name}</span></div>
   ${(() => { const r = unitRowPair(ul, unit); return r ? `<div class="r"><span>${r[0]}</span><span>${r[1]} — ${p.name}</span></div>` : `<div class="r"><span>العقار</span><span>${p.name}</span></div>`; })()}
@@ -4433,7 +4460,7 @@ ${header("سند قبض", no, issuer, e.entry_on)}
 <div class="sub">${e.categoryLabel}</div>
 
 <div class="box" style="margin-top:10px">
-  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${no}</span></div>
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-variant-numeric:tabular-nums;font-weight:700">${no}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(e.entry_on)}</span></div>
   <div class="r"><span>استلمنا من</span><span style="font-weight:700">${e.party || "—"}</span></div>
   <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
@@ -4474,7 +4501,7 @@ ${header("سند صرف", no, issuer, e.entry_on)}
 <div class="sub">${e.categoryLabel}</div>
 
 <div class="box" style="margin-top:10px">
-  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${no}</span></div>
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-variant-numeric:tabular-nums;font-weight:700">${no}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(e.entry_on)}</span></div>
   <div class="r"><span>صُرف إلى</span><span style="font-weight:700">${e.party || "—"}</span></div>
   <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
@@ -4517,7 +4544,7 @@ ${header(title, no, issuer, e.transferred_on)}
 <div class="sub">حساب المالك الجاري — ${ownerName}</div>
 ${reversal ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:center;font-weight:800;padding:8px;margin:10px 0;border-radius:10px">عكسٌ لقيد سابق — يُلغي أثره على رصيد المالك</div>` : ""}
 <div class="box" style="margin-top:10px">
-  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${no}</span></div>
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-variant-numeric:tabular-nums;font-weight:700">${no}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(e.transferred_on)}</span></div>
   <div class="r"><span>${out ? "حُوِّل إلى" : "استُلم من"}</span><span style="font-weight:700">${ownerName}</span></div>
   <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
@@ -4555,7 +4582,7 @@ ${reversed ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:cent
 <div class="sub"><span dir="auto">${p.name}</span>${t.unit ? ` · ${ul} <span dir="auto">${t.unit}</span>` : ""}</div>
 
 <div class="box" style="margin-top:10px">
-  <div class="r"><span>Receipt no.</span><span dir="ltr" style="font-family:monospace;font-weight:700">${pay.receipt_no || "—"}</span></div>
+  <div class="r"><span>Receipt no.</span><span dir="ltr" style="font-variant-numeric:tabular-nums;font-weight:700">${pay.receipt_no || "—"}</span></div>
   <div class="r"><span>Date</span><span>${enDate(pay.paid_on)}</span></div>
   <div class="r"><span>Received from</span><span dir="auto" style="font-weight:700">${pay.payer_name || t.name}</span></div>
   <div class="r"><span>${ul}</span><span dir="auto">${unit} — ${p.name}</span></div>
@@ -4707,7 +4734,7 @@ ${header(title, no, issuer, e.entry_on)}
 <div class="sub">العهدة: ${f.name}${f.giver ? ` · سلّمها ${f.giver}` : ""}</div>
 ${reversal ? `<div style="border:3px solid #a5322c;color:#a5322c;text-align:center;font-weight:800;padding:8px;margin:10px 0;border-radius:10px">عكسٌ لقيد سابق — يُلغي أثره على باقي العهدة</div>` : ""}
 <div class="box" style="margin-top:10px">
-  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-family:monospace;font-weight:700">${no}</span></div>
+  <div class="r"><span>رقم السند</span><span dir="ltr" style="font-variant-numeric:tabular-nums;font-weight:700">${no}</span></div>
   <div class="r"><span>التاريخ</span><span>${arDateH(e.entry_on)}</span></div>
   <div class="r"><span>المبلغ</span><span style="font-weight:700;font-size:1.1em">${sar(amount)} ريال</span></div>
   <div class="r"><span>المبلغ بالحروف</span><span>${riyalsInWords(amount)}</span></div>

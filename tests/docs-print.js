@@ -1,0 +1,23 @@
+/* المستندات والرسائل والأيقونات (27 ديسمبر 2026) */
+const { execFileSync } = require("child_process"), fs = require("fs"), path = require("path");
+const root = path.join(__dirname, "..");
+for (const f of ["documents", "domain"]) execFileSync("npx", ["esbuild", `lib/${f}.ts`, "--bundle", "--format=cjs", "--platform=node", "--alias:@=.", `--outfile=/tmp/b/${f}.js`], { cwd: root, stdio: "ignore" });
+const D = require("/tmp/b/documents.js"), M = require("/tmp/b/domain.js");
+let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? "✓ " : "✗ ") + m); };
+const O = { billing_name: "مكتب الأفق", billing_phone: "0501234567" };
+const t = { id: "t", name: "سعد", unit: "3", rent_amount: 3000, payment_frequency: "monthly", contract_periods: 12, paid_periods: 4, contract_start: "2026-01-01" };
+const p = { id: "p", name: "برج", property_type: "residential", mgmt_fee_pct: 5, owner_name: "علي", tenants: [t] };
+const per = { label: "سبتمبر 2026", from: "2026-09-01", to: "2026-09-30" };
+const h = D.ownerReportHTML(p, per, [{ id: "1", tenant_id: "t", tenant_name: "سعد", unit: "3", paid_on: "2026-09-05", amount: 3000, method: "cash", created_at: "2026-09-05" }], O, {}, "full");
+const at = (x) => h.indexOf(x);
+ok(at("الحساب الختامي للمالك") > 0 && at("الحساب الختامي للمالك") < at("الدفعات المستلمة خلال الفترة"), "تقرير المالك يبدأ بالصافي");
+ok(at("الدفعات المستلمة خلال الفترة") < at("بيانات العقار") && at("بيانات العقار") < at("الوحدات — وصفها"), "ثم الدفعات ثم العقار ثم الوحدات");
+ok(h.split("الحساب الختامي للمالك").length === 2 && h.split("الدفعات المستلمة خلال الفترة").length === 2, "لا قسم مكرر ولا ساقط");
+ok(/<div class="seal">أ<\/div>/.test(h), "ختم «مكتب الأفق» حرفه «أ»");
+ok(!/[\u{1F300}-\u{1FAFF}]/u.test(h.replace(/<(style|script)[\s\S]*?<\/\1>/g, "")), "لا رموز ملوّنة في المستند");
+ok(/\.ft\{break-before:avoid/.test(h) && /h1,h2,thead,\.sign\{break-after:avoid/.test(h), "التذييل والعنوان لا ينفردان بصفحة");
+ok(M.unitInMsg("شقة", "3") === "شقة (3)" && M.unitInMsg("شقة", "") === "شقة" && M.unitInMsg("شقة", "—") === "شقة" && M.unitInMsg("فيلا", "فيلا 2") === "فيلا 2", "اسم الوحدة في الرسائل بلا فراغ ولا تكرار");
+const I = fs.readFileSync(path.join(root, "components/Icon.tsx"), "utf8");
+ok(/expense: ICON_D\["banknote-arrow-down"\]/.test(I) && /trash: ICON_D\["trash-2"\]/.test(I), "أيقونة المصروفات ليست سلة حذف");
+for (const f of ["PortfolioView", "PropertyView", "TenantPortal"]) ok(!/unitText(En)?: `\$\{/.test(fs.readFileSync(path.join(root, `components/${f}.tsx`), "utf8")), `رسائل ${f} من دالة الاسم المشتركة`);
+if (bad) process.exit(1);

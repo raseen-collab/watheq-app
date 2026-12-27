@@ -46,6 +46,12 @@ export function unitTitle(word: string, unit?: string | null, style: "numbered" 
   if (UNIT_HAS_TYPE.test(u)) return u;
   return style === "plain" ? `${word} ${u}` : `${word} رقم (${u})`;
 }
+/** الوحدة في نص الرسائل: «شقة (3)» · «فيلا 2» إن حمل الرقم نوعه · «شقة» بلا رقم (لا «شقة (—)») */
+export function unitInMsg(word: string, unit?: string | null): string {
+  const u = String(unit ?? "").trim();
+  if (!u || u === "—") return word;
+  return UNIT_HAS_TYPE.test(u) ? u : `${word} (${u})`;
+}
 /** سطر «النوع | الرقم» في بطاقة المستند — null بلا رقم (لا «شقة —»)، و«الوحدة» عنوانًا إن حمل الرقم نوعه */
 export function unitRowPair(word: string, unit?: string | null): [string, string] | null {
   const u = String(unit ?? "").trim();

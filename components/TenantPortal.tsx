@@ -1,5 +1,5 @@
 "use client";
-import { unitTitle } from "@/lib/domain";
+import { unitTitle, unitInMsg } from "@/lib/domain";
 import { portalLinkMsg, portalLinkMsgEn } from "@/lib/tenant-messages";
 import { pickMsg } from "@/lib/msg-lang";
 import { unitWordEn } from "@/lib/docEn";
@@ -69,8 +69,8 @@ export function TenantLinkModal({ tenant, propertyName, unitWord, orgName, db, d
 
   /* (v105) بلغة المستأجر — lib/tenant-messages */
   const waText = () => {
-    const pi = { tenantName: tenant.name, unitText: `${unitWord} (${tenant.unit || "—"})`,
-      unitTextEn: `${unitWordEn((tenant as any).unit_type, null)} (${tenant.unit || "—"})`, propertyName, url, signer: orgName || undefined };
+    const pi = { tenantName: tenant.name, unitText: unitInMsg(unitWord, tenant.unit),
+      unitTextEn: unitInMsg(unitWordEn((tenant as any).unit_type, null), tenant.unit), propertyName, url, signer: orgName || undefined };
     return pickMsg((tenant as any).msg_lang, () => portalLinkMsg(pi), () => portalLinkMsgEn(pi));
   };
 
