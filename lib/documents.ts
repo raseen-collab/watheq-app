@@ -1,3 +1,4 @@
+import type { LedgerSummary } from "@/lib/office-ledger";
 import { logoSvg, LOGO_GOLD_SOFT } from "./logo";
 import { contractState, buildSchedule, freqLabel, splitVat, settleDeposit, vacancyDays, isVacant, unitVatApplies, expectedNext12, lastInstallmentOf, paidValue } from "./contracts";
 import { complianceState, brokerageEnd, expectedCommission, UI_LEGAL, LEGAL_DISCLAIMER, DEFAULT_COMMISSION_PCT, type ComplianceItem } from "./compliance";
@@ -343,11 +344,14 @@ export const docCsp = (nonce: string) =>
  * نفسها لحظة الإصدار، فلا تختلف أرقامهما. ‎#en في الرابط يفتح الإنجليزية مباشرة.
  */
 export type EnDoc = { title: string; inner: string };
+const NW_CELL = new RegExp(`(<td[^>]*>)(\\d{1,2} (?:${MONTHS_AR.join("|")}) \\d{4}|[A-Z]{1,4}-[\\d-]{1,12})(?=<)`, "g");
 const SHELL = (title: string, inner: string, mark: Mark = "none", en?: EnDoc | null) => {
   const nonce = newNonce();
   /* السكربتات الثابتة تحمل nonce="__WQ_NONCE__" ويُستبدل هنا. نصّ المستخدم لا
      يستطيع إنتاج هذه السمة: علامة " فيه مُهرَّبة دائمًا. */
   /* أيقونات المستند من مجموعة التطبيق نفسها، لا رموز ملوّنة يختلف شكلها بين الأجهزة */
+  /* التاريخ ورقم السند لا ينكسران على سطرين في السجلات (table.wd)؛ الجداول الكثيرة الأعمدة تبقى مرنة */
+  inner = inner.replace(NW_CELL, '$1<span class="nw">$2</span>');
   return iconizeHtml(SHELL_RAW(title, inner, mark, en)).split(`nonce="${NONCE_MARK}"`).join(`nonce="${nonce}"`)
     .replace(`content="${NONCE_MARK}"`, `content="${docCsp(nonce)}"`);
 };
@@ -398,6 +402,9 @@ const SHELL_RAW = (title: string, inner: string, mark: Mark = "none", en?: EnDoc
   .note:has(+.sign){break-after:avoid;page-break-after:avoid}
   .ft{break-before:avoid;page-break-before:avoid}
   thead{display:table-header-group}
+  .wd .nw{white-space:nowrap}
+  /* سطر المجموع لا ينفرد في أول صفحة جديدة */
+  .wd tbody tr:last-child:not(:first-child){break-before:avoid;page-break-before:avoid}
   table{width:100%;border-collapse:collapse;font-size:.83rem;margin-bottom:16px}
   /* جدول أعرض من الشاشة يُمرَّر بدل أن يُقصّ */
   .scrollx{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-bottom:16px}
@@ -3743,7 +3750,7 @@ export function listingsRegisterHTML(items: Listing[], orgName: string, issuer: 
     const fr = freshness(l);
     const ppm = pricePerMeter(l);
     return `<tr>
-      <td><b>${l.code || "—"}</b></td>
+      <td style="white-space:nowrap"><b>${l.code || "—"}</b></td>
       <td>${meta.icon} ${meta.label} — ${OFFER_LABEL[l.offer_type] || ""}</td>
       <td>${shortDesc(l)}${l.title ? `<div style="font-size:.72rem;color:#5C6B67">${l.title}</div>` : ""}</td>
       <td>${Number(l.price) > 0 ? sar(Number(l.price)) : "—"}</td>
@@ -3769,7 +3776,7 @@ ${header("سجل المعروضات", who, issuer)}
 ${s.stale > 0 ? `<div class="note">${s.stale === 1 ? "معروض واحد لم يُؤكَّد توفره" : `${countAr(s.stale, "معروض")} لم يُؤكَّد توفرها`} منذ ${daysAr(STALE_DAYS)} أو أكثر — تأكّد من المالك قبل عرضها على أي عميل.</div>` : ""}
 
 <h2>المعروضات</h2>
-${rows.length ? `<div class="scrollx"><table>
+${rows.length ? `<div class="scrollx"><table class="wd">
   <thead><tr><th>الكود</th><th>النوع</th><th>الوصف</th><th>السعر</th><th>سعر المتر</th><th>المالك</th><th>آخر تأكيد</th><th>الحالة</th></tr></thead>
   <tbody>${rows.map(line).join("")}</tbody>
 </table></div>` : `<div class="sub">لا معروضات مسجّلة بعد.</div>`}
@@ -3810,7 +3817,7 @@ ${header("محضر عرض معروض", who, issuer)}
 <h2>المعروض</h2>
 <table>
   <tbody>
-    <tr><th>الكود</th><td><b>${l.code || "—"}</b></td><th>النوع</th><td>${meta.icon} ${meta.label} — ${OFFER_LABEL[l.offer_type] || ""}</td></tr>
+    <tr><th>الكود</th><td style="white-space:nowrap"><b>${l.code || "—"}</b></td><th>النوع</th><td>${meta.icon} ${meta.label} — ${OFFER_LABEL[l.offer_type] || ""}</td></tr>
     <tr><th>الوصف</th><td>${shortDesc(l)}${l.title ? ` · ${l.title}` : ""}</td><th>الحالة الآن</th><td><span class="pill ${st.tone === "ok" ? "p" : "u"}">${st.label}</span></td></tr>
     <tr><th>السعر المعلن</th><td>${Number(l.price) > 0 ? `${sar(Number(l.price))} ريال${l.offer_type === "rent" ? " سنويًّا" : ""}` : "—"}</td><th>آخر تأكيد للتوفر</th><td>${arDate(l.last_confirmed_at)}</td></tr>
     <tr><th>تفويض المالك</th><td>${l.owner_authorized === true ? "موجود" : l.owner_authorized === false ? "لا يوجد" : "غير محدَّد"}</td><th>الرابط العام</th><td>${(links || []).length ? `${countAr(views, "مشاهدة")}${lastView ? ` · آخرها ${arDate(lastView)}` : ""}` : "لم يُنشأ"}</td></tr>
@@ -3949,21 +3956,19 @@ ${cats.length ? `
 
 ${Object.entries(byProp).map(([name, items]) => `
 <h2 style="margin-top:18px">${name} — ${sar(sumExpensesLocal(items))} ريال</h2>
-<div class="scrollx"><table>
-  <thead><tr><th>التاريخ</th><th>الوحدة</th><th>التصنيف</th><th>المورّد</th><th>رقم الفاتورة</th><th>المبلغ</th><th>على من</th><th>الحالة</th><th>ملاحظة</th></tr></thead>
+<div class="scrollx"><table class="wd">
+  <thead><tr><th>التاريخ</th><th>الوحدة</th><th>التصنيف</th><th style="width:33%">المورّد والبيان</th><th>المبلغ</th><th style="width:15%">على من</th><th>الحالة</th></tr></thead>
   <tbody>
     ${items.map((e) => `<tr>
       <td>${arDate(e.spent_on)}</td>
       <td>${e.unit || "—"}</td>
       <td>${catLabel(e.category)}</td>
-      <td>${e.vendor || "—"}</td>
-      <td dir="ltr">${e.invoice_no || "—"}</td>
+      <td>${`${e.vendor || ""}${e.invoice_no || e.note ? `<div style="font-size:.72rem;color:#5C6B67;line-height:1.5">${[e.invoice_no ? `فاتورة <bdi>${e.invoice_no}</bdi>` : "", e.note ? escH(e.note) : ""].filter(Boolean).join(" · ")}</div>` : ""}` || "—"}</td>
       <td><b>${sar(e.amount)}</b></td>
       <td>${isBillable(e) ? "المالك" : "<span style='color:#5C6B67'>المكتب</span>"}${e.paid_by ? `<div style="font-size:.65rem;color:#5C6B67">${PAID_BY[String(e.paid_by)] || ""}</div>` : ""}</td>
       <td>${e.status === "due" ? '<span class="pill u">مستحقة</span>' : '<span class="pill p">مدفوعة</span>'}</td>
-      <td>${e.note ? escH(e.note) : "—"}</td>
     </tr>`).join("")}
-    <tr><td colspan="5"><b>مجموع ${name}</b></td><td colspan="4"><b>${sar(sumExpensesLocal(items))} ريال</b></td></tr>
+    <tr><td colspan="4"><b>مجموع ${name}</b></td><td colspan="3"><b>${sar(sumExpensesLocal(items))} ريال</b></td></tr>
   </tbody>
 </table></div>`).join("")}
 
@@ -3973,6 +3978,81 @@ ${Object.entries(byProp).map(([name, items]) => `
   سجل استرشادي صادر آليًّا بتاريخ ${arDate(today())}.
 </div>`;
   return SHELL(`سجل المصروفات — ${period.label}`, inner + footer(issuer), markOf(issuer));
+}
+
+// ============================================================
+// حسابات المكتب — دخل المكتب ومصروفاته وصافيه في فترة (27 ديسمبر 2026)
+//
+// كان زر الطباعة يطبع شاشة التطبيق نفسها. الأرقام كلها من ledgerSummary كما
+// تعرضها الشاشة، ولا يُعاد حسابها هنا.
+// ============================================================
+export function officeLedgerHTML(
+  sum: LedgerSummary, period: { label: string; from: string; to: string }, issuer: Issuer = {},
+  o: { only?: "income" | "expense" | null } = {},
+) {
+  sum = scrub(sum); period = scrub(period); issuer = scrub(issuer);
+  const only = o.only || null;
+  const money = (n: number) => `${n < 0 ? "−" : ""}${sar(Math.abs(n))}`;
+  /* رسالة تحويل ملصقة كاملة تبلغ 1000 حرف: السجل يكتفي بأولها، ونصّها الكامل في السند */
+  const short = (v?: string | null) => {
+    const x = unesc(v).replace(/\s+/g, " ").trim();
+    return escH(x.length > 110 ? x.slice(0, 110).trim() + "…" : x);
+  };
+  const part = (kind: "income" | "expense") => {
+    const income = kind === "income";
+    const rows = sum.lines.filter((l) => l.kind === kind)
+      .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    const total = income ? sum.income.total : sum.expense.total;
+    const title = income ? "الدخل" : "المصروفات";
+    if (!rows.length) return `<h2>${title}</h2><p class="sub">لا ${income ? "دخل مسجَّل" : "مصروفات مسجَّلة"} في هذه الفترة.</p>`;
+    return `
+<h2>تفصيل ${title} (${countAr(rows.length, "قيد", true)})</h2>
+<div class="scrollx"><table class="lg-rows wd"><thead><tr><th>التاريخ</th><th>البيان</th><th>${income ? "من" : "إلى"}</th><th>رقم السند</th><th>المبلغ</th></tr></thead><tbody>
+${rows.map((l) => `<tr>
+<td>${l.date ? arDate(l.date) : "الفترة كلها"}</td>
+<td><b>${l.label}</b>${l.property ? `<div class="lg-n">${l.property}${l.unit ? ` · وحدة ${l.unit}` : ""}</div>` : ""}${l.note ? `<div class="lg-n">${short(l.note)}</div>` : ""}${l.reference ? `<div class="lg-n">مرجع: <bdi>${l.reference}</bdi></div>` : ""}</td>
+<td>${l.party || "—"}</td>
+<td><bdi>${l.docNo || "—"}</bdi></td>
+<td>${sar(l.amount)}</td></tr>`).join("")}
+<tr class="lg-sum"><td colspan="4">إجمالي ${title}</td><td>${sar(total)}</td></tr>
+</tbody></table></div>`;
+  };
+  const catBox = (kind: "income" | "expense") => {
+    const x = kind === "income" ? sum.income : sum.expense;
+    return `<div class="box"><h3>${kind === "income" ? "الدخل" : "المصروفات"} حسب النوع</h3>${x.byCat.length
+      ? x.byCat.map((c) => `<div class="r"><span>${c.label}</span><span>${sar(c.total)}${x.total > 0 ? ` <span class="lg-n">(${Math.round((c.total / x.total) * 100)}%)</span>` : ""}</span></div>`).join("")
+      : `<div class="r"><span>لا قيود في هذه الفترة</span><span></span></div>`}</div>`;
+  };
+  const title = only === "income" ? "دخل المكتب" : only === "expense" ? "مصروفات المكتب" : "حسابات المكتب";
+  const notes = [
+    only !== "expense" && sum.income.fees > 0 ? "أتعاب الإدارة محتسبة من المبالغ المحصَّلة في الفترة حسب أتعاب كل عقار." : "",
+    only !== "expense" && sum.income.feeVat > 0 ? `ضريبة القيمة المضافة على الأتعاب ${sar(sum.income.feeVat)} ريال، وهي غير داخلة في الدخل أعلاه.` : "",
+    only !== "expense" && sum.feeDoubleRisk ? `للمراجعة: أتعاب مسجَّلة يدويًّا على ${sum.feeDoubleProps.join("، ")} قد تكون محتسبة تلقائيًّا أيضًا.` : "",
+    only !== "income" && sum.advances > 0 ? `سلف دفعها المكتب عن الملّاك ${sar(sum.advances)} ريال، تُستردّ منهم ولا تدخل في المصروفات.` : "",
+    "سجل داخلي للمكتب، لا يظهر في كشوف الملّاك.",
+  ].filter(Boolean);
+  const inner = `
+<style>
+.lg-rows td:last-child,.lg-rows th:last-child{text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lg-rows{table-layout:fixed}.lg-rows th:nth-child(1){width:17%}.lg-rows th:nth-child(3){width:20%}.lg-rows th:nth-child(4){width:12%}.lg-rows th:nth-child(5){width:12%}
+.lg-rows td{vertical-align:top;overflow-wrap:anywhere}.lg-rows td:last-child{font-weight:700}
+.lg-n{font-size:.72rem;color:#5C6B67;overflow-wrap:anywhere;line-height:1.5}
+.lg-sum td{font-weight:700;background:#F3EEE2;border-top:2px solid #E4DDCD}
+.lg-sum{break-before:avoid;page-break-before:avoid}
+</style>
+${header(title, period.label, issuer)}
+<h1>${title} — ${period.label}</h1>
+<div class="sub">من ${arDate(period.from)} إلى ${arDate(period.to)}</div>
+${only ? "" : `<div class="tot">
+  <div><div class="v g">${sar(sum.income.total)}</div><div class="l">الدخل (ريال)</div></div>
+  <div><div class="v r">${sar(sum.expense.total)}</div><div class="l">المصروفات (ريال)</div></div>
+  <div><div class="v${sum.net < 0 ? " r" : ""}">${money(sum.net)}</div><div class="l">صافي المكتب (ريال)</div></div>
+</div>`}
+${only ? catBox(only) : `<div class="grid">${catBox("income")}${catBox("expense")}</div>`}
+${only === "expense" ? "" : part("income")}
+${only === "income" ? "" : part("expense")}
+<div class="note">${notes.join("<br>")}</div>`;
+  return SHELL(`${title} — ${period.label}`, inner + footer(issuer), markOf(issuer));
 }
 
 /** مجموع بسيط بلا فلترة — داخلي لهذا التقرير */
@@ -4708,10 +4788,10 @@ ${header("تقرير عهدة", "", issuer, riyadhTodayISO())}
   ${s.returned ? `<tr><td>المُرجَع</td><td class="num">${sgn(-s.returned)} ريال</td></tr>` : ""}
   <tr><td><b>${over ? "صُرف أكثر من العهدة بـ" : "الباقي من العهدة"}</b></td><td class="num"><b>${sar(Math.abs(s.closing))} ريال</b></td></tr>
 </table>
-${catRows ? `<h1 style="font-size:1rem">المصروف حسب النوع</h1><table>${catRows}</table>` : ""}
-${propRows ? `<h1 style="font-size:1rem">المصروف حسب العقار</h1><table>${propRows}</table>` : ""}
-<h1 style="font-size:1rem">الحركات</h1>
-${rows ? `<table><tr><th>التاريخ</th><th>البيان</th><th>السند</th><th>المبلغ</th><th>الباقي</th></tr>${rows}</table>` : `<p class="sub">لا حركات في هذه الفترة.</p>`}
+${catRows ? `<h2>المصروف حسب النوع</h2><table>${catRows}</table>` : ""}
+${propRows ? `<h2>المصروف حسب العقار</h2><table>${propRows}</table>` : ""}
+<h2>الحركات</h2>
+${rows ? `<div class="scrollx"><table class="wd"><thead><tr><th>التاريخ</th><th style="width:53%">البيان</th><th>السند</th><th>المبلغ</th><th>الباقي</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="sub">لا حركات في هذه الفترة.</p>`}
 ${f.note ? `<p class="sub" style="font-size:.8rem">ملاحظة: ${f.note}</p>` : ""}
 <p class="sub" style="font-size:.78rem">هذه العهدة منفصلة عن إيجارات العقارات وتقرير المالك: لا يُخصم منها شيء ولا تُضاف إليها.${over ? " الصرف تجاوز المستلم — الفرق دفعه المكتب ويُسوّى مع من سلّم العهدة." : ""} القيود لا تُعدَّل ولا تُحذف، والتصحيح بقيد عكس يظهر في السجل.</p>
 ${footer(issuer)}`;

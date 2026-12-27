@@ -19,7 +19,7 @@ import { createClient } from "@/lib/supabase-client";
 import { getOffice, can, type Office } from "@/lib/office";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { sar, today } from "@/lib/utils";
-import { arDate, pastVatOf, officeReceiptHTML, officeVoucherHTML, openDoc } from "@/lib/documents";
+import { arDate, pastVatOf, officeReceiptHTML, officeVoucherHTML, officeLedgerHTML, openDoc } from "@/lib/documents";
 import { buildCollection } from "@/lib/collection";
 import { catLabel, feeAt, loadFeeHistory } from "@/lib/expenses";
 import { INCOME_CATS, EXPENSE_CATS_OFFICE, ledgerCatLabel, ledgerSummary, periodBounds, validateEntry, ledgerCatIcon, ledgerCSV, prefillFromQuery,
@@ -257,6 +257,13 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
     }, { ...(issuer || {}), org_name: (issuer as any)?.org_name || orgName }));
   }
 
+  /** مستند الفترة كاملًا، أو الدخل/المصروف وحده إن اختاره من «القيود» */
+  function printLedger() {
+    if (!sum || !bounds) return;
+    openDoc(officeLedgerHTML(sum, bounds, { ...(issuer || {}), org_name: (issuer as any)?.org_name || orgName },
+      { only: showLines === "all" ? null : showLines }));
+  }
+
   function exportCSV() {
     if (!sum) return;
     const blob = new Blob([ledgerCSV(sum.lines, bounds?.label || period, { feeVat: sum.income.feeVat })], { type: "text/csv;charset=utf-8" });
@@ -281,13 +288,13 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
         <button className={`btn text-sm ${period === yearOf ? "btn-primary" : "btn-ghost"}`} onClick={() => setPeriod(period === yearOf ? thisMonth : yearOf)}>
           {period === yearOf ? `سنة ${yearOf} ✓` : `السنة كاملة ${yearOf}`}
         </button>
-        <div className="ms-auto flex gap-2">
+        <div className="sm:ms-auto flex flex-wrap gap-2">
           {canWrite && <button className="btn btn-gold text-sm" onClick={() => { setDraft(null); setAdding(adding === "income" ? null : "income"); }}>+ دخل</button>}
           {canWrite && <button className="btn btn-ghost text-sm" onClick={() => { setDraft(null); setAdding(adding === "expense" ? null : "expense"); }}>+ مصروف مكتب</button>}
           {can(office, "export_data") && <button className="btn btn-ghost text-sm" onClick={exportCSV} disabled={!sum} title="ملف القيود — يفتح في Excel">⬇ تصدير Excel</button>}
           {can(office, "export_data") && can(office, "view_financials") && <button className="btn btn-ghost text-sm" onClick={() => void exportForAccountant()} disabled={acctBusy}
             title="فواتير الإيجار الصادرة في الفترة — ملف Excel جاهز لاستيراده في برنامجك المحاسبي المربوط بالزكاة">{acctBusy ? "…" : "🧾 فواتير للمحاسب"}</button>}
-          <button className="btn btn-ghost text-sm" onClick={() => window.print()} title="طباعة الدفتر">🖨️ طباعة</button>
+          <button className="btn btn-ghost text-sm" onClick={printLedger} disabled={!sum || loading} title="مستند A4 مرتب بحسابات الفترة — طباعة أو PDF">🖨️ طباعة</button>
         </div>
       </div>
 

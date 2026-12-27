@@ -1,36 +1,42 @@
 "use client";
 // ============================================================
-// وثيق — شاشة «تعذّر الاتصال، نعيد المحاولة»
+// وثيق — شاشة «الاتصال تعثّر، نعيد المحاولة»
 //
-// انحراف الساعة بين خوادم المصادقة والقاعدة يجعل الجلسة «صادرة في
-// المستقبل» فتُرفض. إعادة المحاولة في الخادم تعالج الانحراف الصغير؛
-// وإن كان أكبر، الأسوأ أن يرى صاحب المكتب صفحة خطأ حمراء بلا معنى.
-// هذه الشاشة تخبره بالعربية أنها مشكلة مؤقتة، وتعيد التحميل تلقائيًّا
-// بعد خمس ثوانٍ — فتُحلّ غالبًا بلا أي تدخل منه.
+// تظهر بعد أن تفشل الإعادات الصامتة في الخادم. أول مرة تكون تحميلًا هادئًا
+// بلا كلام عن أعطال ثم إعادة سريعة؛ فإن تكرر التعثّر خلال دقيقة ظهرت رسالة
+// صريحة وزر. السبب التقني لا يُعرض للمستخدم (يبقى في السمة data-detail).
 // ============================================================
 
 import { useEffect, useState } from "react";
 
+const KEY = "wq_retry";
+
 export default function RetryScreen({ detail }: { detail?: string }) {
-  const [left, setLeft] = useState(5);
+  const [slow, setSlow] = useState(false);
 
   useEffect(() => {
-    const t = setInterval(() => setLeft((n) => n - 1), 1000);
-    const r = setTimeout(() => window.location.reload(), 5000);
-    return () => { clearInterval(t); clearTimeout(r); };
+    let n = 1;
+    try {
+      const p = JSON.parse(sessionStorage.getItem(KEY) || "null");
+      if (p && Date.now() - p.t < 60000) n = p.n + 1;
+      sessionStorage.setItem(KEY, JSON.stringify({ n, t: Date.now() }));
+    } catch { n = 2; /* بلا ذاكرة متصفح: الرسالة الصريحة أسلم من تحميل لا ينتهي */ }
+    if (n > 1) setSlow(true);
+    const r = setTimeout(() => window.location.reload(), n > 1 ? 5000 : 1000);
+    return () => clearTimeout(r);
   }, []);
 
   return (
-    <div className="min-h-[70vh] grid place-items-center p-6">
+    <div className="min-h-[70vh] grid place-items-center p-6" data-detail={detail} role="status" aria-live="polite">
       <div className="max-w-md text-center">
-        <div className="text-3xl mb-2">⏳</div>
-        <h1 className="font-display font-bold text-deep text-lg mb-2">لحظة من فضلك…</h1>
-        <p className="text-sm text-muted leading-relaxed mb-4">
-          تعذّر تحميل بياناتك بسبب تأخّر مؤقّت في الخوادم — لا علاقة له بحسابك أو بياناتك، وكلها سليمة.
-          سنعيد المحاولة تلقائيًّا خلال <b>{Math.max(left, 0)}</b> ثانية.
-        </p>
-        <button className="btn btn-gold" onClick={() => window.location.reload()}>إعادة المحاولة الآن</button>
-        {detail && <p className="text-[11px] text-muted mt-4" dir="ltr">{detail}</p>}
+        <div className="mx-auto mb-4 h-8 w-8 rounded-full border-2 border-line border-t-deep animate-spin" aria-hidden />
+        <h1 className="font-display font-bold text-deep text-lg mb-2">{slow ? "الاتصال بطيء الآن" : "نفتح مكتبك…"}</h1>
+        {slow && (
+          <>
+            <p className="text-sm text-muted leading-relaxed mb-4">بياناتك سليمة. نعيد المحاولة تلقائيًّا كل بضع ثوانٍ.</p>
+            <button className="btn btn-gold" onClick={() => window.location.reload()}>إعادة المحاولة الآن</button>
+          </>
+        )}
       </div>
     </div>
   );

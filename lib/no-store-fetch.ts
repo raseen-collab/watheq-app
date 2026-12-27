@@ -7,5 +7,7 @@
  * يظهر في الرابط لأن ردّ القاعدة الأول بقي محفوظًا. البيانات المالية لا
  * تُخزَّن مؤقتًا أبدًا.
  */
+import { fetchWithSkewRetry } from "./skew-fetch";
+
 export const noStoreFetch: typeof fetch = (input: any, init?: any) =>
-  fetch(input, { ...(init || {}), cache: "no-store" });
+  fetchWithSkewRetry((i: any, o?: any) => fetch(i, o), input, { ...(init || {}), cache: "no-store" });

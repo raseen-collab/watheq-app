@@ -34,6 +34,7 @@ npx esbuild lib/invariants.ts --bundle --format=cjs --platform=node --alias:@=. 
 npx esbuild lib/first-steps.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/firstSteps.js
 npx esbuild lib/expense-edit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/expenseEdit.js
 npx esbuild lib/db-retry.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/db-retry.js
+npx esbuild lib/skew-fetch.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/skew-fetch.js
 npx esbuild lib/docEn.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/docEn.js
 npx esbuild lib/documents.ts  --bundle --format=cjs --platform=node --outfile=/tmp/docs.js --alias:@=.
 npx esbuild lib/documents.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/documents.js
