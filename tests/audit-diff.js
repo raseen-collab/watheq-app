@@ -56,4 +56,19 @@ t("old كامل/new عدّاد فقط: لا سطر", auditLine(U({ name: "وصا
   t("ضمّ: الأول فيه 3 تغييرات تحت الاسم القديم", L2[0].changes.length === 3 && L2[0].who === "سعد");
   t("ضمّ: توقيت مختلف منفصل", L2[1].changes[0].label === "رقم الوحدة"); }
 console.log(`audit-diff: ${ok} ✓  ${bad} ✗`);
+/* (27 ديسمبر 2026) «مين عدّل؟»: العدّاد بكلام مفهوم، وتعديل الدفعة، ودعم وثيق */
+{
+  const { counterLine } = require("/tmp/b/auditDiff.js");
+  const A = (note, x = {}) => counterLine({ id: 1, created_at: "2026-12-26T18:46:18Z", created_by: "E", note, tenant_id: "T1", property_id: "P1", ...x }, cur);
+  let c = A("تعديل يدوي للعدّاد: من 3 إلى 5");
+  t("عدّاد: من 3 إلى 5", c && c.changes.length === 1 && c.changes[0].from === "3" && c.changes[0].to === "5" && c.actor === "E" && c.tenantId === "T1");
+  c = A("تعديل يدوي للعدّاد: من 0 إلى 1 · الجزئي من 3500.00 إلى 0.00", { support_for: "عبد العزيز — واتساب" });
+  t("عدّاد وجزئي وطالب الدعم", c.changes.length === 2 && c.changes[1].from === "3,500" && c.supportFor === "عبد العزيز — واتساب");
+  t("التجديد لا يُعرض تعديلًا يدويًّا", A("تجديد العقد: بدأت مدة جديدة (كان المسدَّد 13)") === null);
+  const pay = (op, n) => auditLine({ id: 9, table_name: "payments", row_id: "Y1", op, actor: "E", at: "x", support_for: null, old_row: { amount: 4000, paid_on: "2026-12-01", payer_name: "معين", receipt_no: "RC-00275", tenant_id: "T1", property_id: "P1" }, new_row: n });
+  t("تعديل مبلغ دفعة", pay("UPDATE", { amount: 3750 }).changes[0].to === "3,750" && /RC-00275/.test(pay("UPDATE", { amount: 3750 }).who));
+  t("أرشفة الدفعة لا تُعرض", pay("UPDATE", { past_tenancy_id: "z" }) === null && pay("INSERT", { amount: 1 }) === null);
+  t("حذف دفعة", pay("DELETE", null).kind === "delete");
+}
+
 if (bad) process.exit(1);

@@ -14,6 +14,8 @@
 
 export type AuditRow = {
   id: string | number; table_name: string; row_id?: string | null; op: "INSERT" | "UPDATE" | "DELETE" | string;
+  /** (v149) تعديل أجراه دعم وثيق: من طلبه من المكتب */
+  support_for?: string | null;
   actor: string | null; at: string; old_row: Record<string, any> | null; new_row: Record<string, any> | null;
 };
 
@@ -38,6 +40,17 @@ const PROPERTY_FIELDS: Record<string, string> = {
   property_type: "نوع العقار", grace_days: "مهلة السداد", archived_at: "الأرشفة",
 };
 
+/** (27 ديسمبر 2026) تعديل دفعة أو مصروف بعد تسجيله، أو حذفه — التسجيل نفسه في «الحركات المالية» */
+const PAYMENT_FIELDS: Record<string, string> = {
+  amount: "المبلغ", paid_on: "تاريخ السداد", method: "طريقة السداد", received_by: "من استلم المبلغ", reference: "المرجع", note: "الملاحظة",
+};
+const EXPENSE_FIELDS: Record<string, string> = {
+  amount: "المبلغ", spent_on: "تاريخ الصرف", category: "التصنيف", billable: "على المالك", payee_name: "المستفيد", unit: "الوحدة", note: "الملاحظة",
+};
+const FIELDS: Record<string, Record<string, string>> = { tenants: TENANT_FIELDS, properties: PROPERTY_FIELDS, payments: PAYMENT_FIELDS, expenses: EXPENSE_FIELDS };
+const METHOD: Record<string, string> = { transfer: "تحويل", ejar: "منصة إيجار", cash: "نقدًا", pos: "شبكة", card: "بطاقة", cheque: "شيك", other: "أخرى" };
+const CAT: Record<string, string> = { maintenance: "صيانة", utilities: "مرافق", cleaning: "نظافة", security: "حراسة", gov: "رسوم حكومية", other: "أخرى" };
+
 const isEmpty = (v: any) => v === null || v === undefined || String(v).trim() === "";
 const same = (a: any, b: any) => (isEmpty(a) && isEmpty(b)) || String(a ?? "").trim() === String(b ?? "").trim()
   || (Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && !isEmpty(a) && !isEmpty(b) && Number(a) === Number(b));
@@ -46,33 +59,40 @@ function show(field: string, v: any): string {
   if (isEmpty(v)) return "فارغ";
   if (field === "payment_frequency") return FREQ_AR[String(v)] || String(v);
   if (field === "status") return String(v) === "vacated" ? "شاغرة" : String(v) === "active" ? "مؤجّرة" : String(v);
+  if (field === "method") return METHOD[String(v)] || String(v);
+  if (field === "category") return CAT[String(v)] || String(v);
+  if (field === "received_by") return String(v) === "owner" ? "المالك" : "المكتب";
   if (field === "calendar") return String(v) === "hijri" ? "هجري" : "ميلادي";
   if (field === "mgmt_fee_mode") return String(v) === "fixed" ? "مبلغ ثابت" : "نسبة";
   if (typeof v === "boolean" || v === "true" || v === "false") return String(v) === "true" ? "نعم" : "لا";
   if (/^\d{4}-\d{2}-\d{2}/.test(String(v))) return String(v).slice(0, 10);
-  if (["rent_amount", "carried_debt", "last_installment", "mgmt_fee_amount", "deposit_amount"].includes(field) && Number.isFinite(Number(v)))
+  if (["amount", "rent_amount", "carried_debt", "last_installment", "mgmt_fee_amount", "deposit_amount"].includes(field) && Number.isFinite(Number(v)))
     return Number(v).toLocaleString("en-US");
   return String(v).slice(0, 60);
 }
 
 export type AuditLine = {
   id: string; at: string; actor: string | null; kind: "add" | "edit" | "delete"; rowId?: string | null;
-  table: "tenants" | "properties"; who: string;      // اسم المستأجر أو العقار وقت التعديل
-  unit: string | null; propertyId: string | null;
+  table: "tenants" | "properties" | "payments" | "expenses"; who: string;      // اسم المستأجر أو العقار وقت التعديل
+  unit: string | null; propertyId: string | null; tenantId?: string | null;
+  /** null = من المكتب · نص = دعم وثيق بطلب صاحب الاسم */
+  supportFor?: string | null;
   changes: { label: string; from: string; to: string }[];
 };
 
 /** صف السجل ← سطر مقروء، أو null إن لم يتغيّر شيء متابَع (تحديث عدّاد الدفعات مثلًا) */
 export type CurrentRow = { name?: string | null; unit?: string | null; property_id?: string | null };
 export function auditLine(r: AuditRow, current?: CurrentRow | null): AuditLine | null {
-  const tbl = r.table_name === "tenants" ? "tenants" : r.table_name === "properties" ? "properties" : null;
+  const tbl = (r.table_name in FIELDS ? r.table_name : null) as AuditLine["table"] | null;
   if (!tbl) return null;
-  const F = tbl === "tenants" ? TENANT_FIELDS : PROPERTY_FIELDS;
+  const F = FIELDS[tbl];
+  if (tbl === "payments" || tbl === "expenses") return moneyLine(r, tbl, F);
   const o = r.old_row || {}; const n = r.new_row || {};
   const base = r.op === "DELETE" ? o : n;
   const line: AuditLine = {
     id: String(r.id), at: r.at, actor: r.actor, table: tbl, rowId: r.row_id ?? null,
     kind: r.op === "INSERT" ? "add" : r.op === "DELETE" ? "delete" : "edit",
+    tenantId: tbl === "tenants" ? (r.row_id ?? null) : null, supportFor: r.support_for ?? null,
     who: String(base.name || o.name || current?.name || "—"),
     unit: tbl === "tenants" ? (base.unit ?? o.unit ?? current?.unit ?? null) : null,
     propertyId: tbl === "tenants" ? (base.property_id ?? current?.property_id ?? null) : (base.id ?? r.row_id ?? null), changes: [],
@@ -89,6 +109,34 @@ export function auditLine(r: AuditRow, current?: CurrentRow | null): AuditLine |
     line.unit = tbl === "tenants" ? (o.unit ?? n.unit ?? current?.unit ?? null) : null;
   }
   return line;
+}
+
+/** دفعة أو مصروف عُدّل أو حُذف. التسجيل الأول والأعمدة الداخلية (أرشفة، ربط) لا تُعرض */
+function moneyLine(r: AuditRow, tbl: "payments" | "expenses", F: Record<string, string>): AuditLine | null {
+  if (r.op === "INSERT") return null;
+  const o = r.old_row || {}, n = r.new_row || {};
+  if (o.association_id) return null;
+  const title = tbl === "payments" ? `دفعة ${show("amount", o.amount)} ريال${o.payer_name ? ` — ${o.payer_name}` : ""}${o.receipt_no ? ` (${o.receipt_no})` : ""}`
+    : `مصروف ${show("amount", o.amount)} ريال${o.category ? ` — ${show("category", o.category)}` : ""}`;
+  const line: AuditLine = { id: String(r.id), at: r.at, actor: r.actor, table: tbl, rowId: r.row_id ?? null, kind: r.op === "DELETE" ? "delete" : "edit",
+    who: title, unit: o.unit_label ?? o.unit ?? null, propertyId: o.property_id ?? null, tenantId: o.tenant_id ?? null, supportFor: r.support_for ?? null, changes: [] };
+  if (r.op === "UPDATE") {
+    for (const k of Object.keys(F)) if (k in n && !same(o[k], n[k])) line.changes.push({ label: F[k], from: show(k, o[k]), to: show(k, n[k]) });
+    if (!line.changes.length) return null;
+  }
+  return line;
+}
+
+/** تعديل «مسدَّد حتى» باليد (ledger_adjustments) ← سطر مفهوم. null لما يكتبه التجديد والتأجير والدفعات */
+export function counterLine(a: { id: any; created_at: string; created_by: string | null; note: string | null; tenant_id: string | null; property_id: string | null; support_for?: string | null },
+  current?: CurrentRow | null): AuditLine | null {
+  const m = /^تعديل يدوي للعد[ّ]?اد: من (\d+) إلى (\d+)(?: · الجزئي من ([\d.]+) إلى ([\d.]+))?/.exec(String(a.note || ""));
+  if (!m) return null;
+  const line: AuditLine = { id: `c-${a.id}`, at: a.created_at, actor: a.created_by, kind: "edit", rowId: a.tenant_id, table: "tenants", who: String(current?.name || "—"),
+    unit: current?.unit ?? null, propertyId: a.property_id, tenantId: a.tenant_id, supportFor: a.support_for ?? null, changes: [] };
+  if (m[1] !== m[2]) line.changes.push({ label: "الدفعات المسدَّدة (مسدَّد حتى)", from: m[1], to: m[2] });
+  if (m[3] !== undefined && Number(m[3]) !== Number(m[4])) line.changes.push({ label: "السداد الجزئي", from: show("amount", m[3]), to: show("amount", m[4]) });
+  return line.changes.length ? line : null;
 }
 
 /**
