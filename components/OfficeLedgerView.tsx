@@ -288,7 +288,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
         <button className={`btn text-sm ${period === yearOf ? "btn-primary" : "btn-ghost"}`} onClick={() => setPeriod(period === yearOf ? thisMonth : yearOf)}>
           {period === yearOf ? `سنة ${yearOf} ✓` : `السنة كاملة ${yearOf}`}
         </button>
-        <div className="ms-auto flex gap-2">
+        <div className="sm:ms-auto flex flex-wrap gap-2">
           {canWrite && <button className="btn btn-gold text-sm" onClick={() => { setDraft(null); setAdding(adding === "income" ? null : "income"); }}>+ دخل</button>}
           {canWrite && <button className="btn btn-ghost text-sm" onClick={() => { setDraft(null); setAdding(adding === "expense" ? null : "expense"); }}>+ مصروف مكتب</button>}
           {can(office, "export_data") && <button className="btn btn-ghost text-sm" onClick={exportCSV} disabled={!sum} title="ملف القيود — يفتح في Excel">⬇ تصدير Excel</button>}
