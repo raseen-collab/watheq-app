@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase-server";
 import { createClient as admin } from "@supabase/supabase-js";
-import { EXPERT_SYSTEM, checkAnswer, expertMessages, kbGuide, parseExpert, riyadhDayStartISO, type Turn } from "@/lib/help-ai";
+import { EXPERT_SYSTEM, EXPERT_TAIL, askExpert, kbGuide, riyadhDayStartISO, type Turn } from "@/lib/help-ai";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -21,7 +21,7 @@ const RATE = new Map<string, { n: number; t: number }>();
 const WINDOW = 10 * 60_000;
 const PREVIEW = process.env.VERCEL_ENV === "preview";   // نسخة الاختبار: لا تكتب في سجل الأسئلة
 const MAX = PREVIEW ? 200 : 20;
-const SYSTEM = EXPERT_SYSTEM + kbGuide();
+const SYSTEM = EXPERT_SYSTEM + kbGuide() + EXPERT_TAIL;
 
 export async function POST(req: Request) {
   const none = (extra: Record<string, unknown> = {}) => NextResponse.json({ ok: true, ids: [], text: "", ...extra });
@@ -50,23 +50,27 @@ export async function POST(req: Request) {
     let uid: string | null = null;
     try { uid = (await createClient().auth.getUser()).data?.user?.id ?? null; } catch { /* زائر */ }
 
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      cache: "no-store", method: "POST", signal: AbortSignal.timeout(20_000),
-      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model: process.env.HELP_MODEL || "claude-haiku-5-5",
-        max_tokens: 4000,   // يشمل تفكير النموذج قبل الجواب؛ 1200 كانت تقطع بعض الأجوبة
-        system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
-        messages: expertMessages(question, history),
-      }),
-    });
-    if (!res.ok) { console.error("help-ai", res.status, (await res.text()).slice(0, 200)); return none({ error: true }); }
-    const data = await res.json();
-    const raw = (data?.content || []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("\n");
-    const x = parseExpert(raw);
-    if (!x) { console.error("help-ai: شكل غير متوقع"); return none({ error: true }); }
-    const why = data?.stop_reason === "max_tokens" ? "cut" : checkAnswer(x, [question, ...history.map((h) => String(h?.q || ""))].join("\n"));
-    if (why) console.warn("help-ai: لم يجتز الفحص", why);
+    /* محاولتان على الأكثر ضمن 27 ثانية: الثانية فقط إن لم يجتز الجواب الأول الفحص */
+    const until = Date.now() + 27_000; let usage: unknown = null, down = false;
+    const asked = await askExpert(async (messages) => {
+      const left = until - Date.now(); if (left < 4_000) return null;
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        cache: "no-store", method: "POST", signal: AbortSignal.timeout(Math.min(20_000, left)),
+        headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({
+          model: process.env.HELP_MODEL || "claude-haiku-5-5",
+          max_tokens: 4000,   // يشمل تفكير النموذج قبل الجواب؛ 1200 كانت تقطع بعض الأجوبة
+          system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+          messages,
+        }),
+      });
+      if (!res.ok) { console.error("help-ai", res.status, (await res.text()).slice(0, 200)); down = true; return null; }
+      const data = await res.json(); usage = data?.usage;
+      return { raw: (data?.content || []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("\n"), stop: data?.stop_reason };
+    }, question, history);
+    if (!asked?.x) { if (!down) console.error("help-ai: شكل غير متوقع"); return none({ error: true }); }
+    const { x, why, raw, tries } = asked;
+    if (why) console.warn("help-ai: لم يجتز الفحص", why, tries);
 
     if (!PREVIEW) await db.from("help_queries").insert({
       user_id: uid, question: question.slice(0, 300), answered: x.kind === "answer" && x.entries.length > 0,
@@ -74,7 +78,7 @@ export async function POST(req: Request) {
       path: body?.path ? String(body.path).slice(0, 120) : null,
     });
     return NextResponse.json({ ok: true, kind: x.kind, text: why ? "" : x.text, ids: x.entries.map((e) => e.id),
-      ...(PREVIEW ? { why, raw, usage: data?.usage } : {}) });
+      ...(PREVIEW ? { why, raw, tries, usage } : {}) });
   } catch (e) {
     console.error("help-ai", e);
     return none({ error: true });

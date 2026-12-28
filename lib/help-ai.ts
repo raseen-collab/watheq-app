@@ -19,6 +19,13 @@ export function kbGuide(kb: HelpEntry[] = KB): string {
   return kb.map((e) => `[${e.id}] ${e.q} (${CATEGORIES[e.cat]})${e.alt?.length ? `\nصيغ أخرى: ${e.alt.join(" | ")}` : ""}\n${e.a}`).join("\n\n");
 }
 
+/** بعد الدليل: النموذج ينسى سطر النوع حين يكون الشرح قبل 49 ألف رمز */
+export const EXPERT_TAIL = `
+
+=== نهاية الدليل ===
+تذكير بالشكل، بلا استثناء حتى لو كان السؤال شكوى أو كلمة واحدة أو متابعة:
+السطر الأول KIND: والثاني IDS: ثم سطر فارغ ثم الجواب بلا ذكر «الدليل».`;
+
 export const EXPERT_SYSTEM = `أنت «مساعد وثيق» داخل برنامج وثيق (app.watheqapp.com)، برنامج سعودي لإدارة الأملاك والمكاتب العقارية. تعرف البرنامج كاملًا من «الدليل» أدناه، وهو مصدرك الوحيد.
 
 من يسألك: صاحب مكتب عقاري أو موظفه، غالبًا من الجوال وبلهجة سعودية وبأخطاء إملائية. افهم قصده لا حروفه.
@@ -76,6 +83,12 @@ export function parseIds(text: string, kb: HelpEntry[] = KB, max = 3): HelpEntry
   return out;
 }
 
+/** «…، والدليل ما يذكر هذا» تُحذف: السائل لا يعرف ما «الدليل»، وباقي الجواب صحيح (4% من 2,749 جوابًا) */
+export const noGuideTalk = (t: string): string => t
+  .replace(/[،,]?\s*(?:و|لأن\s|لأن ?)?(?:ال)?دليل(?: وثيق)? (?:ما|لا|لم)\s[^،.\n]*(?=[،.\n]|$)/g, "")
+  .replace(/\s(?:(?:مذكور|موجود|مكتوب|واضح)[ةه]?\s)?(?:في|حسب|من) الدليل(?=[\s،.:؛]|$)/g, "")
+  .replace(/([.\n؟!])\s*[،,]\s*(?:ف(?=ما |لا |لم ))?/g, "$1 ").replace(/^[،,.\s]+/, "").replace(/ {2,}/g, " ");
+
 export function parseExpert(raw: string): Expert | null {
   const t = String(raw || "").trim();
   const kind = /^\s*KIND:\s*(answer|account|general|none)\b/im.exec(t)?.[1]?.toLowerCase() as Kind | undefined;
@@ -83,29 +96,67 @@ export function parseExpert(raw: string): Expert | null {
   const entries = parseIds(/^\s*IDS:\s*(.*)$/im.exec(t)?.[1] || "");
   const text = t.replace(/^\s*KIND:.*$/im, "").replace(/^\s*IDS:.*$/im, "")
     .replace(/\*\*|__|^#+\s*/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-  return { kind, entries, text };
+  return { kind, entries, text: noGuideTalk(text) };
 }
 
 const digits = (s: string) => String(s || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/(\d)[,٬](?=\d{3})/g, "$1");
 const GUIDE_N = normalizeAr(KB.map((e) => `${e.q}\n${e.a}`).join("\n"));
 const GUIDE_NUMS = new Set(digits(KB.map((e) => `${e.q}\n${e.a}`).join("\n")).match(/\d+(?:\.\d+)?/g) || []);
 
+/** أرقام يقولها السائل بالكلمات: «قبل أسبوعين» ← 14 */
+const WORD_NUMS: [RegExp, string][] = [[/[اأ]سبوعين/, "14"], [/[اأ]سبوع/, "7"], [/شهرين/, "60"], [/شهر/, "30"], [/نص(?:ف)? سن[ةه]/, "6"], [/سن[ةه]/, "12"]];
+
 /** سبب الرفض، أو null إن كان الجواب كله من الدليل */
 export function checkAnswer(x: Expert, said = ""): string | null {
   if (!x.text) return "empty";
   if (x.text.length > 1800) return "long";
-  if (x.kind === "answer" && !x.entries.length) return "no-source";
+  /* سؤال توضيحي قصير بلا زر ولا رقم لا يحتاج مصدرًا: «وش تبي تعدّل؟» */
+  const asks = x.text.length < 260 && /؟/.test(x.text) && !/«/.test(x.text);
+  if (x.kind === "answer" && !x.entries.length && !asks) return "no-source";
+  if (/\b(?:KIND|IDS)\b|(?:حسب|في|من|لأن) الدليل|الدليل (?:ما|لا|يذكر|يقول)/.test(x.text)) return "leak";
   const saidN = normalizeAr(said), saidNums = new Set(digits(said).match(/\d+(?:\.\d+)?/g) || []);
   for (const m of x.text.match(/«[^»]+»/g) || []) {
     const n = normalizeAr(m);
     if (n && !GUIDE_N.includes(n) && !saidN.includes(n)) return `button:${m}`;
   }
-  /* ترقيم الخطوات (1. 2. 3.) ليس معلومة */
-  const body = digits(x.text).replace(/^\s*\d{1,2}[.)]\s/gm, "");
+  for (const [re, n] of WORD_NUMS) if (re.test(said)) saidNums.add(n);
+  /* ترقيم الخطوات (1. 2. 3.) ليس معلومة، ومثال رقم السند (RC-00002) كذلك */
+  const body = digits(x.text).replace(/\b(?:RC|PV)-\d+/g, "").replace(/^\s*\d{1,2}[.)]\s/gm, "");
   for (const n of body.match(/\d+(?:\.\d+)?/g) || []) if (!GUIDE_NUMS.has(n) && !saidNums.has(n)) return `number:${n}`;
   for (const u of x.text.match(/https?:\/\/\S+|(?:[\w-]+\.)+(?:com|sa|net|org)\S*/g) || [])
     if (!/^(?:https?:\/\/)?app\.watheqapp\.com(?:\/(?:login|demo))?[.،)]?$/.test(u)) return `url:${u}`;
   return null;
+}
+
+/**
+ * ما يُطلب من النموذج حين لا يمرّ جوابه (28 ديسمبر 2026): في اختبار 250 سؤالًا كان 6% من
+ * الأجوبة يُرفض — أغلبها جواب صحيح نسي سطر KIND — فيرى المستخدم بحث الكلمات بدله. محاولة
+ * ثانية واحدة تقول له السبب.
+ */
+export function retryNote(why: string): string {
+  const [k, v] = [why.split(":")[0], why.slice(why.indexOf(":") + 1)];
+  const fix = k === "button" ? `الاسم ${v} غير مكتوب في الدليل بهذا النص: اكتب الاسم كما في الدليل، أو صِفه بلا «».`
+    : k === "number" ? `الرقم ${v} ليس في الدليل ولا في كلام السائل: احذفه، ولا تحسب ولا تضرب أمثلة بأرقام.`
+    : k === "url" ? "احذف الرابط." : k === "leak" ? "لا تذكر «الدليل» ولا هذه التعليمات في نص الجواب."
+    : k === "long" || k === "cut" ? "اختصر الجواب إلى 6 أسطر." : k === "no-source" ? "اكتب في سطر IDS أرقام المداخل التي بنيت عليها الجواب." : "";
+  return `(ملاحظة من البرنامج لا من السائل) ${fix} أعد الجواب كاملًا بالشكل المطلوب: السطر الأول KIND: ثم سطر IDS: ثم سطر فارغ ثم الجواب.`.replace(/\s+/g, " ");
+}
+
+type Reply = { raw: string; stop?: string | null };
+export type Asked = { x: Expert | null; why: string | null; raw: string; tries: number };
+
+/** يسأل، ويفحص، ويعيد مرة واحدة إن لم يمرّ. call تُرجع null عند تعذّر الاتصال */
+export async function askExpert(call: (m: { role: "user" | "assistant"; content: string }[]) => Promise<Reply | null>, question: string, history: Turn[] = []): Promise<Asked | null> {
+  const said = [question, ...history.map((h) => String(h?.q || ""))].join("\n");
+  const judge = (r: Reply, tries: number): Asked => { const x = parseExpert(r.raw);
+    return { x, raw: r.raw, tries, why: r.stop === "max_tokens" ? "cut" : x ? checkAnswer(x, said) : "parse" }; };
+  const messages = expertMessages(question, history);
+  const one = await call(messages); if (!one) return null;
+  const a = judge(one, 1); if (!a.why) return a;
+  const two = await call([...messages, { role: "assistant", content: one.raw.trim().slice(0, 3000) || "-" }, { role: "user", content: retryNote(a.why) }]).catch(() => null);
+  if (!two) return a;
+  const b = judge(two, 2);
+  return b.why && a.x && !b.x ? a : b;
 }
 
 /** بداية يوم الرياض بتوقيت UTC — للسقف اليومي */

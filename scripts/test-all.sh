@@ -28,6 +28,8 @@ npx esbuild lib/custody.ts --bundle --format=cjs --platform=node --alias:@=. --o
 npx esbuild lib/property-docs.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/propertyDocs.js
 npx esbuild lib/setup-request.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/setupRequest.js
 npx esbuild lib/ejar.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/ejar.js
+npx esbuild lib/input-limits.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/input-limits.js
+npx esbuild lib/importParse.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/input-limits-import.js
 npx esbuild lib/identity-edit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/identityEdit.js
 npx esbuild lib/audit-diff.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/auditDiff.js
 npx esbuild lib/invariants.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/invariants.js

@@ -4,6 +4,7 @@
 // فُصل عن ImportView (30 سبتمبر 2026) ليُختبر مباشرة، ولتقرأه ورقة «قالب الرفع»
 // في التصدير من المصدر نفسه — فلا يعود ترتيب الأعمدة يختلف بين الطرفين.
 // ============================================================
+import { tenantInputError } from "@/lib/input-limits";
 import { parseLangCell } from "@/lib/msg-lang";
 import { firstDueGap, contractState, defaultTermPeriods, periodsPerYear, customMonths, normalizeFreq, type Frequency } from "./contracts";
 import { parseHijriInput } from "./hijri";
@@ -720,6 +721,16 @@ export function parseGrid(grid: string[][], properties: Prop[], todayIso: string
        («مسدَّد 15000 من 12»: مبلغ كُتب في عمود العدد) */
     else if (!pr && FREQ_LOOKUP[fk] && pd > defaultTermPeriods(frequency))
       err = `الدفعات المسدّدة (${pd}) أكثر من دفعات سنة بهذه الدورة (${defaultTermPeriods(frequency)}) — اكتب «عدد الدفعات» للعقد، أو تأكّد أن العمود عدد لا مبلغ`;
+    /* (28 ديسمبر 2026) حدود الإدخال نفسها في النموذج والقاعدة (schema-v150) تُقال هنا على الصف: القاعدة ترفض
+       المئة صف كلها لأجل صف واحد. والسالب كان يُقرأ موجبًا بصمت: «-3000» تُرفع 3,000 */
+    if (!err) {
+      const neg = ([["دفعة الإيجار", rent], ["عدد الدفعات", periods], ["الدفعات المسدّدة", paid], ["متأخرات سابقة", carriedTxt]] as [string, unknown][])
+        .find(([, v]) => /^\s*[-−–]\s*[\d٠-٩]/.test(String(v ?? "")));
+      if (neg) err = `«${neg[0]}» سالبة: «${neg[1]}» — اكتبها بلا إشارة ناقص، أو صفرًا`;
+      else if (pr && pr > 4000) err = `«عدد الدفعات» غير معقول: ${pr}`;
+      else if (splitPhones(phoneRaw, g("phone2")).phone.length > 40) err = "رقم الجوال طويل جدًّا — اكتب رقمًا واحدًا";
+      else err = tenantInputError({ name, unit, rent_amount: rentPay, contract_start: cs, carried_debt: carriedN }, todayIso)?.replace(/ — إن كان التاريخ هجريًّا.*$/, " — راجع السنة في الملف.") || "";
+    }
     /* مسدَّد أكثر مما استحق حتى اليوم بدفعتين فأكثر: غالبًا خطأ — يُنبَّه ولا يُمنع (قد يدفع سنة مقدّمًا) */
     if (!err && cs && pd > 0) {
       try {

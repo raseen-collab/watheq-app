@@ -60,6 +60,7 @@ import FirstSteps from "@/components/FirstSteps";
 import SetupRequestModal from "@/components/SetupRequestModal";
 import EjarNumbersModal from "@/components/EjarNumbersModal";
 import EjarTransfers, { saveEjarTransfer, type EjarDraft } from "@/components/EjarTransfers";
+import { idHint, phoneHint, sameUnitNo, tenantInputError } from "@/lib/input-limits";
 import { missingContractNos, normContractNo, sameContractNo } from "@/lib/ejar";
 
 /** تحويل كل دورة إلى مكافئ شهري لحساب الدخل التقريبي */
@@ -2838,7 +2839,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           {portfolio.overdue === 0 && (portfolio.due + portfolio.soon) === 0 && portfolio.expiring === 0 && (
             <div className="text-xs text-[#137a50]">لا متأخرات ولا استحقاقات قريبة ✓</div>
           )}
-          <PortfolioStat v={`${occupancyPct}%`} l={`إشغال (${portfolio.vacant === 0 ? "لا شاغر" : plural(portfolio.vacant, "وحدة شاغرة", "وحدتان شاغرتان", "شاغرة", "شاغرة")})`} tone={portfolio.vacant ? "warn" : undefined} />
+          <PortfolioStat v={`${occupancyPct}%`} l={`إشغال (${portfolio.vacant === 0 ? "لا شاغر" : plural(portfolio.vacant, "وحدة شاغرة", "وحدتان شاغرتان", "شاغرة", "شاغرة")})`} />
           </div>
             {/* «دخل شهري تقريبي» للمكتب كله أزيل من صفحة العمارة: نطاق آخر يُقرأ مناقضًا — مكانه «نظرة عامة» */}
         </div>
@@ -4999,18 +5000,24 @@ function UnitRow({ tone, unit, name, sub, line, more, amount, onWhy, actions, ms
   amount: string; onWhy?: () => void; actions: React.ReactNode; msgs: number;
 }) {
   return (
-    <div className="wq-row flex items-start gap-3 py-3">
-      <span className={`wq-unit wq-unit-${tone}`} dir="auto">{unit || "—"}</span>
-      <div className="min-w-0 flex-1 text-[13px] leading-snug">
-        <div className="text-base font-semibold text-ink truncate">{name}{msgs > 0 && <span className="ms-1 text-[10px] bg-deep text-goldSoft rounded-full px-1.5 py-0.5" title="رسائل الفريق على هذه الوحدة">💬 {msgs}</span>}</div>
-        {sub && <div className="text-muted mt-0.5">{sub}</div>}
-        <div className={`mt-0.5 ${tone === "red" ? "text-late" : tone === "amber" ? "text-[#8a5a11]" : tone === "green" ? "text-[#137a50]" : "text-muted"}`}>{line}</div>
+    <div className="wq-row py-3">
+      {/* (28 ديسمبر 2026) التفاصيل بعرض الصف كله: كانت محشورة بجانب الأزرار فتنكسر أسطرًا، والاسم يُقصّ */}
+      <div className="flex items-start gap-3">
+        <span className={`wq-unit wq-unit-${tone}`} dir="auto">{unit || "—"}</span>
+        <div className="min-w-0 flex-1 text-[13px] leading-snug">
+          <div className="text-base font-semibold text-ink break-words line-clamp-2">{name}{msgs > 0 && <span className="ms-1 text-[10px] bg-deep text-goldSoft rounded-full px-1.5 py-0.5" title="رسائل الفريق على هذه الوحدة">💬 {msgs}</span>}</div>
+          {sub && <div className="text-muted mt-0.5">{sub}</div>}
+        </div>
+        {amount && <span className={`shrink-0 text-lg leading-tight font-bold tabular-nums ${onWhy ? "text-late" : "text-muted"}`}>{amount}</span>}
+      </div>
+      <div className="mt-1.5 text-[13px] leading-snug">
+        <div className={tone === "red" ? "text-late" : tone === "amber" ? "text-[#8a5a11]" : tone === "green" ? "text-[#137a50]" : "text-muted"}>{line}</div>
         <div className="text-xs">{more}</div>
       </div>
-      <div className="shrink-0 flex flex-col items-end gap-1.5">
-        {amount && (onWhy
-          ? <button type="button" onClick={onWhy} aria-label={`${amount} ريال — ليش هذا المبلغ؟`} className="text-lg leading-tight font-bold tabular-nums text-late underline decoration-dotted decoration-1 underline-offset-4 min-h-[28px]">{amount}</button>
-          : <span className="text-lg leading-tight font-bold tabular-nums text-muted">{amount}</span>)}
+      <div className="mt-1.5 flex items-center justify-between gap-2">
+        {onWhy
+          ? <button type="button" onClick={onWhy} aria-label={`${amount} ريال — ليش هذا المبلغ؟`} className="min-h-[40px] text-xs font-semibold text-deep underline decoration-dotted decoration-1 underline-offset-4">ليش هذا المبلغ؟</button>
+          : <span />}
         <div className="flex items-center gap-1.5">{actions}</div>
       </div>
     </div>
@@ -5255,6 +5262,11 @@ function CustomFreqButton({ value, onPick }: { value?: string | null; onPick: (f
       </>) : <span>أخرى…</span>}
     </div>
   );
+}
+
+/** تنبيه تحت الخانة — لا يمنع الحفظ */
+function InputHint({ children }: { children: React.ReactNode }) {
+  return <span role="status" className="block text-[11px] font-semibold text-[#8a5a11] mt-1 leading-relaxed">{children}</span>;
 }
 
 function Field({ label, hint, children }: { label: React.ReactNode; hint?: string; children: React.ReactNode }) {
@@ -5721,6 +5733,8 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
      المتابعة من دفعته القادمة. كان المكتب مضطرًّا لاختيار «لم يسكن بعد» وهو ساكن. */
   const [occ, setOcc] = useState<"" | "current" | "new" | "fresh">("");
   const [localErr, setLocalErr] = useState<string | null>(null);
+  /* (28 ديسمبر 2026) التنبيه بعد مغادرة الخانة لا أثناء الكتابة */
+  const [left, setLeft] = useState<{ phone?: boolean; nid?: boolean }>({});
   /* (28 نوفمبر — التقييم) سبب الرفض يُمرَّر إليه تلقائيًّا ويقرؤه القارئ الآلي — على الجوال كان تحت الطيّة */
   const errBoxRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -5882,7 +5896,9 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
             <input id="tenant-name" className={`fld ${String(d.status) !== "vacated" && !(d.name || "").trim() ? "border-late" : ""}`}
               value={d.name || ""} onChange={(e) => setD({ ...d, name: e.target.value })} />
           </Field>
-          <Field label={/\s/.test(unitWord) ? "رقم الوحدة" : `رقم ال${unitWord}`}><input className="fld" value={d.unit || ""} onChange={(e) => setD({ ...d, unit: e.target.value })} placeholder="101" /></Field>
+          <Field label={/\s/.test(unitWord) ? "رقم الوحدة" : `رقم ال${unitWord}`}><input className="fld" value={d.unit || ""} onChange={(e) => setD({ ...d, unit: e.target.value })} placeholder="101" />
+            {(() => { const same = sameUnitNo((property?.tenants || []) as any[], d.unit, (initial as any)?.id);
+              return same.length ? <InputHint>الرقم نفسه موجود في العقار: {String(same[0].name || "شاغرة")}</InputHint> : null; })()}</Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label={isNew && String(d.status) !== "vacated" ? "دفعة الإيجار (ريال) *" : "دفعة الإيجار (ريال)"} hint={(() => {
@@ -5890,7 +5906,8 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
             const r = Number(d.rent_amount) || 0;
             return r > 0 && st ? `= ${sar(Math.round(r * 12 / st))} سنويًّا` : undefined;
           })()}><input className="fld" type="number" value={d.rent_amount || ""} onChange={(e) => setD({ ...d, rent_amount: e.target.value })} placeholder="2500" /></Field>
-          <Field label="جوال المستأجر"><input className="fld" value={d.phone || ""} onChange={(e) => setD({ ...d, phone: e.target.value })} placeholder="05xxxxxxxx" /></Field>
+          <Field label="جوال المستأجر"><input className="fld" inputMode="tel" value={d.phone || ""} onBlur={() => setLeft((x) => ({ ...x, phone: true }))} onChange={(e) => setD({ ...d, phone: e.target.value })} placeholder="05xxxxxxxx" />
+            {left.phone && phoneHint(d.phone) && <InputHint>{phoneHint(d.phone)}</InputHint>}</Field>
         </div>
         <Field label={<>دورة السداد<InfoTip term="دورة السداد" /></>}>
           <div className="grid grid-cols-3 gap-2">
@@ -6184,7 +6201,8 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
               </Field>
             );
           })()}
-          <Field label="رقم الهوية / السجل" hint="اختياري — أدخله فقط إن احتجته في الخطابات"><input className="fld" value={d.national_id || ""} onChange={(e) => setD({ ...d, national_id: e.target.value })} /></Field>
+          <Field label="رقم الهوية / السجل" hint="اختياري — أدخله فقط إن احتجته في الخطابات"><input className="fld" value={d.national_id || ""} onBlur={() => setLeft((x) => ({ ...x, nid: true }))} onChange={(e) => setD({ ...d, national_id: e.target.value })} />
+            {left.nid && idHint(d.national_id) && <InputHint>{idHint(d.national_id)}</InputHint>}</Field>
           {(vatEnabled || d.vat_number) && (
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="الرقم الضريبي للمستأجر" hint={d.vat_number && !isValidVatNo(d.vat_number) ? "غير صحيح — 15 رقمًا يبدأ وينتهي بـ3" : "للمستأجر المسجَّل في الضريبة (شركة/مؤسسة) — يُطبع رقمه وعنوانه في المطالبة"}>
@@ -6315,6 +6333,8 @@ function TenantModal({ open, initial, unitWord, error, saving, onClose, onSubmit
             ? { opacity: .5, cursor: "not-allowed" } : undefined}
           onClick={() => {
             if (askOcc && !occ) { setLocalErr("اختر أولًا: المستأجر ساكن في الوحدة الآن، أم عقد جديد لم يبدأ؟"); return; }
+            const bad = tenantInputError(d, today());
+            if (bad) { setLocalErr(bad); return; }
             if (rentMissing) { setLocalErr("أدخل «دفعة الإيجار» — بدونها لا تُحسب الاستحقاقات ولا تُسجَّل دفعة."); return; }
             if (paidUnpicked && sched.length > 0) { setLocalErr("اختر من «مسدَّد حتى» آخر دفعة دفعها المستأجر — أو «لم يدفع أي دفعة» إن كان فعلًا لم يدفع."); return; }
             if (startTooLate) { setLocalErr(`بداية العقد ${arDate(startISO)} بعد اليوم، والمستأجر ساكن الآن. اكتب تاريخ بداية العقد من إيجار — لا موعد الدفعة القادمة.`); return; }
