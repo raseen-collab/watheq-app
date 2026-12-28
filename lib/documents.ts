@@ -4055,6 +4055,34 @@ ${only === "income" ? "" : part("expense")}
   return SHELL(`${title} — ${period.label}`, inner + footer(issuer), markOf(issuer));
 }
 
+/** سجل العمليات مطبوعًا: ما هو معروض على الشاشة الآن بتصفيته (28 ديسمبر 2026) */
+export type ActivityDocRow = { day: string; time: string; title: string; who: string; place: string; by: string; amount: number | null; extra: string[]; changes: { label: string; from: string; to: string }[]; undo: boolean };
+export function activityLogHTML(rows: ActivityDocRow[], scope: string, issuer: Issuer = {}, o: { totals?: { count: number; received: number; spent: number }; partial?: boolean; max?: number } = {}) {
+  rows = scrub(rows); scope = scrub(scope); issuer = scrub(issuer);
+  const max = o.max || 1500, list = rows.slice(0, max);
+  let day = "";
+  const body = list.map((r) => {
+    const head = r.day !== day ? `<tr class="al-d"><td colspan="4">${(day = r.day)}</td></tr>` : "";
+    return `${head}<tr${r.undo ? ' class="al-u"' : ""}><td>${r.time}</td>
+<td><b>${r.title}</b><div>${r.who}${r.place ? ` <span class="al-n">· ${r.place}</span>` : ""}</div>${r.changes.map((c) => `<div class="al-n">${c.label}: <bdi>${c.from}</bdi> ← <b><bdi>${c.to}</bdi></b></div>`).join("")}${r.extra.length ? `<div class="al-n">${r.extra.map((x) => `<bdi>${x.length > 140 ? `${x.slice(0, 140)}…` : x}</bdi>`).join(" · ")}</div>` : ""}</td>
+<td>${r.by}</td><td>${r.amount ? `<bdi dir="ltr">${r.amount < 0 ? "−" : ""}${sar(Math.abs(r.amount))}</bdi>` : "—"}</td></tr>`;
+  }).join("");
+  const inner = `
+<style>
+.al{table-layout:fixed}.al th:nth-child(1){width:13%}.al th:nth-child(3){width:22%}.al th:nth-child(4){width:14%}
+.al td{vertical-align:top;overflow-wrap:anywhere}.al td:last-child,.al th:last-child{text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+.al tr{break-inside:avoid;page-break-inside:avoid}.al-n{font-size:.74rem;color:#5C6B67;line-height:1.55}
+.al-d td{background:#F3EEE2;font-weight:700;font-size:.8rem;text-align:right!important}.al-d{break-after:avoid;page-break-after:avoid}.al-u td{background:#FBE9E7}
+</style>
+${header("سجل العمليات", scope, issuer)}
+<h1>سجل العمليات</h1>
+<div class="sub">${scope}</div>
+${o.totals ? `<div class="tot"><div><div class="v">${o.totals.count}</div><div class="l">عدد العمليات</div></div><div><div class="v g">${sar(o.totals.received)}</div><div class="l">المحصَّل (ريال)</div></div><div><div class="v r">${sar(o.totals.spent)}</div><div class="l">مصروفات العقارات (ريال)</div></div></div>` : ""}
+<div class="scrollx"><table class="al wd"><thead><tr><th>الوقت</th><th>العملية</th><th>بواسطة</th><th>المبلغ</th></tr></thead><tbody>${body}</tbody></table></div>
+<div class="note">الوقت بتوقيت السعودية. الصفوف الملوّنة حذف أو تراجع.${rows.length > max ? `<br>طُبعت أحدث ${max} عملية من ${rows.length}. اختر مدة أقصر لطباعة الباقي.` : ""}${o.partial ? "<br>هذه أحدث العمليات، وقد توجد أقدم منها لم تُطبع." : ""}</div>`;
+  return SHELL("سجل العمليات", inner + footer(issuer), markOf(issuer));
+}
+
 /** مجموع بسيط بلا فلترة — داخلي لهذا التقرير */
 function sumExpensesLocal(rows: ExpenseRow[]): number {
   return Math.round((rows || []).reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100;

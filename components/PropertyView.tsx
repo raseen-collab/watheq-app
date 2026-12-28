@@ -3977,7 +3977,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       )}
 
       {ownerStmtOpen && <OwnerStatementModal properties={[...items, ...(archivedFull || [])]} issuer={issuer} db={db} onClose={() => setOwnerStmtOpen(false)} />}
-      {logOpen && <ActivityLog properties={items} db={db} tenant={logFor} onClose={() => setLogOpen(false)} />}
+      {logOpen && <ActivityLog properties={[...items, ...(archivedFull || [])]} db={db} tenant={logFor} financial={may("view_financials")} issuer={issuer} onClose={() => setLogOpen(false)} />}
       {choiceEl}
       {/* الصفحة العامة ترسم دليلها بنفسها — لا نكرّره هنا */}
       {dueOpen && <DueListModal properties={items as any} issuer={issuer} db={db} onClose={() => setDueOpen(false)} />}
