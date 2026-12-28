@@ -12,6 +12,8 @@
 // على مفاتيح new_row، والاسم والوحدة من old_row (أو من السطر الحالي احتياطًا).
 // ============================================================
 
+import { freqLabel } from "@/lib/contracts";
+
 export type AuditRow = {
   id: string | number; table_name: string; row_id?: string | null; op: "INSERT" | "UPDATE" | "DELETE" | string;
   /** (v149) تعديل أجراه دعم وثيق: من طلبه من المكتب */
@@ -19,10 +21,6 @@ export type AuditRow = {
   actor: string | null; at: string; old_row: Record<string, any> | null; new_row: Record<string, any> | null;
 };
 
-const FREQ_AR: Record<string, string> = {
-  monthly: "شهري", bimonthly: "كل شهرين", quarterly: "كل 3 أشهر", fourmonthly: "كل 4 أشهر",
-  semiannual: "كل 6 أشهر", annual: "سنوي", weekly: "أسبوعي", daily: "يومي",
-};
 
 /** الحقول المتابَعة وأسماؤها كما يعرفها المكتب */
 const TENANT_FIELDS: Record<string, string> = {
@@ -32,12 +30,14 @@ const TENANT_FIELDS: Record<string, string> = {
   carried_debt: "المتأخرات السابقة", status: "الحالة", move_out_date: "تاريخ الإخلاء",
   last_installment: "الدفعة الأخيرة", contract_no: "رقم عقد إيجار", contract_end: "نهاية العقد",
   litigation: "رفع للتنفيذ", unit_type: "نوع الوحدة", deposit_amount: "مبلغ الضمان",
+  billing_anchor_day: "يوم الاستحقاق", msg_lang: "لغة رسائل المستأجر", rooms: "الغرف", baths: "دورات المياه", acs: "المكيفات",
 };
 const PROPERTY_FIELDS: Record<string, string> = {
   name: "اسم العقار", owner_name: "المالك", owner_phone: "جوال المالك", address: "العنوان", city: "المدينة",
   mgmt_fee_pct: "نسبة الأتعاب", mgmt_fee_mode: "طريقة الأتعاب", mgmt_fee_amount: "الأتعاب الثابتة",
   vat_enabled: "الضريبة", vat_inclusive: "الإيجار شامل الضريبة", vat_rate: "نسبة الضريبة",
   property_type: "نوع العقار", grace_days: "مهلة السداد", archived_at: "الأرشفة",
+  expiring_days: "تنبيه نهاية العقد قبل (يوم)", soon_days: "حالة «قريب» قبل (يوم)", usage: "الاستخدام",
 };
 
 /** (27 ديسمبر 2026) تعديل دفعة أو مصروف بعد تسجيله، أو حذفه — التسجيل نفسه في «الحركات المالية» */
@@ -49,23 +49,28 @@ const EXPENSE_FIELDS: Record<string, string> = {
 };
 const FIELDS: Record<string, Record<string, string>> = { tenants: TENANT_FIELDS, properties: PROPERTY_FIELDS, payments: PAYMENT_FIELDS, expenses: EXPENSE_FIELDS };
 const METHOD: Record<string, string> = { transfer: "تحويل", ejar: "منصة إيجار", cash: "نقدًا", pos: "شبكة", card: "بطاقة", cheque: "شيك", other: "أخرى" };
-const CAT: Record<string, string> = { maintenance: "صيانة", utilities: "مرافق", cleaning: "نظافة", security: "حراسة", gov: "رسوم حكومية", other: "أخرى" };
+const CAT: Record<string, string> = { maintenance: "صيانة", utilities: "مرافق", cleaning: "نظافة", security: "حراسة", gov: "رسوم حكومية", government: "رسوم حكومية", salaries: "رواتب", contracts: "عقود", other: "أخرى" };
+const LANG: Record<string, string> = { ar: "العربية", en: "الإنجليزية", ur: "الأردية", bn: "البنغالية", hi: "الهندية", fil: "الفلبينية" };
+const DAY = new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
 
+/** يحسبها النظام أو يضع افتراضيها عند أول حفظ: «فارغ ← 24» ليس تعديل موظف */
+const AUTO = new Set(["contract_end", "billing_anchor_day", "msg_lang"]);
 const isEmpty = (v: any) => v === null || v === undefined || String(v).trim() === "";
 const same = (a: any, b: any) => (isEmpty(a) && isEmpty(b)) || String(a ?? "").trim() === String(b ?? "").trim()
   || (Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && !isEmpty(a) && !isEmpty(b) && Number(a) === Number(b));
 
-function show(field: string, v: any): string {
+export function show(field: string, v: any): string {
   if (isEmpty(v)) return "فارغ";
-  if (field === "payment_frequency") return FREQ_AR[String(v)] || String(v);
+  if (field === "payment_frequency") return freqLabel(String(v));
   if (field === "status") return String(v) === "vacated" ? "شاغرة" : String(v) === "active" ? "مؤجّرة" : String(v);
+  if (field === "msg_lang") return LANG[String(v)] || String(v);
   if (field === "method") return METHOD[String(v)] || String(v);
   if (field === "category") return CAT[String(v)] || String(v);
   if (field === "received_by") return String(v) === "owner" ? "المالك" : "المكتب";
   if (field === "calendar") return String(v) === "hijri" ? "هجري" : "ميلادي";
   if (field === "mgmt_fee_mode") return String(v) === "fixed" ? "مبلغ ثابت" : "نسبة";
   if (typeof v === "boolean" || v === "true" || v === "false") return String(v) === "true" ? "نعم" : "لا";
-  if (/^\d{4}-\d{2}-\d{2}/.test(String(v))) return String(v).slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}/.test(String(v))) { const d = new Date(`${String(v).slice(0, 10)}T00:00:00Z`); return Number.isNaN(d.getTime()) ? String(v).slice(0, 10) : DAY.format(d); }
   if (["amount", "rent_amount", "carried_debt", "last_installment", "mgmt_fee_amount", "deposit_amount"].includes(field) && Number.isFinite(Number(v)))
     return Number(v).toLocaleString("en-US");
   return String(v).slice(0, 60);
@@ -78,7 +83,17 @@ export type AuditLine = {
   /** null = من المكتب · نص = دعم وثيق بطلب صاحب الاسم */
   supportFor?: string | null;
   changes: { label: string; from: string; to: string }[];
+  /** ما حدث فعلًا حين يكون معروفًا: إخلاء، تأجير، تجديد */
+  event?: "vacate" | "relet" | "renew" | "archive" | "unarchive" | null;
 };
+
+/** الإخلاء والتأجير والتجديد تُكتب حقولًا (الحالة، بداية المدة) — نسمّيها باسمها */
+function eventOf(tbl: string, o: Record<string, any>, n: Record<string, any>): AuditLine["event"] {
+  if (tbl === "properties") return "archived_at" in n ? (n.archived_at ? "archive" : "unarchive") : null;
+  if ("status" in n && n.status !== o.status) return n.status === "vacated" ? "vacate" : o.status === "vacated" ? "relet" : null;
+  if ("term_started_at" in n && "contract_start" in n && !("name" in n)) return "renew";
+  return null;
+}
 
 /** صف السجل ← سطر مقروء، أو null إن لم يتغيّر شيء متابَع (تحديث عدّاد الدفعات مثلًا) */
 export type CurrentRow = { name?: string | null; unit?: string | null; property_id?: string | null };
@@ -102,9 +117,11 @@ export function auditLine(r: AuditRow, current?: CurrentRow | null): AuditLine |
        فغياب حقل من new_row يعني «لم يتغيّر» لا «صار فارغًا». نقارن ما في new_row فقط. */
     for (const k of Object.keys(F)) {
       if (!(k in n)) continue;
+      if (AUTO.has(k) && isEmpty(o[k])) continue;                       // ملأها النظام عند الحفظ، لا الموظف
       if (!same(o[k], n[k])) line.changes.push({ label: F[k], from: show(k, o[k]), to: show(k, n[k]) });
     }
     if (!line.changes.length) return null;
+    line.event = eventOf(tbl, o, n);
     line.who = String(o.name || n.name || current?.name || "—");   // الاسم قبل التعديل: «وصال ← لقمان» يُقرأ تحت وصال
     line.unit = tbl === "tenants" ? (o.unit ?? n.unit ?? current?.unit ?? null) : null;
   }
@@ -155,6 +172,7 @@ export function auditLines(rows: AuditRow[], current: (id: string) => CurrentRow
     if (prev) {
       // الصفوف مرتّبة من الأحدث: السطر اللاحق في القائمة أقدم — اسمه ووحدته هما «قبل»
       for (const c of l.changes) if (!prev.changes.some((x) => x.label === c.label)) prev.changes.unshift(c);
+      if (!prev.event && l.event) prev.event = l.event;
       const oldName = l.changes.find((c) => c.label === "الاسم")?.from;
       if (oldName && oldName !== "فارغ") prev.who = oldName;
       continue;

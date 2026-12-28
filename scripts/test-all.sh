@@ -32,6 +32,7 @@ npx esbuild lib/input-limits.ts --bundle --format=cjs --platform=node --alias:@=
 npx esbuild lib/importParse.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/input-limits-import.js
 npx esbuild lib/identity-edit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/identityEdit.js
 npx esbuild lib/audit-diff.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/auditDiff.js
+npx esbuild lib/activity-feed.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/activityFeed.js
 npx esbuild lib/invariants.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/invariants.js
 npx esbuild lib/first-steps.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/firstSteps.js
 npx esbuild lib/expense-edit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/expenseEdit.js
