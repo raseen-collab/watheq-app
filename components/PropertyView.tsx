@@ -24,7 +24,7 @@ import { unitStatus, unitStatusLabel, arrearsOf, firstDueOutOfRange, dateDistanc
 import type { ComplianceItem } from "@/lib/compliance";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { hijriShort, hijriText, parseHijriInput } from "@/lib/hijri";
-import { sar, waLink, today, WATHEQ_WA, openExternal, daysAr, countAr, normalizeSearch, csvCell, riyadhDate } from "@/lib/utils";
+import { sar, waLink, today, WATHEQ_WA, openExternal, daysAr, countAr, normalizeSearch, csvCell, riyadhDate, dayAr } from "@/lib/utils";
 import { endNoticeText, endNoticeTextEn, meterNoticeText, meterNoticeTextEn, noticeTermsOf, acDripNoticeText, acDripNoticeTextEn, ownerAlertText,
   reminderText, reminderTextEn, receiptMsg, receiptMsgEn, type ReminderInput } from "@/lib/tenant-messages";
 import { pickMsg, normLang, suggestLang, MSG_LANGS, langLabel, type MsgLang } from "@/lib/msg-lang";
@@ -5008,18 +5008,20 @@ function UnitRow({ tone, unit, name, sub, line, more, amount, onWhy, actions, ms
           <div className="text-base font-semibold text-ink break-words line-clamp-2">{name}{msgs > 0 && <span className="ms-1 text-[10px] bg-deep text-goldSoft rounded-full px-1.5 py-0.5" title="رسائل الفريق على هذه الوحدة">💬 {msgs}</span>}</div>
           {sub && <div className="text-muted mt-0.5">{sub}</div>}
         </div>
-        {amount && <span className={`shrink-0 text-lg leading-tight font-bold tabular-nums ${onWhy ? "text-late" : "text-muted"}`}>{amount}</span>}
+        {amount ? <span className={`shrink-0 text-lg leading-tight font-bold tabular-nums ${onWhy ? "text-late" : "text-muted"}`}>{amount}</span>
+          /* بلا مبلغ: الأزرار مكانه، لا صفًّا فارغًا تحت كل مستأجر منتظم (29 ديسمبر 2026) */
+          : <div className="shrink-0 flex items-center gap-1.5">{actions}</div>}
       </div>
-      <div className="mt-1.5 text-[13px] leading-snug">
+      <div className={`${amount ? "mt-1.5" : "mt-1"} text-[13px] leading-snug`}>
         <div className={tone === "red" ? "text-late" : tone === "amber" ? "text-[#8a5a11]" : tone === "green" ? "text-[#137a50]" : "text-muted"}>{line}</div>
         <div className="text-xs">{more}</div>
       </div>
-      <div className="mt-1.5 flex items-center justify-between gap-2">
+      {amount && <div className="mt-1.5 flex items-center justify-between gap-2">
         {onWhy
           ? <button type="button" onClick={onWhy} aria-label={`${amount} ريال — ليش هذا المبلغ؟`} className="min-h-[40px] text-xs font-semibold text-deep underline decoration-dotted decoration-1 underline-offset-4">ليش هذا المبلغ؟</button>
           : <span />}
         <div className="flex items-center gap-1.5">{actions}</div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -6969,7 +6971,7 @@ function ScheduleModal({ tenant, unitWord, onClose }: { tenant: Tenant; unitWord
             {rows.map((r) => (
               <tr key={r.n} className="border-t border-line">
                 <td className="p-2 text-muted">{r.n}</td>
-                <td className="p-2">{r.date}</td>
+                <td className="p-2 whitespace-nowrap">{dayAr(r.date)}</td>
                 <td className="p-2">{sar(r.amount)}</td>
                 <td className="p-2">
                   {r.status === "paid" ? <span className="text-[#137a50] font-semibold">مسدّدة</span>

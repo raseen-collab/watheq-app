@@ -399,3 +399,11 @@ export function futureStartUnits(properties: any[], todayISO: string): FutureSta
   }
   return out.sort((a, b) => a.propertyName.localeCompare(b.propertyName, "ar") || String(a.unit).localeCompare(String(b.unit), "ar", { numeric: true }));
 }
+
+/** عنوان المجموعة بلا أرقام: كان «مسدَّد … من … دفعة» و«عقد منتهٍ منذ … يومًا» — جملة ناقصة لا يفهمها أحد (29 ديسمبر 2026) */
+export function groupTitle(t: string): string {
+  if (!t.includes("#")) return t;
+  const known: [RegExp, string][] = [[/^مسدَّد #/, "المسدَّد أكثر من دفعات العقد"], [/^عقد منتهٍ منذ/, "عقد منتهٍ والمستأجر ما زال مسجَّلًا"], [/^رقم الوحدة # مكرّر/, "رقم وحدة مكرّر"],
+    [/^أول استحقاق بعد #/, "أول استحقاق بعيد عن بداية العقد"], [/^يوم الدفع #/, "يوم الدفع غير يوم بداية العقد"], [/^متأخرات سابقة #/, "متأخرات سابقة على وحدة شاغرة"]];
+  return known.find(([re]) => re.test(t))?.[1] || t.replace(/\s*[(:]\s*#[^)]*\)?\s*$/, "").replace(/#/g, "").replace(/\s+/g, " ").trim();
+}

@@ -121,7 +121,7 @@ export default function CustodyView({ issuer, db }: { issuer?: Record<string, an
   }
 
   if (office && !canView) {
-    return <div className="card p-5 text-sm text-muted">دفتر العهد يحتاج صلاحية «الأرقام المالية» — اطلبها من مدير المكتب.</div>;
+    return <div className="bg-white border border-line rounded-2xl p-5 text-sm text-muted">دفتر العهد يحتاج صلاحية «الأرقام المالية» — اطلبها من مدير المكتب.</div>;
   }
 
   const open = (funds || []).filter((f) => !f.closed_on);
@@ -139,10 +139,10 @@ export default function CustodyView({ issuer, db }: { issuer?: Record<string, an
         </div>
       )}
 
-      {err && <div className="card p-4 text-sm text-late">{err}</div>}
+      {err && <div className="bg-white border border-line rounded-2xl p-4 text-sm text-late">{err}</div>}
 
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <p className="text-sm text-muted max-w-2xl">مبلغ يُسلَّم لك على جنب (مثل عهدة صيانة) تصرف منه وتقدّم به تقريرًا مستقلًا. <b className="text-deep">لا يُخصم من إيجارات العقارات ولا يدخل تقرير المالك.</b></p>
+        <p className="text-sm text-muted max-w-2xl"><b className="text-deep">لا يُخصم من إيجارات العقارات ولا يدخل تقرير المالك.</b></p>
         {canReceive && !creating && <button type="button" className="btn btn-gold text-sm" onClick={() => setCreating(true)}>+ عهدة جديدة</button>}
       </div>
 
@@ -164,9 +164,9 @@ export default function CustodyView({ issuer, db }: { issuer?: Record<string, an
           } catch (x) { flash("err", errText(x)); } finally { setBusy(false); }
         }} />}
 
-      {funds === null ? <div className="card p-5 text-sm text-muted">جارٍ التحميل…</div>
+      {funds === null ? <div className="bg-white border border-line rounded-2xl p-5 text-sm text-muted">جارٍ التحميل…</div>
         : funds.length === 0 && !creating ? (
-          <div className="card p-6 text-sm text-muted leading-relaxed">
+          <div className="bg-white border border-line rounded-2xl p-6 text-sm text-muted leading-relaxed">
             لا عهد بعد. اضغط «+ عهدة جديدة» واكتب اسمها ومن سلّمها والمبلغ — ثم سجّل كل صرف منها، ويطلع لك تقريرها في أي وقت.
           </div>
         ) : null}
@@ -218,7 +218,7 @@ function FundCard({ fund, entries, props, propNames, issuer, expanded, onToggle,
   }
 
   return (
-    <div className={`card p-4 ${isClosed ? "opacity-80" : ""}`}>
+    <div className={`bg-white border border-line rounded-2xl p-4 ${isClosed ? "opacity-80" : ""}`}>
       <button type="button" className="w-full text-start flex items-start justify-between gap-3" onClick={onToggle} aria-expanded={expanded}>
         <div className="min-w-0">
           <div className="font-semibold text-deep">🧰 {fund.name}{isClosed && <span className="ms-2 text-[11px] font-normal text-muted border border-line rounded-full px-2 py-0.5">مقفلة</span>}</div>
@@ -277,8 +277,8 @@ function FundCard({ fund, entries, props, propNames, issuer, expanded, onToggle,
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="tabular-nums" dir="ltr">{signed(l.effect)}</span>
                       <span className="tabular-nums text-muted hidden sm:inline" dir="ltr" title="الباقي بعد القيد">= {l.balance < 0 ? "−" : ""}{sar(l.balance)}</span>
-                      <button type="button" className="underline text-deep" onClick={() => openDoc(custodyVoucherHTML(l, fund, issuer || {}, { propertyName: l.property_id ? propNames[l.property_id] : null, balanceAfter: l.balance }))}>سند</button>
-                      {canUndo && !rev && !l.reversed && <button type="button" className="underline text-late" disabled={busy} onClick={() => onReverse(l)}>عكس</button>}
+                      <button type="button" className="min-h-[36px] sm:min-h-[28px] px-1.5 underline text-deep" onClick={() => openDoc(custodyVoucherHTML(l, fund, issuer || {}, { propertyName: l.property_id ? propNames[l.property_id] : null, balanceAfter: l.balance }))}>سند</button>
+                      {canUndo && !rev && !l.reversed && <button type="button" className="min-h-[36px] sm:min-h-[28px] px-1.5 underline text-late" disabled={busy} onClick={() => onReverse(l)}>عكس</button>}
                     </div>
                   </div>
                 );
@@ -301,7 +301,7 @@ function NewFundForm({ props, givers, busy, onCancel, onSave }: {
   const amt = normAmount(d.amount);
   const bad = !d.name.trim() ? "اكتب اسم العهدة." : validateEntry({ kind: "in", amount: amt, entry_on: d.entry_on }, today());
   return (
-    <div className="card p-4 space-y-3">
+    <div className="bg-white border border-line rounded-2xl p-4 space-y-3">
       <div className="font-semibold text-deep">عهدة جديدة</div>
       <div className="grid sm:grid-cols-2 gap-3">
         <label className="block"><span className="block text-sm font-semibold mb-1">اسم العهدة</span>

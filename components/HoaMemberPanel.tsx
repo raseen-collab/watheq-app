@@ -348,7 +348,7 @@ export function HoaDocumentsPanel({ association, owners, prefill, onPrefillUsed 
   const total = owners.length;
 
   return (
-    <div className="card bg-white rounded-2xl border border-line p-4">
+    <div className="bg-white border border-line rounded-2xl p-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <h3 className="font-display font-bold text-deep text-lg">مستندات الملاك</h3>

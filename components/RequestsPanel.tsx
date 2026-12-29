@@ -174,10 +174,10 @@ export default function RequestsPanel({ initial, listings, prefill, onPrefillUse
                       return (
                         <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                           {fu.label && <span className={`text-[.68rem] font-bold rounded-lg px-2 py-0.5 inline-flex items-center gap-1 ${cls}`}><Icon name="calendar" size={11} /> {fu.label}</span>}
-                          <button type="button" className="text-[.68rem] font-semibold text-muted underline underline-offset-2 min-h-[28px]"
+                          <button type="button" className="text-[.68rem] font-semibold text-muted underline underline-offset-2 min-h-[36px] px-1"
                             onClick={() => patch(r, { last_contact_at: today(), ...(fu.kind === "due" || fu.kind === "overdue" ? { follow_up_at: null } : {}) })}
                             title="يسجّل تاريخ اليوم كآخر تواصل ويُغلق متابعة اليوم">✓ تواصلت اليوم</button>
-                          <button type="button" className="text-[.68rem] font-semibold text-muted underline underline-offset-2 min-h-[28px]"
+                          <button type="button" className="text-[.68rem] font-semibold text-muted underline underline-offset-2 min-h-[36px] px-1"
                             onClick={() => setPlanFor(planFor === r.id ? null : r.id)}>{r.follow_up_at ? "غيّر موعد المتابعة" : "موعد متابعة"}</button>
                           {planFor === r.id && (
                             <span className="inline-flex items-center gap-1">

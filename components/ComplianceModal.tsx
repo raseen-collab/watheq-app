@@ -119,17 +119,17 @@ export default function ComplianceModal({ initial, properties, orgName, issuer, 
     <div data-wq-modal className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
       <div className="w-full max-w-3xl bg-white rounded-2xl shadow-xl p-6 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
 
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <h2 className="font-display font-bold text-deep text-xl">⚖️ التزامات المكتب العقاري</h2>
             <p className="text-sm text-muted mt-1">
               عقد الوساطة المنسي عمولة ساقطة، والإعلان بترخيص منتهٍ مخالفة — سجّلها هنا لتصلك التنبيهات في وقتها.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-col-reverse sm:flex-row gap-2 shrink-0">
             {items.length > 0 && (
               <button className="btn btn-ghost text-xs" onClick={printRegister}
-                title="نسخة مطبوعة لملف المكتب بكل البنود وحالاتها">🖨️ طباعة السجل</button>
+                title="نسخة مطبوعة لملف المكتب بكل البنود وحالاتها">🖨️ طباعة<span className="hidden sm:inline"> السجل</span></button>
             )}
             <button className="btn btn-ghost text-xs" onClick={onClose}>إغلاق</button>
           </div>
@@ -150,8 +150,8 @@ export default function ComplianceModal({ initial, properties, orgName, issuer, 
               {alerts.map(({ it, st }) => (
                 <div key={it.id} className="text-xs text-[#6b4a10] flex items-center gap-1.5">
                   <span>{KIND_META[it.kind].icon}</span>
-                  <b className="truncate">{it.title}</b>
-                  <span className="text-[#8a5a11]">— {st.label}{st.endDate ? ` (${st.endDate})` : ""}</span>
+                  <b className="min-w-0 break-words">{it.title}</b>
+                  <span className="text-[#8a5a11]">— {st.label}{st.endDate ? ` (${arDate(st.endDate)})` : ""}</span>
                 </div>
               ))}
             </div>
@@ -223,7 +223,7 @@ function Section({ kind, items, properties, empty, onAdd, onEdit, onStatus, onRe
               <div key={it.id} className={`rounded-xl border p-3 ${closed ? "border-line bg-[#F8FAFC] opacity-75" : "border-line bg-paper"}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-sm truncate">
+                    <div className="font-semibold text-sm break-words">
                       {it.title}
                       {it.exclusive && kind === "brokerage" && <span className="text-[.65rem] font-bold text-[#5B21B6] bg-[#F1EBFC] rounded px-1.5 py-0.5 mr-1.5">حصري</span>}
                     </div>

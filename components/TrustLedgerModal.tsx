@@ -165,12 +165,12 @@ export default function TrustLedgerModal({ propertyId, propertyName, propertyTyp
   return (
     <div data-wq-modal className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3 sm:p-4" onClick={onClose}>
       <div data-testid="trust-modal" className="w-full max-w-3xl bg-white rounded-2xl shadow-xl p-4 sm:p-6 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="font-display font-bold text-deep text-xl">🛡️ الضمان والعدادات المشتركة — {propertyName}</h2>
             <p className="text-sm text-muted mt-1">مبلغ الضمان وحصص العدادات المشتركة: مال يمرّ بالمكتب — لا يدخل الإيجار ولا تقرير المالك ولا الأتعاب.</p>
           </div>
-          <button className="btn btn-ghost text-xs" onClick={onClose}>إغلاق</button>
+          <button className="btn btn-ghost text-xs shrink-0 min-h-[40px]" onClick={onClose}>إغلاق</button>
         </div>
 
         {msg && (

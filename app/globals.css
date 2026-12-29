@@ -569,3 +569,8 @@ html[data-theme="dark"] .wq-tabbar nav { background: rgba(20,42,38,.84); box-sha
 html[data-theme="dark"] .wq-tab { color: var(--d-text); }
 html[data-theme="dark"] .wq-tab-add { background: #E7C877; color: #0A2C2A; }
 html[data-theme="dark"] .bg-deep\/10 { background: #1E3E38; }
+
+/* (29 ديسمبر 2026) أزرار النوافذ على الجوال: كثير منها كان 20–30px فيُخطئها الإصبع */
+@media (max-width: 639px) {
+  .fixed.inset-0 button:not([role="switch"]), .fixed.inset-0 a.btn { min-height: 36px; }
+}

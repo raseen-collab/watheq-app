@@ -38,7 +38,17 @@ export function wrap(type: unknown, props: any) {
   }
   if (Array.isArray(c)) {
     let hit = false;
-    const n = c.map((x) => { if (typeof x !== "string") return x; const r = icons(x, false); if (r !== x) hit = true; return r; });
+    /* «🛠 طلبات (» + 3 + «)» ثلاث قطع: كان الرمز يغلّف أولاها فتُباعد الأزرار المرنة بينها «( 3)».
+       نجمع النص والأرقام المتجاورة قبل التغليف، ونترك مكانها فارغًا حتى لا تتزحزح مواضع البقية. */
+    const n: any[] = [...c];
+    for (let i = 0; i < n.length; i++) {
+      if (typeof n[i] !== "string" && typeof n[i] !== "number") continue;
+      let j = i, run = "";
+      while (j < n.length && (typeof n[j] === "string" || typeof n[j] === "number")) run += n[j++];
+      const r = icons(run, false);
+      if (r !== run) { hit = true; n[i] = r; for (let k = i + 1; k < j; k++) n[k] = null; }
+      i = j - 1;
+    }
     return hit ? { ...props, children: n } : props;
   }
   return props;

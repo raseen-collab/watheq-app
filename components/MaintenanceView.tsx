@@ -971,7 +971,7 @@ function VendorsModal({ db, office, vendors, canEdit, notify, onChange, onClose 
           {list.map((v) => (
             <li key={v.id} className={`flex flex-wrap items-center gap-2 border border-line rounded-xl px-3 py-2 ${v.active ? "bg-white" : "bg-paper opacity-60"}`}>
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-sm text-ink truncate">{v.name} <span className="text-xs font-normal text-muted">— {VENDOR_SPECIALTY[v.specialty] || "أخرى"}{v.active ? "" : " · موقوف"}</span></div>
+                <div className="font-semibold text-sm text-ink break-words">{v.name} <span className="text-xs font-normal text-muted">— {VENDOR_SPECIALTY[v.specialty] || "أخرى"}{v.active ? "" : " · موقوف"}</span></div>
                 <div className="text-xs text-muted truncate"><span dir="ltr">{v.phone || "بلا جوال"}</span>{v.notes ? ` · ${v.notes}` : ""}</div>
               </div>
               {v.phone && <button className="btn btn-ghost text-xs" onClick={() => openExternal(waLink(v.phone!, ""))} title="واتساب"><Icon name="whatsapp" size={14} /></button>}

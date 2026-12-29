@@ -120,14 +120,14 @@ export default function OwnerLinkModal({ propertyId, propertyName, ownerPhoneHin
   return (
     <div data-wq-modal className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
       <div className="w-full max-w-2xl bg-white rounded-2xl shadow-xl p-6 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-display font-bold text-deep text-xl">🔗 رابط المالك — {propertyName}</h2>
             <p className="text-sm text-muted mt-1">
               المالك يفتح الرابط فيرى تقرير الشهر الحالي حيًّا (إشغال، تحصيل، مصروفات، صافي) — بلا تسجيل ولا كلمة مرور.
             </p>
           </div>
-          <button className="btn btn-ghost text-xs" onClick={onClose}>إغلاق</button>
+          <button className="btn btn-ghost text-xs shrink-0 min-h-[40px]" onClick={onClose}>إغلاق</button>
         </div>
 
         {msg && (

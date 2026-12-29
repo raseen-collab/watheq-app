@@ -13,8 +13,8 @@ import Link from "next/link";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { getOffice } from "@/lib/office";
 import { createClient } from "@/lib/supabase-client";
-import { today } from "@/lib/utils";
-import { auditOffice, groupFindings, SEV_META, pastDebtGaps, futureStartUnits, type PastDebtGap, type Finding, type Group, type Severity } from "@/lib/integrity";
+import { today, countAr } from "@/lib/utils";
+import { auditOffice, groupFindings, groupTitle, SEV_META, pastDebtGaps, futureStartUnits, type PastDebtGap, type Finding, type Group, type Severity } from "@/lib/integrity";
 import { friendlyError, systemGap } from "@/lib/friendlyError";
 
 export default function DataHealth({ initial }: { initial: any[] }) {
@@ -213,8 +213,8 @@ function GroupCard({ g }: { g: Group }) {
       <button type="button" className="w-full text-right" onClick={() => setOpen((v) => !v)}>
         <div className="flex items-center justify-between gap-3">
           <div className="font-semibold text-deep text-sm">
-            {m.icon} {g.title.replace(/#/g, "…")}
-            <span className="ms-2 text-xs font-normal text-muted">{g.items.length} وحدة</span>
+            {m.icon} {groupTitle(g.title)}
+            <span className="ms-2 text-xs font-normal text-muted">{countAr(g.items.length, "وحدة", "وحدتان", "وحدات", "وحدة")}</span>
           </div>
           <span className="text-xs text-muted shrink-0">{open ? "إخفاء ▲" : "عرض ▼"}</span>
         </div>

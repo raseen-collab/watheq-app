@@ -83,12 +83,12 @@ export default function ResetPasswordPage() {
             <form onSubmit={submit} className="space-y-3">
               <div>
                 <label className="block text-sm font-semibold mb-1">كلمة المرور الجديدة</label>
-                <input className="fld" type="password" value={pw1} onChange={(e) => setPw1(e.target.value)}
+                <input className="fld" aria-label="كلمة المرور الجديدة" autoComplete="new-password" type="password" value={pw1} onChange={(e) => setPw1(e.target.value)}
                   placeholder="6 أحرف على الأقل" required minLength={6} autoFocus />
               </div>
               <div>
                 <label className="block text-sm font-semibold mb-1">أعدها للتأكيد</label>
-                <input className="fld" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} required minLength={6} />
+                <input className="fld" aria-label="أعد كلمة المرور للتأكيد" autoComplete="new-password" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} required minLength={6} />
                 {mismatch && <p className="text-xs text-late mt-1">الكلمتان غير متطابقتين.</p>}
               </div>
               {error && <div className="text-sm text-late bg-[#FBE9E7] border border-[#F5C6C2] rounded-lg p-2.5">{error}</div>}

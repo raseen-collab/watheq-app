@@ -377,8 +377,8 @@ export default function PortfolioView({ properties, windows, compliance, orgName
             ) : (
               <div className="space-y-1.5">
                 {withState.slice(0, 5).map(({ it, st }) => (
-                  <div key={it.id} className="flex items-center justify-between gap-2 text-sm border-t border-line pt-1.5">
-                    <span className="truncate">{KIND_META[it.kind]?.icon} {it.title}
+                  <div key={it.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-x-2 text-sm border-t border-line pt-1.5">
+                    <span className="min-w-0 break-words">{KIND_META[it.kind]?.icon} {it.title}
                       <span className="text-[11px] text-muted"> · {KIND_META[it.kind]?.one}</span></span>
                     <span className={`text-xs whitespace-nowrap ${TONE[st.tone] || "text-muted"}`}>{st.label}</span>
                   </div>

@@ -48,7 +48,8 @@ export default function ListingPhotos({ listingId, code }: { listingId: string; 
     if (/bucket.*not.*found|listing-photos/i.test(t) && /not/i.test(t))
       return systemGap("ListingPhotos:47");
     if (/row-level security|violates/i.test(t)) return "لا تملك صلاحية على هذا المجلد";
-    return t;
+    /* خطأ بلا نص كان يظهر «{}» أو «[object Object]» */
+    return !t.trim() || t === "{}" || t.startsWith("[object") ? "تعذّر الوصول إلى الصور الآن — تأكد من الإنترنت وأعد المحاولة" : t;
   }
 
   async function load() {

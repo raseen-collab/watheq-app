@@ -148,6 +148,12 @@ export default function DashboardShell({
               </div>
             )}
 
+          {/* (29 ديسمبر 2026) بجانب الشعار: كان وحده يفتح صفًّا ثانيًا من الأقسام في كل صفحة */}
+          <button type="button" aria-expanded={moreNav} onClick={() => setMoreNav(!moreNav)}
+            className="lg:hidden ms-auto inline-flex items-center min-h-[40px] px-2.5 rounded-lg text-sm font-semibold text-goldInk hover:bg-deep/5">
+            {moreNav ? "أقل ▴" : nav.length > 5 ? "المزيد ▾" : "الحساب والمساعدة ▾"}
+          </button>
+
           {/* على الجوال: المساعدة والإعدادات والخروج مع «المزيد» — كانت صفًّا دائمًا فوق كل صفحة */}
           <div className={`${moreNav ? "flex" : "hidden"} lg:flex flex-wrap items-center gap-2 text-sm order-4 lg:order-none w-full lg:w-auto wide:order-4 wide:w-full wide:mt-auto wide:flex-col wide:items-stretch wide:gap-0.5 wide:border-t wide:border-deep/10 wide:pt-3 wide:text-start`}>
             {/* (24 نوفمبر 2026 — تقييم P2-8) المساعدة كانت مخفية داخل زرّ الترس العائم — صارت ظاهرة في الشريط */}
@@ -168,7 +174,7 @@ export default function DashboardShell({
         <nav aria-label="أقسام اللوحة" className="max-w-6xl mx-auto px-3 sm:px-4 pb-2 flex flex-wrap gap-1 sm:gap-0.5 wide:order-3 wide:mx-0 wide:w-full wide:p-0 wide:flex-col wide:flex-nowrap">
           {nav.map((n, i) => (
             <Link key={n.href} href={n.href} aria-current={pathname === n.href ? "page" : undefined}
-              className={`${i >= 4 && !moreNav && pathname !== n.href ? "hidden lg:inline-flex" : "inline-flex"} items-center min-h-[40px] lg:min-h-[36px] px-2.5 rounded-lg text-sm font-semibold transition whitespace-nowrap wide:min-h-[38px] ${
+              className={`${moreNav || pathname === n.href || i < 2 || (i === 2 && !nav.slice(3).some((x) => x.href === pathname)) ? "inline-flex" : i <= 3 ? "hidden sm:inline-flex" : "hidden lg:inline-flex"} items-center min-h-[40px] lg:min-h-[36px] px-2.5 rounded-lg text-sm font-semibold transition whitespace-nowrap wide:min-h-[38px] ${
                 pathname === n.href ? "bg-deep/10 text-deep" : "text-deep hover:bg-deep/5"}`}>
               {n.label}
               {n.href === "/dashboard/property/maintenance" && maintOpen > 0 && (
@@ -176,10 +182,6 @@ export default function DashboardShell({
               )}
             </Link>
           ))}
-          <button type="button" aria-expanded={moreNav} onClick={() => setMoreNav(!moreNav)}
-              className="lg:hidden inline-flex items-center min-h-[40px] px-2.5 rounded-lg text-sm font-semibold text-goldInk hover:bg-deep/5">
-              {moreNav ? "أقل ▴" : nav.length > 5 ? "المزيد ▾" : "الحساب والمساعدة ▾"}
-            </button>
         </nav>
       </header>
 

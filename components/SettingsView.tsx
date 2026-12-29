@@ -187,7 +187,7 @@ export default function SettingsView({ profile }: { profile: any }) {
   const left = sub.trial ? sub.trialDaysLeft : sub.subDaysLeft;
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div className="max-w-2xl mx-auto px-4 py-6">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <h1 className="font-display font-bold text-deep text-2xl">الإعدادات</h1>
         <Link href="/dashboard" className="btn btn-ghost text-sm">← العودة للّوحة</Link>
@@ -475,7 +475,7 @@ export default function SettingsView({ profile }: { profile: any }) {
                     /link {p.telegram_link_code || "……"}
                   </code>
                   <button onClick={copyCode} className="btn btn-ghost text-sm">{copied ? "✓ نُسخ" : "نسخ"}</button>
-                  <button onClick={regen} className="text-xs text-muted underline hover:text-deep">رمز جديد</button>
+                  <button onClick={regen} className="min-h-[36px] px-1 text-xs text-muted underline hover:text-deep">رمز جديد</button>
                 </div>
                 <p className="text-xs text-muted mt-2 leading-relaxed">
                   سيردّ عليك البوت بتأكيد الربط فورًا، ثم حدّث هذه الصفحة.
@@ -618,7 +618,7 @@ export default function SettingsView({ profile }: { profile: any }) {
 
       <p className="text-center text-xs text-muted mt-5 leading-relaxed">
         للدعم: <a href="mailto:watheqdocs@gmail.com" className="text-gold font-semibold">watheqdocs@gmail.com</a>
-        {" · "}تليجرام: <a href="https://t.me/+966550165210" target="_blank" rel="noreferrer" className="text-gold font-semibold">+966550165210</a>
+        {" · "}تليجرام: <a href="https://t.me/+966550165210" target="_blank" rel="noreferrer" className="text-gold font-semibold"><bdi dir="ltr">+966550165210</bdi></a>
       </p>
     </div>
   );

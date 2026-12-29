@@ -209,7 +209,7 @@ export default function OfficeChat() {
                 <div className="font-display font-bold text-goldSoft">💬 تواصل الفريق</div>
                 <div className="text-[11px] opacity-75">الرسائل تبقى في سجل المكتب — ومربوطة بالوحدة التي تخصّها</div>
               </div>
-              <button className="text-sm opacity-95 hover:opacity-100" onClick={() => setOpen(false)}>إغلاق ✕</button>
+              <button className="shrink-0 whitespace-nowrap text-sm opacity-95 hover:opacity-100" onClick={() => setOpen(false)}>إغلاق ✕</button>
             </div>
 
             <div className="flex gap-1 px-3 py-2 border-b border-line bg-white">

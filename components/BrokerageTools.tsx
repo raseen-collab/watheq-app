@@ -8,7 +8,7 @@
 // ============================================================
 
 import { useMemo, useState } from "react";
-import { sar, today, csvCell } from "@/lib/utils";
+import { sar, today, csvCell, dayAr } from "@/lib/utils";
 import DateField from "@/components/DateField";
 import {
   dealCommission, dealsByMarketer, expectedCommission, parseListingsPaste, PASTE_COLUMNS, KIND_META, OFFER_LABEL,
@@ -138,7 +138,7 @@ export function DealsReport({ items, roster, onClose }: { items: Listing[]; rost
           <label className="block text-xs"><span className="block mb-1 font-semibold">إلى</span><DateField value={to} onChange={setTo} /></label>
         </div>
       )}
-      <div className="text-[11px] text-muted mt-2">{a} ← {b} · بتاريخ الإغلاق</div>
+      <div className="text-[11px] text-muted mt-2">من {dayAr(a)} إلى {dayAr(b)} · بتاريخ الإغلاق</div>
       {res.rows.length ? (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-sm">
