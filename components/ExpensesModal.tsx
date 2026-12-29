@@ -264,12 +264,12 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
   return (
     <div data-wq-modal className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
       <div className="w-full max-w-2xl bg-white rounded-2xl shadow-xl p-6 max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-display font-bold text-deep text-xl">💸 المصروفات — {propertyName}</h2>
             <p className="text-sm text-muted mt-1">ما دفعته نيابة عن المالك — يُخصم تلقائيًّا في تقرير المالك ليظهر الصافي.</p>
           </div>
-          <button className="btn btn-ghost text-xs" onClick={onClose}>إغلاق</button>
+          <button className="btn btn-ghost text-xs shrink-0 min-h-[40px]" onClick={onClose}>إغلاق</button>
         </div>
 
         {msg && (
@@ -346,7 +346,7 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
           <div className="mt-4 flex flex-col gap-2">
             {rows.map((x) => (
               <div key={x.id} className="rounded-xl border border-line bg-paper p-3">
-                <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
                   <span className="text-lg" aria-hidden>{catIcon(x.category)}</span>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold">{catLabel(x.category)}{x.unit ? ` — ${unitTitle(unitWord, x.unit, "plain")}` : ""}</div>
@@ -358,11 +358,14 @@ export default function ExpensesModal({ propertyId, propertyName, unitWord, onCl
                     )}
                   </div>
                   <div className="font-bold text-sm shrink-0">{sar(Number(x.amount))}</div>
+                  {/* الجوال: الأزرار سطر تحت — كانت تعصر الوصف في عمود كلمة واحدة */}
+                  <div className="basis-full sm:basis-auto flex justify-end gap-1.5 sm:gap-3">
                   {x.voucher_no
                     ? <button className="btn btn-ghost text-xs shrink-0" onClick={() => printVoucher(x)}>🧾 سند الصرف</button>
                     : <button className="btn btn-ghost text-xs shrink-0" onClick={() => setIssuing({ id: x.id, name: "", ref: "" })}>🧾 إصدار سند</button>}
                   <button className="btn btn-ghost text-xs shrink-0" onClick={() => { setEditRow(x); setAdding(false); }}>✎ تعديل</button>
                   <button className="btn btn-ghost text-xs text-late shrink-0" onClick={() => remove(x)}>حذف</button>
+                  </div>
                 </div>
                 {(voids[x.id] || []).map((v, i) => (
                   <div key={`${v.voucher_no}-${i}`} className="text-[11px] text-muted mt-1">

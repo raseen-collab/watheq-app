@@ -275,21 +275,29 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
 
   const lines = (sum?.lines || []).filter((l) => showLines === "all" || l.kind === showLines);
 
+  /** سند، تعديل، حذف — نفسها في جدول الكمبيوتر وقائمة الجوال */
+  const lineActions = (l: any) => l.source !== "ledger" || !l.id ? null : (<>
+    <button type="button" className="inline-flex items-center min-h-[36px] sm:min-h-[28px] px-2 text-xs text-deep font-semibold hover:underline" onClick={() => (l.kind === "income" ? openReceipt(l.id!) : openVoucher(l.id!))}
+      title={l.kind === "income" ? (entries.find((x) => x.id === l.id) as any)?.receipt_no || "سند قبض" : (entries.find((x) => x.id === l.id) as any)?.voucher_no || "سند صرف"}>🧾 سند</button>
+    {canWrite && <button type="button" className="inline-flex items-center min-h-[36px] sm:min-h-[28px] px-2 text-xs text-muted hover:text-deep" onClick={() => startEdit(l.id!)}>تعديل</button>}
+    {canDelete && <button type="button" className="inline-flex items-center min-h-[36px] sm:min-h-[28px] px-2 text-xs text-muted hover:text-[#a5322c]" onClick={() => remove(l.id!)}>حذف</button>}
+  </>);
+
   /* موظف بلا صلاحية «أرقام المالك»: القاعدة تُخفي القيود أصلًا — نوضّح بدل صفحة فارغة مضلِّلة */
   if (officeKnown && !canView) {
-    return <div className="card p-6 text-sm text-muted text-center">حسابات المكتب تحتاج صلاحية «أرقام المكتب والمالك» — اطلبها من صاحب المكتب.</div>;
+    return <div className="bg-white border border-line rounded-2xl p-6 text-sm text-muted text-center">حسابات المكتب تحتاج صلاحية «أرقام المكتب والمالك» — اطلبها من صاحب المكتب.</div>;
   }
 
   return (
     <div className="space-y-4">
       {/* الفترة */}
-      <div className="card p-4 flex flex-wrap items-center gap-3 print:hidden">
+      <div className="bg-white border border-line rounded-2xl p-4 flex flex-wrap items-center gap-3 print:hidden">
         <div className="font-semibold text-sm">الفترة</div>
         <MonthField value={/^\d{4}-\d{2}$/.test(period) ? period : thisMonth} onChange={(v) => setPeriod(v)} />
         <button className={`btn text-sm ${period === yearOf ? "btn-primary" : "btn-ghost"}`} onClick={() => setPeriod(period === yearOf ? thisMonth : yearOf)}>
           {period === yearOf ? `سنة ${yearOf} ✓` : `السنة كاملة ${yearOf}`}
         </button>
-        <div className="sm:ms-auto flex flex-wrap gap-2">
+        <div className="w-full lg:w-auto lg:ms-auto grid grid-cols-2 sm:flex sm:flex-wrap gap-2 [&>button]:justify-center">
           {canWrite && <button className="btn btn-gold text-sm" onClick={() => { setDraft(null); setAdding(adding === "income" ? null : "income"); }}>+ دخل</button>}
           {canWrite && <button className="btn btn-ghost text-sm" onClick={() => { setDraft(null); setAdding(adding === "expense" ? null : "expense"); }}>+ مصروف مكتب</button>}
           {can(office, "export_data") && <button className="btn btn-ghost text-sm" onClick={exportCSV} disabled={!sum} title="ملف القيود — يفتح في Excel">⬇ تصدير Excel</button>}
@@ -305,11 +313,11 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
       {adding && <EntryForm key={draft?.id || `new-${adding}`} kind={adding} props={props} busy={busy} initial={draft} onCancel={() => { setAdding(null); setDraft(null); }} onSave={save} />}
 
       {missing && (
-        <div className="card p-4 text-sm bg-[#FBF1DF] border-gold">
+        <div className="border border-gold rounded-2xl p-4 text-sm bg-[#FBF1DF]">
           دفتر المكتب يحتاج تشغيل <code>schema-v84-office-ledger.sql</code> في Supabase أولًا. تظهر الأتعاب المحتسبة ومصروفات العقارات «على المكتب» بعد التشغيل مع القيود اليدوية.
         </div>
       )}
-      {err && <div className="card p-4 text-sm text-[#a5322c]">{err}</div>}
+      {err && <div className="bg-white border border-line rounded-2xl p-4 text-sm text-[#a5322c]">{err}</div>}
       {loading && <div className="text-sm text-muted p-4">⏳ جارٍ جمع أرقام {bounds?.label}…</div>}
 
       {sum && !loading && (
@@ -340,13 +348,13 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
           </div>
 
           {/* القيود */}
-          <div className="card p-4">
+          <div className="bg-white border border-line rounded-2xl p-4">
             <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
               <h3 className="font-semibold">القيود ({lines.length})</h3>
               <div className="flex gap-1 print:hidden">
                 {(["all", "income", "expense"] as const).map((k) => (
                   <button key={k} onClick={() => setShowLines(k)}
-                    className={`text-xs px-2 py-1 rounded-full border ${showLines === k ? "bg-deep text-white border-deep" : "border-line"}`}>
+                    className={`text-xs min-h-[36px] px-3 rounded-full border ${showLines === k ? "bg-deep text-white border-deep" : "border-line"}`}>
                     {k === "all" ? "الكل" : k === "income" ? "دخل" : "مصروف"}
                   </button>
                 ))}
@@ -355,7 +363,23 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
             {!lines.length ? (
               <p className="text-sm text-muted">لا قيود في هذه الفترة.{canWrite ? " سجّل سعيًا أو رسوم توثيق أو مصروف مكتب من الأزرار أعلاه." : ""}</p>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              {/* (29 ديسمبر 2026) الجوال: خمسة أعمدة في 350px كانت تكسر الكلمة حرفًا حرفًا — صف لكل قيد */}
+              <ul className="sm:hidden divide-y divide-line print:hidden">
+                {lines.map((l, i) => {
+                  const where = [l.property, l.unit, l.party].filter(Boolean).join(" · ");
+                  return (
+                    <li key={l.id || `${l.source}-${i}`} className="py-2.5">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-semibold text-sm min-w-0 break-words">{l.label}</span>
+                        <span dir="ltr" className={`shrink-0 font-bold tabular-nums ${l.kind === "income" ? "text-[#137a50]" : "text-[#a5322c]"}`}>{l.kind === "income" ? "+" : "−"}{sar(l.amount)}</span>
+                      </div>
+                      <div className="text-xs text-muted leading-relaxed break-words">{[l.date ? arDate(l.date) : "الفترة كلها", where, l.note, l.source === "property" ? "من مصروفات العقار" : ""].filter(Boolean).join(" · ")}</div>
+                      {l.source === "ledger" && l.id && <div className="flex gap-1 -mx-2">{lineActions(l)}</div>}
+                    </li>);
+                })}
+              </ul>
+              <div className="overflow-x-auto hidden sm:block">
                 <table className="w-full text-sm">
                   <thead><tr className="text-muted text-xs border-b border-line">
                     <th className="text-start py-1">التاريخ</th><th className="text-start">البيان</th><th className="text-start">العقار / الطرف</th><th className="text-end">المبلغ</th><th className="print:hidden"></th>
@@ -373,10 +397,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
                           {l.kind === "income" ? "+" : "−"}{sar(l.amount)}
                         </td>
                         <td className="text-end print:hidden">
-                          {l.source === "ledger" && l.kind === "income" && l.id && <button className="text-xs text-deep font-semibold hover:underline me-2" onClick={() => openReceipt(l.id!)} title={(entries.find((x) => x.id === l.id) as any)?.receipt_no || "سند قبض"}>🧾 سند</button>}
-                          {l.source === "ledger" && l.kind === "expense" && l.id && <button className="text-xs text-deep font-semibold hover:underline me-2" onClick={() => openVoucher(l.id!)} title={(entries.find((x) => x.id === l.id) as any)?.voucher_no || "سند صرف"}>🧾 سند</button>}
-                          {l.source === "ledger" && canWrite && l.id && <button className="text-xs text-muted hover:text-deep me-2" onClick={() => startEdit(l.id!)}>تعديل</button>}
-                          {l.source === "ledger" && canDelete && l.id && <button className="text-xs text-muted hover:text-[#a5322c]" onClick={() => remove(l.id!)}>حذف</button>}
+                          {lineActions(l)}
                           {l.source === "property" && <span className="text-[10px] text-muted">من مصروفات العقار</span>}
                         </td>
                       </tr>
@@ -384,6 +405,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </div>
 
@@ -401,7 +423,7 @@ export default function OfficeLedgerView({ orgName, issuer }: { orgName: string;
 function Stat({ label, value, sub, tone, big }: { label: string; value: number; sub?: string; tone: "pos" | "neg" | "muted"; big?: boolean }) {
   const color = tone === "pos" ? "text-[#137a50]" : tone === "neg" ? "text-[#a5322c]" : "text-muted";
   return (
-    <div className="card p-3">
+    <div className="bg-white border border-line rounded-2xl p-3">
       <div className="text-xs text-muted">{label}</div>
       <div className={`font-bold ${big ? "text-2xl" : "text-xl"} ${color}`}>{value < 0 ? "−" : ""}{sar(Math.abs(value))} <span className="text-xs font-normal">ريال</span></div>
       {sub && <div className="text-[11px] text-muted mt-0.5">{sub}</div>}
@@ -411,7 +433,7 @@ function Stat({ label, value, sub, tone, big }: { label: string; value: number; 
 
 function Breakdown({ title, rows, total }: { title: string; rows: { category: string; label: string; total: number }[]; total: number }) {
   return (
-    <div className="card p-4">
+    <div className="bg-white border border-line rounded-2xl p-4">
       <h3 className="font-semibold text-sm mb-2">{title}</h3>
       {!rows.length ? <p className="text-xs text-muted">لا شيء في هذه الفترة.</p> : (
         <ul className="space-y-1.5">
@@ -446,7 +468,7 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
   const wrong = expenseInputError({ amount: d.amount, spent_on: d.entry_on }, today())?.replace(/ — إن لم يُدفع.*$/, " — صحّح التاريخ.");
   const ready = Number(d.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(d.entry_on) && !wrong;
   return (
-    <div className="card p-4 border-gold bg-[#FBF1DF] space-y-3 print:hidden">
+    <div className="border border-gold rounded-2xl bg-[#FBF1DF] p-4 space-y-3 print:hidden">
       <div className="font-semibold">{editing ? "تعديل قيد — " : ""}{kind === "income" ? "دخل للمكتب" : "مصروف على المكتب"}</div>
       {docNo && (
         <p className="text-xs rounded-lg px-3 py-2 bg-white border border-line">
@@ -458,7 +480,7 @@ function EntryForm({ kind, props, busy, initial, onSave, onCancel }: {
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
           {Object.entries(cats).map(([k, c]) => (
             <button key={k} type="button" onClick={() => setD({ ...d, category: k })} title={c.hint}
-              className={`border-2 rounded-lg py-2 text-[.68rem] font-semibold transition ${d.category === k ? "border-gold bg-white" : "border-line bg-white/60 hover:border-goldSoft"}`}>
+              className={`border-2 rounded-lg py-2 text-xs font-semibold transition ${d.category === k ? "border-gold bg-white" : "border-line bg-white hover:border-goldSoft"}`}>
               {c.icon}<br />{c.label}
             </button>
           ))}

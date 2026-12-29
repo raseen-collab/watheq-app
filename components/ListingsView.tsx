@@ -295,12 +295,12 @@ export default function ListingsView({ initial, brokerages, requests, orgName, i
         </div>
         <div className="flex gap-2">
           {items.length > 0 && (
-            <button className="btn btn-ghost text-sm" onClick={() => openDoc(listingsRegisterHTML(items, orgName, issuer || {}))}>
+            <button className="btn btn-ghost text-sm" aria-label="طباعة السجل" onClick={() => openDoc(listingsRegisterHTML(items, orgName, issuer || {}))}>
               <Icon name="print" /> <span className="hidden sm:inline">طباعة السجل</span>
             </button>
           )}
-          <button className="btn btn-ghost text-sm" onClick={() => setShowReport(true)} title="الصفقات والعمولات لكل مسوّق في فترة">📊 <span className="hidden sm:inline">الصفقات</span></button>
-          <button className="btn btn-ghost text-sm" onClick={() => setShowPaste(true)} title="لصق معروضات كثيرة من إكسل دفعة واحدة">📋 <span className="hidden sm:inline">لصق من إكسل</span></button>
+          <button className="btn btn-ghost text-sm" onClick={() => setShowReport(true)} aria-label="الصفقات والعمولات" title="الصفقات والعمولات لكل مسوّق في فترة">📊 <span className="hidden sm:inline">الصفقات</span></button>
+          <button className="btn btn-ghost text-sm" onClick={() => setShowPaste(true)} aria-label="لصق من إكسل" title="لصق معروضات كثيرة من إكسل دفعة واحدة">📋 <span className="hidden sm:inline">لصق من إكسل</span></button>
           <button className="btn btn-gold text-sm" onClick={() => setForm({})}><Icon name="plus" /> معروض</button>
         </div>
       </div>
@@ -691,7 +691,7 @@ function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit
                 <Icon name="owner" size={13} />
                 {l.owner_name || "المالك"}{l.source ? ` · ${l.source === "owner" ? "مالك مباشر" : "وسيط آخر"}` : ""}
                 {l.owner_phone && (
-                  <a className="text-goldInk font-semibold inline-flex items-center gap-0.5" target="_blank" rel="noreferrer"
+                  <a className="text-goldInk font-semibold inline-flex items-center gap-0.5 min-h-[36px] sm:min-h-0" target="_blank" rel="noreferrer"
                     href={waLink(l.owner_phone, `السلام عليكم، بخصوص ${meta.label} ${l.code}${l.district ? ` في ${l.district}` : ""} — هل ما زالت متاحة بنفس السعر؟`)}>
                     <Icon name="whatsapp" size={13} /> اسأل المالك
                   </a>
@@ -722,7 +722,7 @@ function Card({ l, compact, cover, brokerages, requests, busy, onConfirm, onEdit
             <option key={k} value={k}>{STATUS_META[k].label}</option>
           ))}
         </select>
-        <div className="flex flex-wrap gap-1.5 ms-auto justify-end">
+        <div className="grid grid-cols-[repeat(7,auto)] gap-1 w-full [&>button]:w-full [&>button]:min-w-0 [&>button]:!px-0 [&>button]:justify-center">
           {iconBtn("link", "رابط الزبون — صور ومواصفات بلا بيانات المالك", () => setShowLink(true), "", "الرابط")}
           {iconBtn("doc", "اتفاق سعي — ورقة يوقّعها المالك", () => setShowAgreement(true), "", "الاتفاق")}
           {iconBtn("eye", showShows ? "إخفاء «عُرض على»" : `عُرض على${showsN != null ? ` (${showsN})` : ""}`, () => setShowShows(!showShows), showShows ? "border-gold bg-[#FBF1DF]" : "", "عُرض على")}

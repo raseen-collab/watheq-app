@@ -18,13 +18,13 @@
 // ============================================================
 
 import { unitTitle } from "./domain";
-import { auditOffice, groupFindings } from "./integrity";
+import { auditOffice, groupFindings, groupTitle } from "./integrity";
 import { contractState, isVacant, unitVatApplies, splitVat, installmentsSum, defaultTermPeriods, type Frequency, type VatSettings } from "./contracts";
 import { nearMissAmount, contractRemaining, statusWindows } from "./contract-state";
 import { buildCollection } from "./collection";
 import { sumAllExpenses, sumExpenses, feeAt, type FeeHistoryRow } from "./expenses";
 import { periodBounds } from "./office-ledger";
-import { countAr } from "./utils";
+import { countAr, dayAr } from "./utils";
 import type { PastVat } from "./documents";
 
 export type ReviewSeverity = "critical" | "warn";
@@ -169,7 +169,7 @@ function dataItems(props: any[], payments: any[], expenses: any[], past: any[], 
     return {
       key: `d:${fp(g.key)}:${fp(sig)}`,
       severity: g.severity as ReviewSeverity,
-      title: n === 1 ? f.title : `${g.title.replace(/#/g, "…")} — ${countAr(n, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}`,
+      title: n === 1 ? f.title : `${groupTitle(g.title)} — ${countAr(n, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}`,
       detail: n === 1 ? [place(f), f.detail || f.why].filter(Boolean).join(" — ") : [g.why, g.fix ? `ما تفعله: ${g.fix}` : ""].filter(Boolean).join(" "),
       propertyId: n === 1 ? f.propertyId : undefined,
       tenantId: n === 1 ? f.tenantId : undefined,
@@ -213,7 +213,7 @@ function paymentItems(props: any[], payments: any[], from: string, to: string, t
     const future = (created && day(x.paid_on) > created) || day(x.paid_on) > todayISO;
     if (future && (inMonth(x) || (created >= from && created <= to))) {
       out.push({ key: `f:${x.id}:${fp(`${day(x.paid_on)}|${amt}`)}`, severity: "critical",
-        title: `دفعة ${sar(amt)} بتاريخ في المستقبل (${day(x.paid_on)})`,
+        title: `دفعة ${sar(amt)} بتاريخ في المستقبل (${dayAr(x.paid_on)})`,
         detail: `${place(t, p, x)} — سُجّلت يوم ${created || "—"} بتاريخ سداد بعده. تظهر في كشوف شهر لم يأتِ بعد.`,
         propertyId: x.property_id || p?.id, tenantId: x.tenant_id || undefined, paymentId: x.id,
         fix: { label: "افتح سجل الدفعات", href: unitHref(x.property_id || p?.id, t?.unit) } });
@@ -243,7 +243,7 @@ function paymentItems(props: any[], payments: any[], from: string, to: string, t
         if (!completed) {
           out.push({ key: `n:${x.id}:${fp(`${amt}|${sug}|${inst}`)}`, severity: "warn",
             title: `دفعة ${sar(amt)} قريبة من ${sar(sug)} وليست مثلها`,
-            detail: `${place(t, p)} — بتاريخ ${day(x.paid_on)}، ${amt > sug ? "زيادة" : "نقص"} ${sar(Math.abs(amt - sug))} ريال عن المتوقَّع. خطأ في الكتابة؟`,
+            detail: `${place(t, p)} — بتاريخ ${dayAr(x.paid_on)}، ${amt > sug ? "زيادة" : "نقص"} ${sar(Math.abs(amt - sug))} ريال عن المتوقَّع. خطأ في الكتابة؟`,
             propertyId: p.id, tenantId: t.id, paymentId: x.id,
             fix: { label: "افتح سجل الدفعات", href: unitHref(p.id, t.unit) } });
         }
@@ -259,7 +259,7 @@ function paymentItems(props: any[], payments: any[], from: string, to: string, t
       if (amt > Math.max(0, left) + tol) {
         out.push({ key: `o:${x.id}:${fp(`${amt}|${totalMax}|${num(before[x.id])}`)}`, severity: "critical",
           title: `دفعة ${sar(amt)} أكبر من المتبقي من العقد`,
-          detail: `${place(t, p)} — المتبقي من قيمة المدة (${sar(totalMax)}) كان ${sar(Math.max(0, left))} ريال يوم ${day(x.paid_on)}، فالزيادة ${sar(amt - Math.max(0, left))}. مبلغ خاطئ، أو سداد مقدَّم لمدة جديدة يحتاج تجديد العقد.`,
+          detail: `${place(t, p)} — المتبقي من قيمة المدة (${sar(totalMax)}) كان ${sar(Math.max(0, left))} ريال يوم ${dayAr(x.paid_on)}، فالزيادة ${sar(amt - Math.max(0, left))}. مبلغ خاطئ، أو سداد مقدَّم لمدة جديدة يحتاج تجديد العقد.`,
           propertyId: p.id, tenantId: t.id, paymentId: x.id,
           fix: { label: "افتح سجل الدفعات", href: unitHref(p.id, t.unit) } });
       }
@@ -281,7 +281,7 @@ function paymentItems(props: any[], payments: any[], from: string, to: string, t
       const ids = [a.id, b.id].sort();
       out.push({ key: `p2:${ids[0]}:${ids[1]}`, severity: "warn",
         title: `دفعتان بالمبلغ نفسه (${sar(num(a.amount))}) خلال ${countAr(daysApart(day(a.paid_on), day(b.paid_on)) || 0, "يوم واحد", "يومين", "أيام", "يومًا").replace(/^0 يومًا$/, "اليوم نفسه")}`,
-        detail: `${place(tp?.t, tp?.p, a)} — ${day(a.paid_on)} و${day(b.paid_on)}. إن سُجّلت مرتين بالخطأ فاعكس إحداهما؛ وإن كانتا دفعتين فعلًا فلا شيء عليك.`,
+        detail: `${place(tp?.t, tp?.p, a)} — ${dayAr(a.paid_on)} و${dayAr(b.paid_on)}. إن سُجّلت مرتين بالخطأ فاعكس إحداهما؛ وإن كانتا دفعتين فعلًا فلا شيء عليك.`,
         propertyId: a.property_id || tp?.p?.id, tenantId: a.tenant_id, paymentId: b.id,
         fix: { label: "افتح سجل الدفعات", href: unitHref(a.property_id || tp?.p?.id, tp?.t?.unit) } });
     }

@@ -168,3 +168,10 @@ export function riyadhToday(): Date {
 }
 
 export const WATHEQ_WA = "966550165210";
+
+const DAY_AR = new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
+/** «20 نوفمبر 2026» من ISO — للشاشات؛ بلا منطقة زمنية تزحزح اليوم */
+export function dayAr(v?: string | null): string {
+  const s = String(v || "").slice(0, 10), d = new Date(`${s}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(d.getTime()) ? DAY_AR.format(d) : s;
+}

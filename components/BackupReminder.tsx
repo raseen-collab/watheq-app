@@ -43,10 +43,11 @@ export default function BackupReminder() {
     setDue(null);
   }
   return (
-    <div className="text-sm py-2 px-4 bg-[#E6F4EC] text-[#137a50] border-b border-[#B7DFC7] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center" role="status">
-      <span>📦 {due.days === null ? "لم تحفظ نسخة من بياناتك بعد" : `آخر نسخة من بياناتك قبل ${due.days} يومًا`} — صدّرها Excel واحفظها خارج جهازك (دقيقة واحدة).</span>
-      <Link href="/settings#data" className="font-bold underline">تصدير الآن</Link>
-      <button type="button" className="text-xs underline" onClick={later}>لاحقًا</button>
+    <div className="text-sm py-0.5 sm:py-1 px-4 bg-[#E6F4EC] text-[#137a50] border-b border-[#B7DFC7] flex items-center justify-between sm:justify-center gap-x-3" role="status">
+      <span>📦 {due.days === null ? "لم تحفظ نسخة من بياناتك بعد" : `آخر نسخة من بياناتك قبل ${due.days} يومًا`}<span className="hidden sm:inline"> — صدّرها Excel واحفظها خارج جهازك (دقيقة واحدة)</span>.</span>
+      <span className="flex items-center gap-1 shrink-0">
+      <Link href="/settings#data" className="inline-flex items-center min-h-[40px] sm:min-h-[32px] px-2 font-bold underline"><span className="sm:hidden">صدّرها</span><span className="hidden sm:inline">تصدير الآن</span></Link>
+      <button type="button" className="min-h-[40px] sm:min-h-[32px] px-2 text-xs underline" onClick={later}>لاحقًا</button></span>
     </div>
   );
 }

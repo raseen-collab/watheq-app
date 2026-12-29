@@ -281,7 +281,7 @@ export default function DebtFollowUp({ properties, orgName, onClose, db, officeV
             <div className="font-display font-bold text-goldSoft">💼 المتأخرات السابقة</div>
             <div className="text-[11px] opacity-75">مبالغ على مستأجرين سابقين أو من عقود منتهية — مرتّبة بالأقدم</div>
           </div>
-          <button className="text-sm opacity-95 hover:opacity-100" onClick={onClose}>إغلاق ✕</button>
+          <button className="shrink-0 whitespace-nowrap text-sm opacity-95 hover:opacity-100" onClick={onClose}>إغلاق ✕</button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3">

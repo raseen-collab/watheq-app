@@ -13,7 +13,7 @@
 import { useMemo, useState } from "react";
 import DateField from "@/components/DateField";
 import { hijriText } from "@/lib/hijri";
-import { riyadhToday } from "@/lib/utils";
+import { riyadhToday, dayAr } from "@/lib/utils";
 
 export type StatementPeriod = { from: string; to: string; label: string } | null;
 
@@ -91,7 +91,7 @@ export default function PropertyStatementModal({ propertyName, onClose, onIssue 
         {preset !== "none" && !invalid && (
           <p className="text-[11px] text-muted mb-3">
             سيصدر الكشف عن: <b className="text-deep">{label}</b>
-            <span className="block">من {from} ({hijriText(from)}) إلى {to} ({hijriText(to)})</span>
+            <span className="block">من {dayAr(from)} ({hijriText(from)}) إلى {dayAr(to)} ({hijriText(to)})</span>
           </p>
         )}
 
