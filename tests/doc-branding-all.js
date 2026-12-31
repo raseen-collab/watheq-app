@@ -5,7 +5,7 @@ const D = require("/tmp/b/documents.js");
 
 let fails = 0;
 const OFFICE = {
-  billing_name: "مكتب تميز التطوير للعقارات", billing_phone: "0501234567", cr_number: "1010101010",
+  billing_name: "مكتب النموذج للعقارات", billing_phone: "0501234567", cr_number: "1010101010",
   plan: "pro", subscribed_until: new Date(Date.now() + 30 * 864e5).toISOString(),
 };
 
@@ -36,8 +36,8 @@ const DOCS = [
   ["ownerReportHTML",              () => D.ownerReportHTML(prop, period, [], OFFICE, {}, "full")],
   ["ownerConsolidatedStatementHTML", () => D.ownerConsolidatedStatementHTML("عبدالله المالكي",
       [{ property: prop, payments: [], expenses: [] }], period, OFFICE)],
-  ["complianceRegisterHTML",       () => D.complianceRegisterHTML([], "تميز التطوير", OFFICE)],
-  ["listingsRegisterHTML",         () => D.listingsRegisterHTML([], "تميز التطوير", OFFICE)],
+  ["complianceRegisterHTML",       () => D.complianceRegisterHTML([], "النموذج", OFFICE)],
+  ["listingsRegisterHTML",         () => D.listingsRegisterHTML([], "النموذج", OFFICE)],
   ["expensesRegisterHTML",         () => D.expensesRegisterHTML([], period, OFFICE, {})],
   ["collectionStatementHTML",      () => D.collectionStatementHTML([], [], period, OFFICE)],
 ];
@@ -50,9 +50,9 @@ for (const [name, run] of DOCS) {
   catch (e) { fails++; console.log(`❌ ${name} — رمى خطأً: ${e.message}`); continue; }
 
   const problems = [];
-  if (!/<div class="t">مكتب تميز التطوير للعقارات<\/div>/.test(html)) problems.push("اسم المكتب غائب عن الترويسة");
+  if (!/<div class="t">مكتب النموذج للعقارات<\/div>/.test(html)) problems.push("اسم المكتب غائب عن الترويسة");
   if (/<div class="t">وثيق<\/div>|aria-label="وثيق"/.test(html))                        problems.push("«وثيق» ما زالت في الترويسة");
-  if (!/<div class="seal">ت<\/div>/.test(html))                       problems.push("الختم ليس «ت»");
+  if (!/<div class="seal">ن<\/div>/.test(html))                       problems.push("الختم ليس «ن»");
   if (/watheqdocs@gmail\.com/.test(html))                             problems.push("بريد وثيق في المستند");
   if (/FL-763162251/.test(html))                                      problems.push("رقم وثيقة العمل الحر في المستند");
   if (!/0501234567/.test(html))                                       problems.push("رقم المكتب غائب عن التذييل");
@@ -63,7 +63,7 @@ for (const [name, run] of DOCS) {
 }
 
 /* الاستثناء الوحيد: فاتورة اشتراك وثيق — مُصدِرها وثيق فعلًا */
-const sub = D.subscriptionInvoiceHTML({ invoice_no: "WTQ-2026-0001", to_name: "عبيد", to_org: "تميز التطوير",
+const sub = D.subscriptionInvoiceHTML({ invoice_no: "WTQ-2026-0001", to_name: "عبيد", to_org: "النموذج",
   plan_label: "باقة المكتب", months: 12, amount: 1990, from_date: "2026-10-01", to_date: "2027-09-30" });
 const subOk = /aria-label="وثيق"/.test(sub) && /FL-763162251/.test(sub) && !/0501234567/.test(sub);
 if (!subOk) { fails++; console.log("❌ subscriptionInvoiceHTML — يجب أن تبقى باسم وثيق"); }

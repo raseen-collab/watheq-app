@@ -39,7 +39,7 @@ const pay = { id: "11111111-1111-4111-8111-111111111111", receipt_no: "RC-00042"
   created_at: "2026-11-14T09:30:00Z", note: "حوالة إيجار — <script>alert(1)</script>" };
 const ten = { name: "رهيب علي", unit: "107", unit_type: "showroom", contract_no: "10434414222", payment_frequency: "quarterly" };
 const prop = { name: "مركز الزهراء", property_type: "mixed" };
-const issuer = { billing_name: "مكتب الأولى لإدارة الأملاك", billing_phone: "0570376617", cr_number: "7018004502" };
+const issuer = { billing_name: "مكتب النموذج لإدارة الأملاك", billing_phone: "0500000017", cr_number: "7000000017" };
 const r = D.receiptHTML(pay, ten, prop, issuer);
 const rEn = enPart(r), rAr = arPart(r);
 t("receipt: both parts + lang button", rEn && rAr && r.includes('id="wq-lang"') && r.includes(">English</button>"));
@@ -51,7 +51,7 @@ t("receipt en: showroom word + statement", rEn.includes("Rent for Showroom no. (
 t("receipt en: date english", rEn.includes("14 November 2026") && rEn.includes("Date: 14 November 2026"));
 t("receipt en: note kept, escaped", rEn.includes("حوالة إيجار") && !r.includes("<script>alert") && rEn.includes("&lt;script&gt;"));
 t("receipt en: payer escaped", !rEn.includes("<b>x</b>") && rEn.includes("&lt;b&gt;x&lt;/b&gt;"));
-t("receipt en: issuer + CR in footer", rEn.includes("مكتب الأولى لإدارة الأملاك") && rEn.includes("CR 7018004502"));
+t("receipt en: issuer + CR in footer", rEn.includes("مكتب النموذج لإدارة الأملاك") && rEn.includes("CR 7000000017"));
 t("receipt en: no Arabic template words", !/استلمنا|المبلغ بالحروف|سند قبض|التوقيع/.test(rEn));
 const rRev = enPart(D.receiptHTML({ ...pay, reversed_on: "2026-11-15T10:00:00Z" }, ten, prop, issuer));
 t("receipt en: reversed stamp", rRev.includes("REVERSED") && rRev.includes("15 November 2026") && rRev.includes("Reversed receipt"));
@@ -64,7 +64,7 @@ t("receipt: one print script, nonce replaced", (r.match(/nonce="__WQ_NONCE__"/g)
 const tn = { id: "t1", name: "شركة النور", unit: "M3", phone: null, national_id: "7001234567", rent_amount: 10000, contract_start: "2026-01-01",
   contract_end: null, payment_frequency: "quarterly", paid_periods: 2, contract_periods: 4, unit_type: "showroom" };
 const pv = { name: "مركز الزهراء", address: null, city: "جدة", manager: null, property_type: "mixed", vat_enabled: true, vat_rate: 15, vat_inclusive: false };
-const iss = { billing_name: "مكتب الأولى", vat_number: "310000000000003", cr_number: "7018004502" };
+const iss = { billing_name: "مكتب النموذج", vat_number: "310000000000003", cr_number: "7000000017" };
 const inv = D.invoiceHTML(tn, pv, { invoice_no: "INV-2026-0007", amount: 10000, due_date: "2026-07-01", period_label: "الدفعة 3 من 4" }, iss);
 const iEn = enPart(inv), iAr = arPart(inv);
 t("invoice: both parts", iEn && iAr && iAr.includes("مطالبة بالأجرة"));   // (25 نوفمبر) المسجَّل: مطالبة لا ضريبية
@@ -73,7 +73,7 @@ t("invoice en: VAT split 10000 + 1500 = 11500", iEn.includes("SAR 11,500") && iE
 t("invoice: same totals in both", iAr.includes("11,500") && iAr.includes("1,500"));
 t("invoice: no QR on payment requests (both parts)", !inv.includes("zatca-qr") && iEn.includes("not a tax invoice"));
 t("invoice en: Arabic-is-binding note", iEn.includes("Arabic version of this document") && iEn.includes("not a tax invoice"));
-t("invoice en: VAT no + CR", iEn.includes("310000000000003") && iEn.includes("7018004502"));
+t("invoice en: VAT no + CR", iEn.includes("310000000000003") && iEn.includes("7000000017"));
 const invV = enPart(D.invoiceHTML(tn, pv, { invoice_no: "INV-1", amount: 10000, due_date: "2026-07-01", period_label: "الدفعة 3 من 4", status: "void", issue_date: "2026-06-01" }, iss));
 t("invoice en: void → no QR, void banner", invV.includes("VOID") && !invV.includes("zatca-qr-en") && invV.includes("Void payment request"));
 const invN = enPart(D.invoiceHTML({ ...tn, unit_type: "apartment" }, { ...pv, property_type: "residential" }, { invoice_no: "INV-2", amount: 3000, due_date: "2026-07-01", period_label: "الدفعة 1 من 12" }, { billing_name: "مكتب" }));
@@ -100,11 +100,11 @@ t("statement en brief: no schedule, no-payments note", sB.includes("Brief accoun
 
 /* ── إشعار الانتهاء ── */
 const base = { mode: "end", tenantName: "Ahmed", unitText: "معرض (M3)", unitTextEn: "Showroom (M3)", propertyName: "مركز الزهراء",
-  endDate: "2026-12-31", daysToEnd: 43, overdue: 0, unpaid: 0, carried: 0, signer: "مكتب الأولى" };
+  endDate: "2026-12-31", daysToEnd: 43, overdue: 0, unpaid: 0, carried: 0, signer: "مكتب النموذج" };
 const n1 = M.endNoticeTextEn(base);
 t("notice en: greeting, date, days", n1.startsWith("Dear Ahmed,") && n1.includes("ends on 31 December 2026 — in 43 days") && n1.includes("Showroom (M3), مركز الزهراء"));
-t("notice en: no arrears line + options", n1.includes("no overdue amounts") && n1.includes("• Renewing the lease, or") && n1.endsWith("Kind regards,\nمكتب الأولى"));
-t("notice en: no Arabic template", !arabic.test(n1.replace(/مركز الزهراء|مكتب الأولى/g, "")));
+t("notice en: no arrears line + options", n1.includes("no overdue amounts") && n1.includes("• Renewing the lease, or") && n1.endsWith("Kind regards,\nمكتب النموذج"));
+t("notice en: no Arabic template", !arabic.test(n1.replace(/مركز الزهراء|مكتب النموذج/g, "")));
 const n2 = M.endNoticeTextEn({ ...base, daysToEnd: -3, overdue: 11500, overdueVat: true, unpaid: 1, carried: 450,
   terms: { adminFee: 500, dailyRent: 200, dailyArticle: "12", noRenewWithArrears: true, showRent: true }, annualRent: 40000 });
 t("notice en: ended + amounts + total", n2.includes("ended on 31 December 2026") && n2.includes("Overdue instalment: SAR 11,500 (incl. VAT)") && n2.includes("Total due: SAR 11,950"));
