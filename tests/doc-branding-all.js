@@ -5,7 +5,7 @@ const D = require("/tmp/b/documents.js");
 
 let fails = 0;
 const OFFICE = {
-  billing_name: "مكتب تميز التطوير للعقارات", billing_phone: "0501234567", cr_number: "1010101010",
+  billing_name: "مكتب النموذج للعقارات", billing_phone: "0501234567", cr_number: "1010101010",
   plan: "pro", subscribed_until: new Date(Date.now() + 30 * 864e5).toISOString(),
 };
 
@@ -50,7 +50,7 @@ for (const [name, run] of DOCS) {
   catch (e) { fails++; console.log(`❌ ${name} — رمى خطأً: ${e.message}`); continue; }
 
   const problems = [];
-  if (!/<div class="t">مكتب تميز التطوير للعقارات<\/div>/.test(html)) problems.push("اسم المكتب غائب عن الترويسة");
+  if (!/<div class="t">مكتب النموذج للعقارات<\/div>/.test(html)) problems.push("اسم المكتب غائب عن الترويسة");
   if (/<div class="t">وثيق<\/div>|aria-label="وثيق"/.test(html))                        problems.push("«وثيق» ما زالت في الترويسة");
   if (!/<div class="seal">ت<\/div>/.test(html))                       problems.push("الختم ليس «ت»");
   if (/watheqdocs@gmail\.com/.test(html))                             problems.push("بريد وثيق في المستند");

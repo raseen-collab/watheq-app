@@ -10,14 +10,14 @@ const pay = { id: "11111111-1111-4111-8111-111111111111", receipt_no: "RC-00042"
   reference: "FT2611", periods_covered: 1, applies_to: "rent", payer_name: "رهيب علي <b>x</b>", unit_label: "107", created_at: "2026-11-14T09:30:00Z" };
 const ten = { name: "رهيب علي", unit: "107", unit_type: "apartment", contract_no: "10434414222", payment_frequency: "quarterly" };
 const prop = { name: "عمارة الوقف", property_type: "residential" };
-const issuer = { billing_name: "مكتب الأولى لإدارة الأملاك", billing_phone: "0570376617", cr_number: "7018004502" };
+const issuer = { billing_name: "مكتب النموذج لإدارة الأملاك", billing_phone: "0500000017", cr_number: "7000000017" };
 const h = D.receiptHTML(pay, ten, prop, issuer);
 t("has receipt no", h.includes("RC-00042"));
 t("has amount & words", h.includes("4,750") && /أربعة آلاف وسبعمائة وخمسون/.test(h));
 t("has method & reference", h.includes("تحويل") && h.includes("FT2611"));
 t("statement: rent, 1 period, quarterly", /أجرة شقة رقم \(107\) — دفعة واحدة \(كل 3 أشهر\)/.test(h));
 t("contract no printed", h.includes("10434414222"));
-t("issuer header", h.includes("مكتب الأولى لإدارة الأملاك") && h.includes("س.ت 7018004502"));
+t("issuer header", h.includes("مكتب النموذج لإدارة الأملاك") && h.includes("س.ت 7000000017"));
 t("escapes payer name", !h.includes("<b>x</b>") && h.includes("&lt;b&gt;x&lt;/b&gt;"));
 t("not reversed", !h.includes("معكوس"));
 const h2 = D.receiptHTML({ ...pay, reversed_on: "2026-11-15T10:00:00Z" }, ten, prop, issuer);
