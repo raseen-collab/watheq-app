@@ -91,7 +91,10 @@ export default function DateField({ value, onChange, id, relative }: {
       {cal === "g" ? (
         <input id={id} aria-label="التاريخ" className="fld" type="date" value={value || ""} onChange={(e) => onChange(e.target.value, "g")} />
       ) : (
-        <div className="grid grid-cols-[3.2rem_minmax(6.5rem,1fr)_4.4rem] gap-1.5">
+        /* (31 ديسمبر 2026 — ملاحظة عبيد بالصورة) في نصف شاشة الجوال كانت الخانات أعرض من مكانها:
+           السنة تخرج من النافذة، والنافذة كلها تنزلق يمينًا ويسارًا. الترتيب الآن يتبع عرض
+           المكان نفسه (globals.css: wq-hdate): ضيق ⇒ اليوم والسنة ثم الشهر تحتهما. */
+        <div className="wq-hdate"><div>
           <input className="fld !px-2 text-center" inputMode="numeric" placeholder="اليوم" aria-label="اليوم الهجري" value={hd}
             onChange={(e) => pushHijri(hy, hm, latinDigits(e.target.value).replace(/\D/g, "").slice(0, 2))} />
           <select className="fld !px-2" aria-label="الشهر الهجري" value={hm} onChange={(e) => pushHijri(hy, e.target.value, hd)}>
@@ -103,7 +106,7 @@ export default function DateField({ value, onChange, id, relative }: {
           </select>
           <input className="fld !px-2 text-center" inputMode="numeric" placeholder="السنة" aria-label="السنة الهجرية" value={hy}
             onChange={(e) => pushHijri(latinDigits(e.target.value).replace(/\D/g, "").slice(0, 4), hm, hd)} />
-        </div>
+        </div></div>
       )}
 
       {/* المقابل في التقويم الآخر — يرى المستخدم ما سيُحفظ قبل أن يحفظ.

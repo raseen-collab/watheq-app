@@ -574,3 +574,18 @@ html[data-theme="dark"] .bg-deep\/10 { background: #1E3E38; }
 @media (max-width: 639px) {
   .fixed.inset-0 button:not([role="switch"]), .fixed.inset-0 a.btn { min-height: 36px; }
 }
+
+/* (31 ديسمبر 2026) التاريخ الهجري يتبع عرض مكانه لا عرض الشاشة. الأصل (ومتصفح قديم بلا
+   container queries): اليوم والسنة في سطر والشهر تحتهما — لا يفيض مهما ضاق المكان. */
+.wq-hdate { container-type: inline-size; min-width: 0; }
+.wq-hdate > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: .375rem; }
+.wq-hdate > div > * { min-width: 0; }
+.wq-hdate > div > select { grid-column: 1 / -1; grid-row: 2; }
+@container (min-width: 15rem) {
+  .wq-hdate > div { grid-template-columns: 3.2rem minmax(0, 1fr) 4.4rem; }
+  .wq-hdate > div > select { grid-column: 2; grid-row: 1; }
+}
+.fld { min-width: 0; }
+/* النافذة تتحرك فوق وتحت فقط. الجداول العريضة داخلها لها تمريرها الخاص (overflow-x-auto). */
+.fixed.inset-0 [class*="max-h-["][class*="rounded-2xl"][class*="overflow-"],
+.fixed.inset-0 [class*="max-h-["][class*="rounded-t-2xl"][class*="overflow-"] { overflow-x: hidden; }
