@@ -68,9 +68,6 @@ const T = {
     lateSince: "متأخر منذ", partialDue: "مدفوع جزئيًّا من الدفعة المستحقة", carried: "متأخرات من مدة سابقة",
     nextH: "دفعتك القادمة", inDays: (n: number) => n === 0 ? "اليوم" : `بعد ${daysAr(n)}`, progress: (a: number, b: number) => `سُدّد ${a} من ${b} دفعات العقد`,
     qClaim: "أرسلت حوالة", qReq: "طلب صيانة", qStmt: "كشف الحساب", qWa: "واتساب المكتب", qCall: "اتصل بالمكتب", quick: "إجراءات سريعة",
-    endSoon: (n: number, dt: string) => n === 0 ? `عقدك ينتهي اليوم (${dt})` : `عقدك ينتهي خلال ${daysAr(n)} (${dt})`, endPast: (dt: string) => `انتهت مدة عقدك في ${dt}`,
-    endAsk: "أخبر المكتب من الآن: تبغى تجدّد أو تخلي؟", endBtn: "راسل المكتب عن العقد",
-    endWa: (ul: string, unit: string, prop: string, name: string) => `السلام عليكم، بخصوص عقد ${ul} (${unit}) في ${prop}: أرغب في معرفة إجراءات التجديد. ${name}`,
     schedH: "مواعيد الدفعات", schedLate: "متأخرة", schedMore: (n: number) => `بقية المواعيد (${n})`, paysMore: (n: number) => `الدفعات الأقدم (${n})`, claimOpen: "اكتب بيانات الحوالة",
     clear: "لا متأخرات عليك ✓", prepaid: "مدفوع مقدّمًا من الدفعة القادمة",
     vatTag: " (شاملة الضريبة)",
@@ -125,9 +122,6 @@ const T = {
     lateSince: "Overdue since", partialDue: "Paid partially towards the due instalment", carried: "Balance carried from a previous term",
     nextH: "Your next instalment", inDays: (n: number) => n === 0 ? "today" : n === 1 ? "in 1 day" : `in ${n} days`, progress: (a: number, b: number) => `${a} of ${b} instalments paid`,
     qClaim: "I made a transfer", qReq: "Maintenance", qStmt: "Statement", qWa: "WhatsApp office", qCall: "Call the office", quick: "Quick actions",
-    endSoon: (n: number, dt: string) => n === 0 ? `Your lease ends today (${dt})` : `Your lease ends in ${n} ${n === 1 ? "day" : "days"} (${dt})`, endPast: (dt: string) => `Your lease term ended on ${dt}`,
-    endAsk: "Let the office know now: are you renewing or moving out?", endBtn: "Message the office about the lease",
-    endWa: (ul: string, unit: string, prop: string, name: string) => `Hello, regarding the lease of ${ul} (${unit}) at ${prop}: I would like to know the renewal steps. ${name}`,
     schedH: "Instalment dates", schedLate: "Overdue", schedMore: (n: number) => `More dates (${n})`, paysMore: (n: number) => `Older payments (${n})`, claimOpen: "Enter transfer details",
     clear: "No overdue amounts ✓", prepaid: "Paid in advance towards the next instalment",
     vatTag: " (incl. VAT)",
@@ -192,7 +186,6 @@ body{background:#F2F2EF;font-family:-apple-system,system-ui,"SF Arabic","Segoe U
 .qk a>:first-child{flex:none;font-size:20px;width:24px;height:24px;display:grid;place-items:center}
 .qk a:last-child:nth-child(odd){grid-column:1/-1}
 .qk a:active{background:#E8EFED}
-.end{background:#FFF7E8;box-shadow:none}
 details.more>summary{list-style:none;justify-content:space-between;min-height:48px}details.more>summary::-webkit-details-marker{display:none}
 details.more>summary::after{content:"▾";color:#5C6B67;font-weight:400}details.more[open]>summary::after{content:"▴"}
 details[data-form]{margin-top:10px}details[data-form]>summary{background:#E8EFED;border-radius:14px;padding:0 16px}
@@ -377,14 +370,6 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
   ${left.length > 3 ? `<details class="more"><summary>${L.schedMore(left.length - 3)}</summary>${left.slice(3).map(schedRow).join("")}</details>` : ""}
 </section>`;
 
-  /* قرب نهاية العقد: نفس نافذة تنبيه المكتب */
-  const endN = st.daysToEnd;
-  const ending = st.vacant || !st.endDate || typeof endN !== "number" || !(endN < 0 || st.expiringSoon) ? "" : `
-<section class="card end"><b>${endN < 0 ? L.endPast(L.date(st.endDate)) : L.endSoon(endN, L.date(st.endDate))}</b>
-  <div class="muted">${L.endAsk}</div>
-  ${wa ? `<a class="btn b-ghost noprint" style="width:100%;margin-top:10px;background:#fff" href="https://wa.me/${esc(wa)}?text=${encodeURIComponent(L.endWa(ul, t.unit || "—", p.name, t.name))}" target="_blank" rel="noopener noreferrer">${L.endBtn}</a>` : ""}
-</section>`;
-
   const tel = String(o.billing_phone || "").replace(/[^\d+]/g, "");
   const acts = [
     d.active ? `<a href="#claim" data-open="1"><span>💸</span><span>${L.qClaim}</span></a>` : "",
@@ -429,7 +414,7 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
 
   const html = frame(L.pageTitle(p.name),
     topBar(org || null, p.name, `${esc(t.name)}${t.unit ? ` · ${esc(ul)} ${esc(t.unit)}` : ""}`, L.badge),
-    PICK_CSS + PAGE_CSS + switcher + topFlash + inactive + status + ending + quick + claimBox + schedule + pays + contract + reqBox + foot, opts.nonce,
+    PICK_CSS + PAGE_CSS + switcher + topFlash + inactive + status + quick + claimBox + schedule + pays + contract + reqBox + foot, opts.nonce,
     /* منع الإرسال المزدوج + (v133) ضغط صور الطلب قبل الإرسال — السكربت الوحيد ويحمل nonce الاستجابة */
     PHOTO_FORM_SCRIPT + OPEN_SCRIPT);
   return lang === "en" ? html.replace('<html lang="ar" dir="rtl">', '<html lang="en" dir="ltr">') : html;
