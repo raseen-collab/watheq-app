@@ -7,11 +7,11 @@
  */
 import { esc, money, gDate, hDate, addDaysIso, methodAr, riyadhDay, frame, topBar } from "./hoaPortal";
 import { REQUEST_CATEGORIES, TENANT_REQUEST_STATUS_AR, requestCatAr, requestLocAr, amountInWordsAr } from "./hoaMoney";
-import { contractState, splitVat, unitVatApplies, freqLabel } from "./contracts";
+import { buildSchedule, contractState, nextInstallmentDue, splitVat, unitVatApplies, freqLabel } from "./contracts";
 import { statusWindows } from "./contract-state";
 import { visiblePayments, brandInkOf, brandLogoOf } from "./documents";
 import { unitLabel, unitWordFor, unitTitle } from "./domain";
-import { waNumber } from "./utils";
+import { waNumber, daysAr } from "./utils";
 import { enDate, unitWordEn } from "./docEn";
 import { PHOTO_FORM_SCRIPT, PICK_CSS, TENANT_MAX_PHOTOS } from "./techLink";
 
@@ -66,6 +66,9 @@ const T = {
     owedLbl: (vat: string) => `المستحق عليك${vat}`, cur: "ريال", sar: (n: string) => `${n} ريال`,
     lateN: "دفعات متأخرة", lateCount: (n: number) => n === 1 ? "دفعة واحدة" : n === 2 ? "دفعتان" : `${n} دفعات`,
     lateSince: "متأخر منذ", partialDue: "مدفوع جزئيًّا من الدفعة المستحقة", carried: "متأخرات من مدة سابقة",
+    nextH: "دفعتك القادمة", inDays: (n: number) => n === 0 ? "اليوم" : `بعد ${daysAr(n)}`, progress: (a: number, b: number) => `سُدّد ${a} من ${b} دفعات العقد`,
+    qClaim: "أرسلت حوالة", qReq: "طلب صيانة", qStmt: "كشف الحساب", qWa: "واتساب المكتب", qCall: "اتصل بالمكتب", quick: "إجراءات سريعة",
+    schedH: "مواعيد الدفعات", schedLate: "متأخرة", schedMore: (n: number) => `بقية المواعيد (${n})`, paysMore: (n: number) => `الدفعات الأقدم (${n})`, claimOpen: "اكتب بيانات الحوالة",
     clear: "لا متأخرات عليك ✓", prepaid: "مدفوع مقدّمًا من الدفعة القادمة",
     vatTag: " (شاملة الضريبة)",
     withRenewal: "مع تجديد العقد",
@@ -117,6 +120,9 @@ const T = {
     owedLbl: (vat: string) => `Amount due${vat}`, cur: "SAR", sar: (n: string) => `SAR ${n}`,
     lateN: "Overdue instalments", lateCount: (n: number) => n === 1 ? "1 instalment" : `${n} instalments`,
     lateSince: "Overdue since", partialDue: "Paid partially towards the due instalment", carried: "Balance carried from a previous term",
+    nextH: "Your next instalment", inDays: (n: number) => n === 0 ? "today" : n === 1 ? "in 1 day" : `in ${n} days`, progress: (a: number, b: number) => `${a} of ${b} instalments paid`,
+    qClaim: "I made a transfer", qReq: "Maintenance", qStmt: "Statement", qWa: "WhatsApp office", qCall: "Call the office", quick: "Quick actions",
+    schedH: "Instalment dates", schedLate: "Overdue", schedMore: (n: number) => `More dates (${n})`, paysMore: (n: number) => `Older payments (${n})`, claimOpen: "Enter transfer details",
     clear: "No overdue amounts ✓", prepaid: "Paid in advance towards the next instalment",
     vatTag: " (incl. VAT)",
     withRenewal: "On lease renewal",
@@ -159,6 +165,36 @@ export function portalLang(tenantLang: unknown, override?: string | null): Porta
   return tenantLang === "en" ? "en" : "ar";
 }
 
+
+/* (31 ديسمبر 2026) شكل صفحة المستأجر: بطاقات بلا حدود على خلفية هادئة، وخط الجهاز نفسه.
+   مقصور على هذه الصفحة — بوابة الجمعيات وصفحة الفني على شكلهما. */
+const PAGE_CSS = `<style>
+body{background:#F2F2EF;font-family:-apple-system,system-ui,"SF Arabic","Segoe UI",Tahoma,sans-serif}
+.top{padding:22px 16px 46px}.top h1{font-size:24px;line-height:1.35}
+.wrap{margin-top:-30px;padding-top:0}.org{padding-inline-end:104px}
+.lang{position:absolute;top:10px;inset-inline-end:max(12px,calc(50% - 312px));display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 8px;color:#F6F1E4;font-size:14px;font-weight:700;text-decoration:none}.wrap>.flash{margin-top:0;margin-bottom:14px}
+.card{border:0;border-radius:20px;padding:18px;box-shadow:0 1px 2px rgba(11,33,31,.05)}
+.card h2{font-size:17px}
+.st-late{background:#fff;border-top:4px solid #C9372C}.st-clear{background:#fff;border-top:4px solid #137A50}
+.big{font-size:34px;line-height:1.25;font-variant-numeric:tabular-nums}
+.btn{border-radius:14px;min-height:48px}.b-ghost{border:0;background:#E8EFED}
+.fld{border-radius:12px!important}
+.nx{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.bar{height:8px;border-radius:99px;background:#E6E8E3;overflow:hidden;margin:14px 0 6px}.bar i{display:block;height:100%;background:#137A50;border-radius:99px}
+.qk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.qk a{background:#fff;border-radius:18px;padding:12px 14px;min-height:60px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:14.5px;line-height:1.4;text-decoration:none;box-shadow:0 1px 2px rgba(11,33,31,.05)}
+.qk a>:first-child{flex:none;font-size:20px;width:24px;height:24px;display:grid;place-items:center}
+.qk a:last-child:nth-child(odd){grid-column:1/-1}
+.qk a:active{background:#E8EFED}
+details.more>summary{list-style:none;justify-content:space-between;min-height:48px}details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::after{content:"▾";color:#5C6B67;font-weight:400}details.more[open]>summary::after{content:"▴"}
+details[data-form]{margin-top:10px}details[data-form]>summary{background:#E8EFED;border-radius:14px;padding:0 16px}
+a:focus-visible,summary:focus-visible,button:focus-visible,.fld:focus-visible{outline:3px solid #E7C877;outline-offset:2px}
+@media print{.top{padding-bottom:22px}.wrap{margin-top:0}}
+</style>`;
+/** زرّ الإجراء السريع يفتح النموذج المطوي ثم ينزل إليه؛ بلا سكربت ينزل إليه فقط */
+const OPEN_SCRIPT = `(function(){function o(h){var d=document.querySelector(h+' details.more[data-form]');if(d)d.open=true;}
+document.querySelectorAll('a[data-open]').forEach(function(a){a.addEventListener('click',function(){o(a.getAttribute('href'));});});})();`;
 
 /** ما يُعرض للمستأجر من الأرقام — بالمحرّك نفسه وبالضريبة كما في كشف الحساب */
 export function tenantFigures(d: TenantPortalData) {
@@ -223,9 +259,20 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
   const ph = o.billing_phone ? esc(o.billing_phone) : "";
 
   const flash = opts.flash && FLASH_TONE[opts.flash] ? `<div class="flash ${FLASH_TONE[opts.flash]}" role="status">${L.flash[opts.flash]}</div>` : "";
+  /* الردّ على النموذج داخل قسمه: الصفحة تنزل إلى القسم بعد الإرسال، فكان الردّ في أعلى الصفحة لا يُرى */
+  const claimFlash = (opts.flash || "").startsWith("claim_") ? flash : "", reqFlash = (opts.flash || "").startsWith("req_") ? flash : "";
+  const topFlash = claimFlash || reqFlash ? "" : flash;
   const inactive = !d.active ? `<div class="flash f-warn">${L.inactiveNote(ph)}</div>` : "";
   /* زرّ اللغة — يغيّر هذه الزيارة فقط (?lang=) */
-  const switcher = `<div class="noprint" style="text-align:end;margin:-4px 0 8px"><a href="${base}?lang=${L.switchLang}" style="font-size:13px;font-weight:700" lang="${L.switchLang}">🌐 ${L.switchTo}</a></div>`;
+  const switcher = `<a class="lang noprint" href="${base}?lang=${L.switchLang}" lang="${L.switchLang}">🌐 ${L.switchTo}</a>`;
+
+  /* الدفعة القادمة لمن لا متأخر عليه: أول دفعة لم تُسدَّد (من سدّد مقدّمًا لا يُعرض له موعد دفعه أصلًا) */
+  const nextDue = !st.vacant && !st.incomplete && st.unpaid === 0 ? st.nextDueDate : null;
+  const nextAmt = f.incl(nextInstallmentDue(t as any));
+  const nextIn = nextDue && typeof st.daysToNextDue === "number" && st.daysToNextDue >= 0 ? st.daysToNextDue : null;
+  const sched = st.vacant || st.incomplete ? [] : buildSchedule(t as any);
+  const progress = sched.length > 1 && !st.incomplete ? `<div class="bar" aria-hidden="true"><i style="width:${Math.min(100, Math.round((Math.min(st.paid, sched.length) / sched.length) * 100))}%"></i></div>
+  <div class="muted">${L.progress(Math.min(st.paid, sched.length), sched.length)}</div>` : "";
 
   /* ١) الحالة — تُخفى كلها إن أخفاها المكتب لهذه الوحدة */
   const asOf = `<div class="muted" style="margin-top:6px">${L.asOf(L.date(d.today))}</div>`;
@@ -240,16 +287,22 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
   ${f.late > 0 && st.nextDueDate ? `<div class="row"><span>${L.lateSince}</span><b>${L.date(st.nextDueDate)}</b></div>` : ""}
   ${f.partialIncl > 0 ? `<div class="row"><span>${L.partialDue}</span><b>${L.sar(money(f.partialIncl))}</b></div>` : ""}
   ${f.carried > 0 ? `<div class="row"><span>${L.carried}</span><b>${L.sar(money(f.carried))}</b></div>` : ""}
+  ${progress}
   ${asOf}
 </section>` : `
 <section class="card st-clear"><h2>${L.statusH}</h2>
-  <div class="big" style="font-size:22px;color:#137A50">${L.clear}</div>
+  <div style="font-size:20px;font-weight:700;color:#137A50">${L.clear}</div>
+  ${nextDue ? `<div class="nx" style="margin-top:12px"><div><div class="muted">${L.nextH}${vatTag}</div>
+    <div><span class="big" style="font-size:28px">${money(nextAmt)}</span><span class="cur">${L.cur}</span></div></div>
+    <div style="text-align:end"><b>${L.date(nextDue)}</b>${nextIn !== null ? `<div class="muted">${L.inDays(nextIn)}</div>` : ""}</div></div>` : ""}
+  ${progress}
   ${f.partialIncl > 0 ? `<div class="row"><span>${L.prepaid}</span><b>${L.sar(money(f.partialIncl))}</b></div>` : ""}
   ${asOf}
 </section>`;
 
   /* ٢) العقد والدفعة القادمة */
-  const upcoming = st.vacant ? "—" : st.upcomingDate ? `${L.date(st.upcomingDate)}${lang === "ar" && hDate(st.upcomingDate) && t.calendar === "hijri" ? `<br><span class="muted">${esc(hDate(st.upcomingDate))}</span>` : ""}`
+  const upDate = nextDue || st.upcomingDate;
+  const upcoming = st.vacant ? "—" : upDate ? `${L.date(upDate)}${lang === "ar" && hDate(upDate) && t.calendar === "hijri" ? `<br><span class="muted">${esc(hDate(upDate))}</span>` : ""}`
     : st.endDate ? L.withRenewal : "—";
   const contract = `
 <section class="card"><h2>${L.contractH}</h2>
@@ -260,7 +313,7 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
   <div class="row"><span>${L.next}</span><b style="text-align:end">${upcoming}</b></div>
   ${t.contract_start ? `<div class="row"><span>${L.start}</span><b>${L.date(String(t.contract_start))}</b></div>` : ""}
   ${st.endDate ? `<div class="row"><span>${L.end}</span><b>${L.date(st.endDate)}</b></div>` : ""}
-  ${d.show_balance ? `<div class="noprint" style="margin-top:10px"><a class="btn b-ghost" href="${base}/s">${L.stmt}</a></div>` : ""}
+  ${d.show_balance ? `<div class="noprint" style="margin-top:10px"><a class="btn b-ghost" style="width:100%" href="${base}/s">${L.stmt}</a></div>` : ""}
 </section>`;
 
   /* ٣) «أرسلت الحوالة» — نص فقط */
@@ -269,7 +322,8 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
   const minDay = addDaysIso(d.today, -90);
   const suggest = d.show_balance && f.owed > 0 ? f.owed : f.rentIncl;
   const claimForm = !d.active ? "" : pendingN >= 3 ? `<div class="flash f-warn">${L.claimMany}</div>` : `
-  <form method="post" action="${base}/claim" data-once="1" class="noprint">
+  <details class="more noprint" data-form="1"${(d.show_balance && f.owed > 0 && !pendingN) || /^claim_(amount|date|ref|err)$/.test(opts.flash || "") ? " open" : ""}><summary>${L.claimOpen}</summary>
+  <form method="post" action="${base}/claim" data-once="1">
     <label class="f" for="ca">${L.fAmount}</label>
     <input class="fld" id="ca" name="amount" required inputmode="decimal" autocomplete="off" dir="ltr"${suggest > 0 ? ` placeholder="${esc(String(suggest))}"` : ""}>
     <label class="f" for="cd">${L.fDate}</label>
@@ -279,9 +333,9 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
     <label class="f" for="cn">${L.fNote}</label>
     <input class="fld" id="cn" name="note" maxlength="300" placeholder="${L.fNotePh}">
     <button class="btn b-gold" type="submit" style="width:100%;margin-top:12px">${L.claimBtn}</button>
-  </form>`;
-  const claimBox = !d.active && !claims.length ? "" : `
-<section class="card" id="claim"><h2>${L.claimH}</h2>
+  </form></details>`;
+  const claimBox = !d.active && !claims.length && !claimFlash ? "" : `
+<section class="card" id="claim"><h2>${L.claimH}</h2>${claimFlash}
   ${d.active ? `<div class="muted">${L.claimIntro}</div>` : ""}
   ${claimForm}
   ${wa && d.active ? `<div class="muted noprint" style="margin-top:8px">${L.waOr} <a href="https://wa.me/${esc(wa)}?text=${encodeURIComponent(L.waText(ul, t.unit || "—", p.name, t.name))}" target="_blank" rel="noopener noreferrer">${L.waLink}</a></div>` : ""}
@@ -294,20 +348,42 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
 
   /* ٤) سجل الدفعات (المدة الحالية) — الدفعة المعكوسة وعكسها يسقطان معًا */
   const shown = visiblePayments((d.payments || []) as any[]).filter((x: any) => !x._adjust).reverse();
-  const pays = `
-<section class="card"><h2>${L.paysH}</h2>
-  ${shown.length ? shown.map((x: any) => `<div class="row">
+  const payRow = (x: any) => `<div class="row">
     <div><b>${L.sar(money(f.v.enabled && !f.v.inclusive && (!x.applies_to || x.applies_to === "rent") ? splitVat(Number(x.amount) || 0, f.v).total : Number(x.amount)))}</b>
       <div class="muted">${L.date(x.paid_on)} · ${L.method(x.method)}${x.applies_to === "carried" ? L.carriedPay : ""}</div></div>
     <span style="align-self:center;text-align:end">${x.reference ? `<span class="muted" dir="ltr">${esc(x.reference)}</span><br>` : ""}${Number(x.amount) > 0 && !x.reverses ? `<a class="noprint" href="${base}/p/${esc(String(x.id))}" style="font-size:12px;white-space:nowrap">${L.receipt}</a>` : ""}</span>
-  </div>`).join("") : `<div class="muted">${L.noPays}</div>`}
+  </div>`;
+  const pays = `
+<section class="card"><h2>${L.paysH}</h2>
+  ${shown.length ? shown.slice(0, 3).map(payRow).join("") : `<div class="muted">${L.noPays}</div>`}
+  ${shown.length > 3 ? `<details class="more"><summary>${L.paysMore(shown.length - 3)}</summary>${shown.slice(3).map(payRow).join("")}</details>` : ""}
 </section>`;
+
+  /* مواعيد ما لم يُسدَّد: المتأخر أولًا ثم القادم. المكتب أخفى الرصيد ⇒ القادم وحده بلا وصف المتأخر */
+  /* «متأخرة» بعدّ الحالة نفسه (مهلة السماح) لا بالتاريخ وحده — فلا يناقض «لا متأخرات عليك» */
+  const isLate = (x: (typeof sched)[number]) => x.n <= st.paid + st.unpaid;
+  const left = sched.filter((x) => x.status !== "paid" && (d.show_balance || !isLate(x))).slice(0, 15);
+  const schedRow = (x: (typeof sched)[number]) => `<div class="row"><span>${L.date(x.date)}${isLate(x) ? ` <span class="chip c-no">${L.schedLate}</span>` : ""}</span><b>${L.sar(money(f.incl(Math.max(0, x.amount - x.paidAmount))))}</b></div>`;
+  const schedule = left.length < 2 ? "" : `
+<section class="card"><h2>${L.schedH}${vatTag}</h2>
+  ${left.slice(0, 3).map(schedRow).join("")}
+  ${left.length > 3 ? `<details class="more"><summary>${L.schedMore(left.length - 3)}</summary>${left.slice(3).map(schedRow).join("")}</details>` : ""}
+</section>`;
+
+  const tel = String(o.billing_phone || "").replace(/[^\d+]/g, "");
+  const acts = [
+    d.active ? `<a href="#claim" data-open="1"><span>💸</span><span>${L.qClaim}</span></a>` : "",
+    d.active ? `<a href="#req" data-open="1"><span>🔧</span><span>${L.qReq}</span></a>` : "",
+    wa ? `<a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener noreferrer"><span>💬</span><span>${L.qWa}</span></a>` : tel.length >= 9 ? `<a href="tel:${esc(tel)}"><span>📞</span><span>${L.qCall}</span></a>` : "",
+    d.show_balance ? `<a href="${base}/s"><span>🧾</span><span>${L.qStmt}</span></a>` : "",
+  ].filter(Boolean);
+  const quick = acts.length ? `<nav class="qk noprint" aria-label="${L.quick}">${acts.join("")}</nav>` : "";
 
   /* ٥) طلبات الصيانة — نص فقط */
   const reqs = d.requests || [];
   const openReqs = reqs.filter((r) => r.status === "new" || r.status === "in_progress").length;
   const reqForm = !d.active ? "" : openReqs >= 5 ? `<div class="flash f-warn">${L.reqMany}</div>` : `
-  <details class="more noprint"${reqs.length ? "" : " open"} style="margin-top:10px"><summary>${L.newReq}</summary>
+  <details class="more noprint" data-form="1"${/^req_(bad|text|err|photo_big)$/.test(opts.flash || "") ? " open" : ""} style="margin-top:6px"><summary>${L.newReq}</summary>
   <form method="post" action="${base}/request" enctype="multipart/form-data" data-photos="1">
     <label class="f" for="rc">${L.rCat}</label>
     <select class="fld" id="rc" name="category" required>${L.cats.map((c) => `<option value="${esc(c.v)}">${esc(c.l)}</option>`).join("")}</select>
@@ -322,8 +398,8 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
     <div class="muted" id="rp-out" aria-live="polite" style="min-height:1.2em"></div>
     <button class="btn b-deep" type="submit" style="width:100%;margin-top:8px" data-busy="${L.sending}">${L.reqBtn}</button>
   </form></details>`;
-  const reqBox = !d.active && !reqs.length ? "" : `
-<section class="card" id="req"><h2>${L.reqH}</h2>
+  const reqBox = !d.active && !reqs.length && !reqFlash ? "" : `
+<section class="card" id="req"><h2>${L.reqH}</h2>${reqFlash}
   ${reqs.length ? reqs.map((r) => `<div class="item"><div class="h">
     <div style="min-width:0"><b>${esc(L.cat(r.category))}</b> <span class="muted">· ${esc(r.location === "unit" ? L.rIn(ul) : L.loc(r.location))}</span></div>
     <span class="chip ${r.status === "done" ? "c-ok" : r.status === "rejected" ? "c-no" : "c-wait"}">${esc(L.rstatus(r.status))}</span></div>
@@ -338,9 +414,9 @@ export function renderTenantPage(d: TenantPortalData, opts: { nonce: string; bas
 
   const html = frame(L.pageTitle(p.name),
     topBar(org || null, p.name, `${esc(t.name)}${t.unit ? ` · ${esc(ul)} ${esc(t.unit)}` : ""}`, L.badge),
-    PICK_CSS + switcher + flash + inactive + status + contract + claimBox + pays + reqBox + foot, opts.nonce,
+    PICK_CSS + PAGE_CSS + switcher + topFlash + inactive + status + quick + claimBox + schedule + pays + contract + reqBox + foot, opts.nonce,
     /* منع الإرسال المزدوج + (v133) ضغط صور الطلب قبل الإرسال — السكربت الوحيد ويحمل nonce الاستجابة */
-    PHOTO_FORM_SCRIPT);
+    PHOTO_FORM_SCRIPT + OPEN_SCRIPT);
   return lang === "en" ? html.replace('<html lang="ar" dir="rtl">', '<html lang="en" dir="ltr">') : html;
 }
 
