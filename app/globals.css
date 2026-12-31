@@ -585,7 +585,9 @@ html[data-theme="dark"] .bg-deep\/10 { background: #1E3E38; }
   .wq-hdate > div { grid-template-columns: 3.2rem minmax(0, 1fr) 4.4rem; }
   .wq-hdate > div > select { grid-column: 2; grid-row: 1; }
 }
-.fld { min-width: 0; }
+/* (31 ديسمبر 2026 — الجودة) بلا وزن: الحقل يقبل الانكماش، لكن من حدّد له عرضًا أدنى (min-w-[…])
+   يبقى له — وإلا قُصّ اسم الشهر والسنة في كشف مالك مجمّع على الجوال («ديسم»، «026»). */
+:where(.fld) { min-width: 0; }
 /* النافذة تتحرك فوق وتحت فقط. الجداول العريضة داخلها لها تمريرها الخاص (overflow-x-auto). */
 .fixed.inset-0 [class*="max-h-["][class*="rounded-2xl"][class*="overflow-"],
 .fixed.inset-0 [class*="max-h-["][class*="rounded-t-2xl"][class*="overflow-"] { overflow-x: hidden; }
