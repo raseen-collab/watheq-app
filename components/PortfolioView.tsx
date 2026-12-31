@@ -21,7 +21,8 @@ import { contractState, isVacant, splitVat, unitVatApplies, dueWithVat, defaultT
 import { annualRentRoll } from "@/lib/income";
 import { isPartialOnly, renewalDue } from "@/lib/contract-state";
 import { contractEnded } from "@/lib/contract-ended";
-import { snoozeMap, SNOOZE_PREFIX } from "@/lib/monthly-review";
+import { snoozeMap, staleUnits, SNOOZE_PREFIX } from "@/lib/monthly-review";
+import { missingContractNos } from "@/lib/ejar";
 import { sar, waLink, today, daysAr, normalizeSearch, countAr } from "@/lib/utils";
 import { arDate } from "@/lib/documents";
 import { endNoticeText, endNoticeTextEn, noticeTermsOf, reminderText, reminderTextEn, type ReminderInput } from "@/lib/tenant-messages";
@@ -35,6 +36,8 @@ import ExpensesOverview from "@/components/ExpensesOverview";
 import { parseDocQuery, paymentsFilter, expensesFilter, snippet } from "@/lib/doc-search";
 
 type Tenant = any; type Property = any;
+/** نافذة تُفتح في صفحة العقار مباشرة: عقد انتهى · متأخر بلا دفعات · أرقام عقود إيجار */
+type OpenWhat = "ended" | "review" | "ejar";
 const PER_MONTH = new Proxy({} as Record<string, number>, { get: (_o, f: string) => f === "daily" ? 30 : f === "weekly" ? 4.33 : 1 / (freqMonths(f) || 1) });
 
 export default function PortfolioView({ properties, windows, compliance, orgName = "", issuer = {}, db, demo = false, onOpen }: {
@@ -43,15 +46,15 @@ export default function PortfolioView({ properties, windows, compliance, orgName
   /** التزامات المكتب — انتقلت من قائمة «مستندات» في صفحة العقار: للمكتب كله لا لعقار */
   compliance?: ComplianceItem[]; orgName?: string; issuer?: any;
   /** (24 نوفمبر 2026) التجربة العامة: قاعدة المتصفح بدل الخادم، و«فتح» يعود للوحة بدل رابط */
-  db?: any; demo?: boolean; onOpen?: (propertyId: string, q?: string, ended?: boolean) => void;
+  db?: any; demo?: boolean; onOpen?: (propertyId: string, q?: string, open?: OpenWhat) => void;
 }) {
   const supabase = useMemo(() => db || createClient(), [db]);
   const router = useRouter();
   /** «فتح» عقار: رابط في الحساب الحقيقي، وزرّ يعود للوحة في التجربة */
-  const OpenBtn = ({ pid, q: qq, label = "فتح", className = "btn btn-ghost text-xs", ended = false }: { pid: string; q?: string; label?: React.ReactNode; className?: string; ended?: boolean }) =>
+  const OpenBtn = ({ pid, q: qq, label = "فتح", className = "btn btn-ghost text-xs", open }: { pid: string; q?: string; label?: React.ReactNode; className?: string; open?: OpenWhat }) =>
     demo && onOpen
-      ? <button type="button" className={className} onClick={() => onOpen(pid, qq, ended)}>{label}</button>
-      : <Link className={className} href={`/dashboard/property?p=${pid}${qq ? `&q=${encodeURIComponent(qq)}` : ""}${ended ? "&ended=1" : ""}`}>{label}</Link>;
+      ? <button type="button" className={className} onClick={() => onOpen(pid, qq, open)}>{label}</button>
+      : <Link className={className} href={`/dashboard/property?p=${pid}${qq ? `&q=${encodeURIComponent(qq)}` : ""}${open ? `&${open}=1` : ""}`}>{label}</Link>;
   const demoJoin = () => window.dispatchEvent(new CustomEvent("watheq:demo-join"));
   const [comp, setComp] = useState<ComplianceItem[]>(compliance || []);
   const [compOpen, setCompOpen] = useState(false);
@@ -237,7 +240,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     try { setSnooze(JSON.parse(localStorage.getItem("wq-review-snooze") || "{}") || {}); } catch { /* */ }
     if (!demo) (async () => {
       const o = await getOffice(supabase); if (!o?.officeId) return;
-      const { data } = await supabase.from("review_dismissals").select("item_key,until").eq("user_id", o.officeId).ilike("item_key", `${SNOOZE_PREFIX}end:%`).limit(1000);
+      const { data } = await supabase.from("review_dismissals").select("item_key,until").eq("user_id", o.officeId).ilike("item_key", `${SNOOZE_PREFIX}%`).limit(5000);
       if (live && data) setSnooze((m) => ({ ...m, ...snoozeMap(data, today()) }));
     })().catch(() => {});
     return () => { live = false; };
@@ -255,6 +258,30 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     }));
     return out.sort((a, b) => a.due.localeCompare(b.due));
   }, [properties]);
+
+  /* (31 ديسمبر 2026) كانا في بطاقة «اليوم» داخل كل عقار — انتقلا معها إلى هنا لكل العقارات */
+  const [paid90, setPaid90] = useState<any[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    const ids = (properties || []).map((p: any) => p.id); if (!ids.length) return;
+    const d = new Date(today() + "T12:00:00"); d.setDate(d.getDate() - 90);
+    fetchAllRows(supabase, "payments", "id,tenant_id,paid_on,amount", (qq) => qq.in("property_id", ids).gte("paid_on", d.toISOString().slice(0, 10)).gt("amount", 0))
+      .then((x) => { if (live) setPaid90(x); }, () => { if (live) setPaid90(null); });
+    return () => { live = false; };
+  }, [properties, supabase]);
+  const stale = paid90 ? staleUnits(properties, paid90, today(), snooze) : [];
+  const [canTen, setCanTen] = useState(false);
+  useEffect(() => { if (demo) return; getOffice(supabase).then((o) => setCanTen(o?.isOwner !== false || (o?.perms || {}).edit_tenants !== false)).catch(() => {}); }, [supabase, demo]);
+  /* «لاحقًا»: لكل عقار 30 يومًا، في هذا المتصفح فقط */
+  const [ejarLater, setEjarLater] = useState<Record<string, number>>({});
+  useEffect(() => { try { setEjarLater(JSON.parse(localStorage.getItem("wq_ejar_later") || "{}") || {}); } catch { /* */ } }, []);
+  const snoozeEjar = (pid: string) => setEjarLater((m) => {
+    const n = { ...m, [pid]: Date.now() + 30 * 86400000 };
+    try { localStorage.setItem("wq_ejar_later", JSON.stringify(n)); } catch { /* */ }
+    return n;
+  });
+  const noEjar = !canTen ? [] : properties.filter((p: any) => !((ejarLater[p.id] || 0) > Date.now()))
+    .map((p) => ({ p, c: missingContractNos(p.tenants || []).length })).filter((x) => x.c > 0).sort((a, b) => b.c - a.c);
 
   const perProperty = properties.map((p) => {
     const mine = rows.filter((r) => r.p.id === p.id);
@@ -341,7 +368,9 @@ export default function PortfolioView({ properties, windows, compliance, orgName
     { k: "due", label: "تستحق قريبًا", hot: false, n: due.length, hint: `دفعات تحلّ خلال ${daysAr(windows.soon)}. ذكّرهم قبل الموعد.` },
     { k: "ending", label: "عقود تنتهي قريبًا", hot: false, n: ending.length, hint: `تنتهي خلال ${daysAr(windows.expiring)}. اسأل المستأجر من الآن: يجدّد أو يطلع؟` },
     { k: "tasks", label: "مهام", hot: false, n: tasksDue.length, hint: "مهام كتبتها في سجل العقار وحلّ موعدها." },
+    { k: "stale", label: "متأخر بلا دفعات", hot: false, n: stale.length, hint: "عليهم متأخر ولم تُسجَّل لهم أي دفعة منذ 3 أشهر. فعلًا لم يدفعوا، أم استلمت ولم تسجّل؟" },
     { k: "vacant", label: "شاغرة", hot: false, n: vacant.length, hint: "الأقدم فراغًا أولًا." },
+    { k: "ejar", label: "بلا رقم عقد إيجار", hot: false, n: noEjar.reduce((a, x) => a + x.c, 0), hint: "الرقم يُطبع في السندات والكشوف، وتبحث به عن المستأجر." },
   ].filter((x) => x.n > 0);
   const cur = tabs.some((x) => x.k === tab) ? tab : tabs[0]?.k ?? null;
   const TodoRow = ({ pid, q: qq, title, where, amount, note, tone, action }: { pid: string; q?: string; title: string; where: string; amount?: string; note: string; tone?: "late" | "due"; action?: React.ReactNode }) => (
@@ -491,7 +520,7 @@ export default function PortfolioView({ properties, windows, compliance, orgName
                 action={t.phone && <a className="btn btn-wa text-xs min-h-[40px]" href={remind(p, t, st)} target="_blank" rel="noreferrer" aria-label={`تذكير ${t.name} بالواتساب`}>💬 ذكّر</a>} />))}
             {cur === "ended" && cut("ended", ended).map(({ p, t, st }) => (
               <TodoRow key={t.id} pid={p.id} q={t.unit || t.name} title={t.name} where={whereOf(p, t)} note={`انتهى ${st.endDate ? arDate(st.endDate) : "—"} (منذ ${daysAr(-(st.daysToEnd ?? 0))})`} tone="late"
-                action={<OpenBtn pid={p.id} ended label="جاوب" className="btn btn-gold text-xs min-h-[40px]" />} />))}
+                action={<OpenBtn pid={p.id} open="ended" label="جاوب" className="btn btn-gold text-xs min-h-[40px]" />} />))}
             {cur === "ending" && cut("ending", ending).map(({ p, t, st }) => (
               <TodoRow key={t.id} pid={p.id} q={t.unit || t.name} title={t.name} where={whereOf(p, t)} note={`ينتهي ${st.endDate ? arDate(st.endDate) : "—"} (بعد ${daysAr(st.daysToEnd)})`} tone="due"
                 action={t.phone && <a className="btn btn-wa text-xs min-h-[40px]" href={endNotice(p, t, st)} target="_blank" rel="noreferrer" aria-label={`إشعار ${t.name} بقرب نهاية العقد`}>💬 أشعره</a>} />))}
@@ -502,6 +531,13 @@ export default function PortfolioView({ properties, windows, compliance, orgName
               <TodoRow key={n.id} pid={n.p.id} title={n.text.slice(0, 120)} where={`${n.p.name}${n.unit ? ` · ${n.unit}` : ""}`} note={n.due < today() ? `متأخرة منذ ${arDate(n.due)}` : "اليوم"} tone={n.due < today() ? "late" : "due"} />))}
             {cur === "vacant" && cut("vacant", vacant).map(({ p, t }) => (
               <TodoRow key={t.id} pid={p.id} q={t.unit || undefined} title={withUnitWord(unitWordFor(t.unit_type, p.property_type), t.unit) || "وحدة"} where={p.name} note={t.move_out_date ? `شاغرة منذ ${arDate(t.move_out_date)}` : "شاغرة"} />))}
+            {cur === "stale" && cut("stale", stale).map(({ p, t, st }) => (
+              <TodoRow key={t.id} pid={p.id} q={t.unit || t.name} title={t.name} where={whereOf(p, t)} amount={sar(dueWithVat(st as any, t, p))} note={`${st.statusLabel.split(" — ")[0]} · لا دفعة منذ 3 أشهر`} tone="late"
+                action={<OpenBtn pid={p.id} open="review" label="راجعها" className="btn wq-tint text-xs min-h-[40px]" />} />))}
+            {cur === "ejar" && noEjar.map(({ p, c }) => (
+              <TodoRow key={p.id} pid={p.id} title={p.name} where={`${countAr(c, "عقد واحد", "عقدان", "عقود", "عقدًا")} بلا رقم`} note="اكتبها دفعة واحدة"
+                action={<span className="flex gap-1.5"><OpenBtn pid={p.id} open="ejar" label="أكملها" className="btn btn-gold text-xs min-h-[40px]" />
+                  <button type="button" className="btn wq-tint text-xs min-h-[40px]" onClick={() => snoozeEjar(p.id)} title="يختفي 30 يومًا لهذا العقار">لاحقًا</button></span>} />))}
           </div>
           <More k={String(cur)} n={tabs.find((x) => x.k === cur)?.n || 0} />
         </>)}

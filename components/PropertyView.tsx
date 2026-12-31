@@ -274,10 +274,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       /* (26 ديسمبر 2026) آخر عقار مفتوح: كان كل تحديث للصفحة أو رجوع من قسم آخر يعيد المكتب إلى أول عقار فيبحث من جديد */
       else if (!demo) { const last = localStorage.getItem(LAST_PROP); if (last && initial.some((x) => x.id === last)) setActiveId(last); }
       if (qq) setQ(qq);
-      if (sp.get("ended")) { setEndedOpen(true); setTodayOpen(true); sp.delete("ended"); }
+      /* «نظرة عامة» تفتح السؤال نفسه مباشرة: عقد انتهى · متأخر بلا دفعات · أرقام إيجار */
+      if (sp.get("ended")) setEndedOpen(true);
+      if (sp.get("review")) setReviewOpen(true);
+      if (sp.get("ejar")) setEjarOpen(true);
+      const opened = ["ended", "review", "ejar"].some((k) => sp.has(k)); ["ended", "review", "ejar"].forEach((k) => sp.delete(k));
       /* (5 ديسمبر 2026 — شكوى مكتب: «مستأجرون لا يظهرون») كان ?q=103 يبقى في العنوان، فكل تحديث
          للصفحة (أو سحب للأسفل على الجوال) يعيد رقم الوحدة إلى خانة البحث بعد مسحها ويُخفي البقية. */
-      if (pid || qq || window.location.search.includes("ended=")) { sp.delete("p"); sp.delete("q"); const rest = sp.toString();
+      if (pid || qq || opened) { sp.delete("p"); sp.delete("q"); const rest = sp.toString();
         window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash); }
     } catch { /* */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -287,7 +291,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   useEffect(() => {
     const h = (e: any) => { const pid = e?.detail?.pid, qq = e?.detail?.q;
       if (pid && initial.some((x) => x.id === pid)) setActiveId(pid);
-      setQ(qq ? String(qq) : ""); if (e?.detail?.ended) setEndedOpen(true); };
+      setQ(qq ? String(qq) : ""); const o = e?.detail?.open; if (o === "ended") setEndedOpen(true); if (o === "review") setReviewOpen(true); if (o === "ejar") setEjarOpen(true); };
     window.addEventListener("watheq:open-prop", h);
     return () => window.removeEventListener("watheq:open-prop", h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -542,8 +546,6 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   // ---------- أدوات العرض: بحث / تصفية / فرز / إشعار ----------
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | RowKey>("all");
-  /* (25 نوفمبر) «اليوم» مطوي على الجوال افتراضيًّا (يُفتح بلمسة)، ومفتوح على الكمبيوتر */
-  const [todayOpen, setTodayOpen] = useState(true);
   /* (26 ديسمبر 2026) الجوال: قائمة مجمّعة وشريط سفلي بدل البطاقات */
   const [phone, setPhone] = useState(false);
   useLayoutEffect(() => {
@@ -2136,17 +2138,6 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   /* (14 ديسمبر 2026) «نرفع بياناتك عنك» و«أرقام عقود إيجار» */
   const [setupOpen, setSetupOpen] = useState(false);
   const [ejarOpen, setEjarOpen] = useState(false);
-  /* «لاحقًا» لسطر أرقام إيجار: لكل عقار 30 يومًا، في هذا المتصفح فقط */
-  const [ejarLater, setEjarLater] = useState<Record<string, number>>({});
-  useEffect(() => { try { setEjarLater(JSON.parse(localStorage.getItem("wq_ejar_later") || "{}") || {}); } catch { /* */ } }, []);
-  function snoozeEjar(pid: string, on: boolean) {
-    setEjarLater((m) => {
-      const n = { ...m };
-      if (on) n[pid] = Date.now() + 30 * 86400000; else delete n[pid];
-      try { localStorage.setItem("wq_ejar_later", JSON.stringify(n)); } catch { /* */ }
-      return n;
-    });
-  }
   const [debtOpen, setDebtOpen] = useState(false);
   /* سجلّ فواتير الوحدة: الجدول كان يُكتب فيه ولا يُقرأ — فالمكتب يُصدر
      ثلاث فواتير لوحدة ولا يستطيع رؤيتها ولا إعادة طباعة واحدة طلبها المستأجر. */
@@ -2699,19 +2690,6 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   // الدخل الشهري المتوقع من الوحدات المؤجّرة فقط — الشاغرة كانت تُحسب فيه كأن فيها ساكنًا
   const overdue = arrears.current;
   /**
-   * متأخرات الوحدات الشاغرة.
-   *
-   * تُصنَّف «شاغرة» فلا تدخل عدّاد المتأخر — ومالٌ حقيقي على مستأجر سابق
-   * كان يختفي من كل مؤشر: شريط المحفظة، وفلتر «متأخر»، وعمود «ريال متأخر».
-   * لا نخلطه بالمتأخر الجاري (يُطالَب به بطريقة أخرى) بل نعرضه بجانبه.
-   */
-  const pastHere = past.filter((x) => x.property_id === activeId
-    && (Number(x.debt_amount) || 0) - (Number(x.debt_paid) || 0) > 0.005);
-  const vacantArrears = allRows
-    .filter((r) => r.key === "vacant")
-    .reduce((s, r) => s + (r.st.totalOwed || 0), 0) + pastOwed(activeId || undefined);
-  const vacantArrearsCount = allRows.filter((r) => r.key === "vacant" && (r.st.totalOwed || 0) > 0).length + pastHere.length;
-  /**
    * الدخل السنوي للعقار = مجموع إيجارات الوحدات المشغولة مُقيَّسًا على سنة
    * (شهري ×12، ربع سنوي ×4...). و«المحصَّل منه» يُقرأ من سجل الدفعات
    * للفترة التي يختارها المكتب — هذه السنة أو آخر 12 شهرًا أو هذا الشهر.
@@ -2722,11 +2700,8 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const pct = allRows.length ? Math.round(((allRows.length - lateRows.length) / allRows.length) * 100) : 100;
 
 
-  /* (محاكاة 10 ديسمبر) الأقرب انتهاءً مما يمكن التصرّف فيه أولًا (0 فأكثر)، وإلا الأحدث انتهاءً —
-     كان يعرض «انتهى منذ 98 يومًا» ويخفي «ينتهي بعد 4 أيام» */
   const renewRows = allRows.filter((r) => renewalDue(r.t, r.st) && !r.t.litigation);
   /* (26 ديسمبر 2026) المنتهي سؤال مستقل: كان يختفي خلف أي عقد يقترب من نهايته، وإيجاره بعد النهاية لا يُحسب */
-  const expiringSoon = renewRows.filter((r) => (r.st.daysToEnd ?? 0) >= 0).sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0))[0];
   const endedRows = renewRows.filter((r) => contractEnded(r.t, r.st) && !(snooze[`end:${r.t.id}`] > today()))
     .sort((a, b) => (a.st.daysToEnd || 0) - (b.st.daysToEnd || 0));
   const editingBase = modal?.kind === "tenant" && modal.id ? tenants.find((t) => t.id === modal.id) : undefined;
@@ -2892,32 +2867,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       </div>
 
       {/* (25 نوفمبر — التقييم الثالث) زرّا «الوحدات ↓» و«ابحث» على الجوال أُزيلا: كانا يعوّضان طول الصفحة،
-          والآن «اليوم» ينطوي في سطر واحد على الجوال فتظهر الوحدات أقرب. */}
-      {/* (22 نوفمبر 2026) «اليوم» — كل ما يحتاج إجراءً في هذا العقار في مكان واحد أعلى الصفحة:
-          المتأخر (مع التذكير)، ما يستحق قريبًا، العقود المنتهية، ومهام السجل المستحقة.
-          كانت موزّعة على شريط وشرائح وأسفل الصفحة — والمتأخر يُعرض ثلاث مرات. */}
+          والآن الوحدات تبدأ مباشرة بعد اسم العقار. */}
+      {/* (31 ديسمبر 2026 — طلب عبيد) بطاقة «اليوم في العقار» انتقلت إلى «نظرة عامة ← يحتاج منك»: كانت تفصل
+          اسم العقار عن وحداته وتكرّر ما في الفلاتر. يبقى هنا تنبيه الضريبة، ونافذة المراجعة التي تفتحها «نظرة عامة». */}
       {(() => {
         const t0 = today();
-        const dueTasks = notes.filter((n) => !n.done_at && n.due_date && n.due_date <= t0);
-        const lateTasks = dueTasks.filter((n) => (n.due_date || "") < t0).length;
-        const soonN = (counts.due || 0) + (counts.soon || 0);
-        const expN = counts.expiring || 0;
         /* متأخر بلا أي دفعة مسجّلة منذ 3 أشهر، وفي وثيق منذ 3 أشهر على الأقل */
         const since90 = (() => { const d = new Date(t0 + "T12:00:00"); d.setDate(d.getDate() - 90); return d.toISOString().slice(0, 10); })();
         const stale = paidRecently ? allRows.filter(({ t, st }) => st.amountDue > 0 && st.unpaid >= 1 && !isVacant(t) && !t.covered_by && !t.litigation
           && String((t as any).created_at || "").slice(0, 10) !== "" && String((t as any).created_at).slice(0, 10) <= since90
           && !paidRecently.has(String(t.id)) && !(snooze[t.id] && snooze[t.id] > t0)) : [];
-        const any = overdue > 0 || lateCount > 0 || arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0 || soonN > 0 || expN > 0 || !!expiringSoon || endedRows.length > 0 || dueTasks.length > 0 || stale.length > 0;
-        if (!tenants.length && !dueTasks.length) return null;
-        const goList = (f: any) => { setFilter(f); setTimeout(() => document.getElementById("units-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 30); };
-        const Row = ({ tone, icon, children, actions }: { tone: "red" | "amber" | "plain" | "slate"; icon: string; children: React.ReactNode; actions?: React.ReactNode }) => (
-          <div className="wq-row flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-[15px] sm:text-sm text-ink">
-            <span className={`wq-tile ${tone === "red" ? "bg-[#C9372C]" : tone === "amber" ? "bg-[#B8791F]" : "bg-[#7C8784]"}`} aria-hidden><TileIcon e={icon === "🔴" ? "🚨" : icon} /></span>
-            <span className="flex-1 min-w-[8rem] sm:min-w-[11rem] leading-relaxed">{children}</span>
-            {actions && <span className="flex flex-wrap gap-2 ms-auto">{actions}</span>}
-          </div>
-        );
-        const act = "btn wq-tint text-xs min-h-[36px]";
         /* (محاكاة 10 ديسمبر 🔴) ضريبة مفعّلة بلا رقم ضريبي صحيح للمؤجّر: التقارير تطرحها والتذكير يذكرها */
         const vatNoSeller = !!(p as any).vat_blocked
           && (p.tenants || []).some((t) => unitVatApplies(t as any, { ...(p as any), vat_enabled: true }));
@@ -2934,138 +2893,32 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
               </span>}
             </div>
           )}
-          <section className="bg-white border border-line rounded-2xl px-4 pt-3.5 pb-1.5 mb-4 max-sm:mb-3" aria-labelledby="today-h">
-            {/* (25 نوفمبر — التقييم الثالث) على الجوال: سطر ملخّص ينفتح بلمسة — كان «اليوم» وحده
-                يدفع أول مستأجر ~300px. على الكمبيوتر مفتوح دائمًا كما كان. */}
-            <h2 id="today-h" className="font-display font-bold text-deep text-base">
-              <button type="button" className="sm:pointer-events-none w-full flex items-center justify-between gap-2 text-start min-h-[44px] sm:min-h-0"
-                aria-expanded={todayOpen} aria-controls="today-body" onClick={() => setTodayOpen((v) => !v)}>
-                <span className="min-w-0">اليوم<span className="max-sm:hidden"> في {p.name}</span>
-                  {!todayOpen && !any && <span className="sm:hidden block text-xs font-normal text-[#137a50]">لا شيء عاجل ✓</span>}
-                  {!todayOpen && any && <span className="sm:hidden block text-xs font-normal text-[#8f2b26] truncate">
-                    {[overdue > 0 ? `متأخر ${sar(overdue)} ريال` : "", expN ? `${plural(expN, "عقد", "عقدان", "عقود", "عقدًا")} للتجديد` : "", soonN ? `${soonN} تستحق قريبًا` : "", dueTasks.length ? `${plural(dueTasks.length, "مهمة", "مهمتان", "مهام", "مهمة")}` : ""].filter(Boolean).join(" · ")}
-                  </span>}
-                </span>
-                <span className="sm:hidden text-muted text-xs shrink-0" aria-hidden>{todayOpen ? "▴" : "▾"}</span>
-              </button>
-            </h2>
-            <div id="today-body" className={todayOpen ? "max-sm:mt-2" : "max-sm:hidden"}>
-            {!any ? (
-              <p className="text-sm text-[#137a50] font-semibold pb-3">لا متأخرات ولا استحقاقات قريبة ولا مهام اليوم ✓</p>
-            ) : (
-              <div className="wq-rows">
-                {(lateCount > 0 || overdue > 0) && (
-                  <Row tone="red" icon="🔴" actions={<>
-                    <button type="button" className={`${act} max-sm:!hidden`} onClick={() => goList("late")}>عرضهم</button>
-                    {lateCount > 0 && may("send_reminders") && <button type="button" className="btn btn-wa text-xs min-h-[36px]" onClick={() => setRemindAll(true)}>💬 ذكّرهم</button>}
-                  </>}>
-                    متأخر قيد المطالبة <b className="tabular-nums">{sar(overdue)}</b> ريال على {plural(lateCount, "وحدة واحدة", "وحدتين", "وحدات", "وحدة")}
-                  </Row>
-                )}
-                {endedRows.length > 0 && (
-                  <Row tone="red" icon="📅" actions={<button type="button" className="btn btn-gold text-xs min-h-[36px]" onClick={() => setEndedOpen(true)}>جاوب{endedRows.length > 1 ? ` (${endedRows.length})` : ""}</button>}>
-                    {endedRows.length === 1
-                      ? <>انتهى عقد {endedRows[0].t.name} ({unitTitle(ul, endedRows[0].t.unit, "plain")}) منذ <b>{plural(-(endedRows[0].st.daysToEnd ?? 0), "يوم واحد", "يومين", "أيام", "يومًا")}</b>، وش صار؟</>
-                      : <>انتهت <b>{plural(endedRows.length, "عقد واحد", "عقدان", "عقود", "عقدًا")}</b> والمستأجرون ساكنون، وش صار فيها؟</>}
-                    <span className="block text-xs text-muted">الإيجار بعد نهاية العقد لا يُحسب حتى تجاوب.</span>
-                  </Row>
-                )}
-                {expiringSoon && (
-                  <Row tone={(expiringSoon.st.daysToEnd || 0) <= 30 ? "red" : "amber"} icon="📅" actions={<>
-                    {may("renew_contracts") && <button type="button" className={act} onClick={() => askRenew(expiringSoon.t)}>تجديد الآن</button>}
-                    {expN > 1 && <button type="button" className={`${act} max-sm:!hidden`} onClick={() => goList("expiring")}>كل العقود ({expN})</button>}
-                  </>}>
-                    عقد {expiringSoon.t.name} ({unitTitle(ul, expiringSoon.t.unit, "plain")}) {<>ينتهي خلال <b>{plural(expiringSoon.st.daysToEnd ?? 0, "يوم واحد", "يومين", "أيام", "يومًا")}</b> (<span className="whitespace-nowrap">{arDate(expiringSoon.st.endDate)}</span>). جهّز التجديد أو الإخلاء.</>}
-                  </Row>
-                )}
-                {stale.length > 0 && (
-                  <Row tone="amber" icon="🔎" actions={<button type="button" className={act} onClick={() => setReviewOpen(true)}>راجعها</button>}>
-                    {plural(stale.length, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")} عليها متأخر ولم تُسجَّل لها أي دفعة منذ 3 أشهر — فعلًا لم يدفع، أم استلمت ولم تسجّل؟
-                  </Row>
-                )}
-                {reviewOpen && (
-                  <Shell onClose={() => setReviewOpen(false)}>
-                    <h3 className="font-display font-bold text-deep text-lg mb-1">🔎 متأخر بلا دفعات منذ 3 أشهر</h3>
-                    <p className="text-sm text-muted mb-3 leading-relaxed">هذه الوحدات لم تُسجَّل لها أي دفعة منذ 90 يومًا. إن كان المستأجر يدفع ولم تُسجَّل، فالمتأخر والتقارير وكشف المالك كلها غلط.</p>
-                    {stale.length === 0 ? <p className="text-sm text-[#137a50] font-semibold">راجعتها كلها ✓</p> : (
-                      <ul className="space-y-2.5">
-                        {stale.map(({ t, st }) => (
-                          <li key={t.id} className="rounded-xl border border-line p-3">
-                            <div className="flex justify-between gap-2 text-sm"><b className="text-deep">{t.name}</b><span className="text-muted">{unitTitle(ul, t.unit, "plain")}</span></div>
-                            <div className="text-xs text-late mt-0.5">متأخر <b className="tabular-nums">{sar(st.amountDue)}</b> ريال · {plural(st.unpaid, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}</div>
-                            <div className="flex flex-wrap gap-2 mt-2">
-                              {canCollect && <button type="button" className="btn btn-gold text-xs min-h-[40px]" onClick={() => { setReviewOpen(false); setPaying(t); }}>💰 استلمت — سجّلها</button>}
-                              <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => { setReviewOpen(false); setWhy(t); }}>ليش هذا المبلغ؟</button>
-                              <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => {
-                                const d = new Date(t0 + "T12:00:00"); d.setDate(d.getDate() + 30);
-                                snoozeTenant(t.id, d.toISOString().slice(0, 10));
-                                notify("ok", `تمام — ${t.name} لم يدفع فعلًا. نسألك عنه بعد شهر.`, () => snoozeTenant(t.id, null));
-                              }}>✅ صحيح، لم يدفع</button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <button type="button" className="btn btn-ghost w-full justify-center mt-4" onClick={() => setReviewOpen(false)}>إغلاق</button>
-                  </Shell>
-                )}
-                {soonN > 0 && (
-                  <Row tone="plain" icon="🗓" actions={<button type="button" className={act} onClick={() => goList("soon")}>عرضها</button>}>
-                    تستحق خلال {plural(windowsOf(active).soonDays, "يوم واحد", "يومين", "أيام", "يومًا")}: <b>{plural(soonN, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}</b>
-                  </Row>
-                )}
-                {dueTasks.length > 0 && (
-                  <Row tone={lateTasks ? "amber" : "plain"} icon="📝" actions={<button type="button" className={act}
-                    onClick={() => document.getElementById("prop-log")?.scrollIntoView({ behavior: "smooth", block: "start" })}>افتح السجل</button>}>
-                    مهام مستحقة اليوم: <b>{dueTasks.length}</b>{lateTasks ? <> · منها <b>{lateTasks}</b> متأخرة</> : null}
-                    <span className="block text-xs opacity-95 truncate">{dueTasks.slice(0, 2).map((n) => n.text).join(" · ")}</span>
-                  </Row>
-                )}
-                {/* (14 ديسمبر 2026) عقود قائمة بلا رقم عقد إيجار — سطر مهمة لا تحذير: «أكملها» أو «لاحقًا» (مع تراجع) */}
-                {(() => {
-                  if (demo || !may("edit_tenants") || (ejarLater[p.id] || 0) > Date.now()) return null;
-                  const n = missingContractNos(tenants).length;
-                  return n > 0 ? (
-                    <Row tone="plain" icon="📄" actions={<>
-                      <button type="button" className={act} onClick={() => setEjarOpen(true)}>أكملها</button>
-                      <button type="button" className={act} onClick={() => { snoozeEjar(p.id, true); notify("ok", "أُخفي التذكير 30 يومًا لهذا العقار", () => snoozeEjar(p.id, false)); }}>لاحقًا</button>
-                    </>}>
-                      {plural(n, "عقد واحد", "عقدان", "عقود", "عقدًا")} بلا رقم عقد إيجار
-                      <span className="block text-xs opacity-95">الرقم يُطبع في السندات والكشوف، وتبحث به عن المستأجر</span>
-                    </Row>
-                  ) : null;
-                })()}
-                {/* (24 نوفمبر — التقييم الثاني) طلب نقل العداد كان تحذيرًا برتقاليًّا في كل بطاقة (21 من 24) —
-                    مهمة واحدة لا تحذير لكل صف: سطر هنا، ونقطة صغيرة في البطاقة */}
-                {(() => {
-                  const n = tenants.filter((t) => meterNoticeDue(t) && !meterNoticeValid(t)).length;
-                  return n > 0 ? (
-                    <Row tone="plain" icon="⚡">
-                      {plural(n, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")} لم يُرسَل لمستأجرها طلب نقل عداد الكهرباء باسمه
-                      <span className="block text-xs opacity-95">من ⋯ في الوحدة ← «✉️ مراسلة» ← «إشعار تسجيل عداد الكهرباء»</span>
-                    </Row>
-                  ) : null;
-                })()}
-                {(arrears.litigation > 0 || arrears.carried > 0 || vacantArrears > 0) && (
-                  <div className="flex flex-wrap gap-2 py-3">
-                    {arrears.litigation > 0 && (
-                      <button type="button" onClick={() => goList("litigation")} title="عقود رُفعت لمحكمة التنفيذ — الإشعارات الودّية متوقفة عنها" className="text-xs px-3 py-2 min-h-[44px] sm:min-h-[34px] rounded-full bg-paper2 text-[#475569]">
-                        تحت التنفيذ <b className="tabular-nums">{sar(arrears.litigation)}</b> · {plural(arrears.litigationCount, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}</button>
-                    )}
-                    {arrears.carried > 0 && (
-                      <button type="button" onClick={() => setDebtOpen(true)} title="مبالغ باقية من عقد سابق أو مستأجر سابق — خارج دفعات العقد الحالي" className="text-xs px-3 py-2 min-h-[44px] sm:min-h-[34px] rounded-full bg-paper2 text-[#9A4B00]">
-                        دين مُرحَّل <b className="tabular-nums">{sar(arrears.carried)}</b> · {plural(arrears.carriedCount, "وحدة واحدة", "وحدتان", "وحدات", "وحدة")}</button>
-                    )}
-                    {vacantArrears > 0 && (
-                      <button type="button" onClick={() => goList("vacant")} className="text-xs px-3 py-2 min-h-[44px] sm:min-h-[34px] rounded-full bg-paper2 text-[#9A4B00]">
-                        على مستأجرين سابقين <b className="tabular-nums">{sar(vacantArrears)}</b></button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-            </div>
-          </section>
+          {reviewOpen && (
+            <Shell onClose={() => setReviewOpen(false)}>
+              <h3 className="font-display font-bold text-deep text-lg mb-1">🔎 متأخر بلا دفعات منذ 3 أشهر</h3>
+              <p className="text-sm text-muted mb-3 leading-relaxed">هذه الوحدات لم تُسجَّل لها أي دفعة منذ 90 يومًا. إن كان المستأجر يدفع ولم تُسجَّل، فالمتأخر والتقارير وكشف المالك كلها غلط.</p>
+              {stale.length === 0 ? <p className="text-sm text-[#137a50] font-semibold">راجعتها كلها ✓</p> : (
+                <ul className="space-y-2.5">
+                  {stale.map(({ t, st }) => (
+                    <li key={t.id} className="rounded-xl border border-line p-3">
+                      <div className="flex justify-between gap-2 text-sm"><b className="text-deep">{t.name}</b><span className="text-muted">{unitTitle(ul, t.unit, "plain")}</span></div>
+                      <div className="text-xs text-late mt-0.5">متأخر <b className="tabular-nums">{sar(st.amountDue)}</b> ريال · {plural(st.unpaid, "دفعة واحدة", "دفعتان", "دفعات", "دفعة")}</div>
+                      <div className="flex flex-wrap gap-2 mt-2">
+                        {canCollect && <button type="button" className="btn btn-gold text-xs min-h-[40px]" onClick={() => { setReviewOpen(false); setPaying(t); }}>💰 استلمت — سجّلها</button>}
+                        <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => { setReviewOpen(false); setWhy(t); }}>ليش هذا المبلغ؟</button>
+                        <button type="button" className="btn btn-ghost text-xs min-h-[40px]" onClick={() => {
+                          const d = new Date(t0 + "T12:00:00"); d.setDate(d.getDate() + 30);
+                          snoozeTenant(t.id, d.toISOString().slice(0, 10));
+                          notify("ok", `تمام — ${t.name} لم يدفع فعلًا. نسألك عنه بعد شهر.`, () => snoozeTenant(t.id, null));
+                        }}>✅ صحيح، لم يدفع</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" className="btn btn-ghost w-full justify-center mt-4" onClick={() => setReviewOpen(false)}>إغلاق</button>
+            </Shell>
+          )}
           </>
         );
       })()}
@@ -3079,7 +2932,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         * «المتوقع» الشهري. الآن: كم استلمنا · كم تُدخل · كم صرفنا.
         */}
       {/* (22 نوفمبر 2026 — طلب مكاتب: الصفحة طويلة ومكررة) أرقام العقار والعدادات
-          تُطوى تحت سطر واحد؛ ما يحتاج إجراءً صار في بطاقة «اليوم» فوقها. الاختيار يُحفظ للمتصفح. */}
+          تُطوى تحت سطر واحد؛ ما يحتاج إجراءً في «نظرة عامة ← يحتاج منك». الاختيار يُحفظ للمتصفح. */}
       {(tenants.length > 0 || (active && (active.meters || []).length > 0)) && (
       <div className="relative">
       {/* (28 نوفمبر — التقييم) الجوال: «تقرير المالك» بلمسة واحدة بجانب سطر الأرقام وهو مطويّ */}

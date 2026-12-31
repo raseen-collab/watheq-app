@@ -112,7 +112,7 @@ export default function DemoClient() {
             <PortfolioView key={ovKey} properties={overviewProps} db={db} demo
               windows={{ soon: 10, imminent: 5, expiring: 60 }} compliance={[]} orgName="مكتب التجربة للأملاك"
               issuer={{ billing_name: "مكتب التجربة للأملاك", vat_number: "300000000000003", trial: true }}
-              onOpen={(pid, q, ended) => { setView("property"); window.dispatchEvent(new CustomEvent("watheq:open-prop", { detail: { pid, q, ended } })); window.scrollTo({ top: 0 }); }} />
+              onOpen={(pid, q, open) => { setView("property"); window.dispatchEvent(new CustomEvent("watheq:open-prop", { detail: { pid, q, open } })); window.scrollTo({ top: 0 }); }} />
           </div>
         )}
         <div className={view === "overview" ? "hidden" : ""}>
