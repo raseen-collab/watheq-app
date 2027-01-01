@@ -21,7 +21,7 @@ import { feeInvoiceCalc, feeInvoiceExplain, feePeriodLabel, FEE_PAYMENT_MEANS, F
 import { enDate, methodEn, freqEn, unitWordEn, propertyTypeEn, usageEn, periodLabelEn, riyalsInWordsEn, receiptStatementEn, instalmentsEn } from "./docEn";
 import { fontFaces, FONT_ORIGIN } from "./font";
 
-const sar = (n: number) => {
+export const sar = (n: number) => {
   const v = Number(n) || 0;
   // الكسور بمنزلتين دائمًا (2,608.70 لا 2,608.7) — والصحيح بلا كسور. والسالب بعلامة طرح حقيقية
   const abs = Math.abs(v);
@@ -291,7 +291,7 @@ function annualExpected(tenants: any[]): number {
 const payMethod = (x: { method?: string | null; amount?: number | null }) =>
   Number(x.amount) < 0 ? "تصحيح" : methodAr(x.method);
 
-type Issuer = { billing_name?: string | null; org_name?: string | null; vat_number?: string | null; cr_number?: string | null; billing_phone?: string | null;
+export type Issuer = { billing_name?: string | null; org_name?: string | null; vat_number?: string | null; cr_number?: string | null; billing_phone?: string | null;
   /** (v95) عنوان المنشأة — حقل إلزامي في الفاتورة الضريبية المبسطة */
   billing_address?: string | null;
   /** (v100/v104) هوية المكتب على المستندات: الشعار (data URL) واللون (#RRGGBB) */
@@ -534,7 +534,7 @@ ${sfx ? "" : `<script nonce="${NONCE_MARK}" src="https://cdnjs.cloudflare.com/aj
 }
 
 /** إعدادات الضريبة — وإن مُرّرت الوحدة تُقرَّر بحسبها (العمارة المختلطة) */
-const vatOf = (p: Property, t?: { unit_type?: string | null; vat_mode?: string | null } | null) => ({
+export const vatOf = (p: Property, t?: { unit_type?: string | null; vat_mode?: string | null } | null) => ({
   enabled: t ? unitVatApplies(t, p) : !!p.vat_enabled,
   rate: Number(p.vat_rate) || 15, inclusive: p.vat_inclusive !== false,
 });
@@ -546,7 +546,7 @@ const vatOf = (p: Property, t?: { unit_type?: string | null; vat_mode?: string |
  * معرضٍ متأخر ثلاث دفعات بـ10,000 والمطالَب به 34,500 — والكشف نفسه يقول في
  * سطرٍ فوقه «المتأخر (شامل الضريبة) 34,500». لا تغيير في «شاملة» ولا بلا ضريبة.
  */
-const dueIncl = (st: { amountDue?: number | null }, v: { enabled: boolean; rate: number; inclusive: boolean }) =>
+export const dueIncl = (st: { amountDue?: number | null }, v: { enabled: boolean; rate: number; inclusive: boolean }) =>
   v.enabled ? splitVat(Number(st.amountDue) || 0, v).total : (Number(st.amountDue) || 0);
 /**
  * الضريبة في الدفعات المسجَّلة — داخلها أم فوقها.
@@ -691,7 +691,7 @@ const PROP_THE: Record<string, string> = { residential: "العمارة", mixed:
 
 /** فترة السماح الخاصة بالعقار */
 /** عتبات العقار مع عتبات المكتب — التعريف في lib/contract-state */
-const winOf = (p: Property, issuer?: Issuer | null) => statusWindows(p as any, issuer as any);
+export const winOf = (p: Property, issuer?: Issuer | null) => statusWindows(p as any, issuer as any);
 
 /* لا يُهرِّب مرتين (مراجعة 29 سبتمبر 2026): المدخلات تمرّ على scrub أولًا ثم
    تصل هنا، فكان «شركة أ & ب» يُطبع «شركة أ &amp; ب» في رأس كل مستند وتذييله.
@@ -3131,7 +3131,8 @@ export function ownerReportHTML(
   /* ومع الضريبة: بدونه يرى المالك «المحصَّل» شاملًا ضريبة الهيئة بلا سطر
      يطرحها — في عقار تجاري بلا أتعاب وشهر بلا مصروفات. */
   /* (تدقيق الجزء 2 #6) الأتعاب الثابتة تُظهر الحساب الختامي أيضًا — كان يختفي كليًّا بلا مصروفات */
-  const showFinance = exp.length > 0 || fin.feePct !== null || (fin.fee || 0) > 0 || (fin.vatCollected || 0) > 0;
+  /* (1 يناير 2027) وكذلك حين استلم المالك دفعة مباشرة: كان سطر «المستحق تحويله» يختفي بلا أتعاب ولا مصروفات */
+  const showFinance = exp.length > 0 || fin.feePct !== null || (fin.fee || 0) > 0 || (fin.vatCollected || 0) > 0 || direct > 0.005;
   /**
    * الرصيد الافتتاحي.
    *

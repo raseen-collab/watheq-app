@@ -168,7 +168,7 @@ export function portalLang(tenantLang: unknown, override?: string | null): Porta
 
 /* (31 ديسمبر 2026) شكل صفحة المستأجر: بطاقات بلا حدود على خلفية هادئة، وخط الجهاز نفسه.
    مقصور على هذه الصفحة — بوابة الجمعيات وصفحة الفني على شكلهما. */
-const PAGE_CSS = `<style>
+export const PAGE_CSS = `<style>
 body{background:#F2F2EF;font-family:-apple-system,system-ui,"SF Arabic","Segoe UI",Tahoma,sans-serif}
 .top{padding:22px 16px 46px}.top h1{font-size:24px;line-height:1.35}
 .wrap{margin-top:-30px;padding-top:0}.org{padding-inline-end:104px}

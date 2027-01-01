@@ -1,4 +1,6 @@
 /* المتأخر مفصَّلًا + الجزئي يتبع «مسدَّد حتى» (27 ديسمبر 2026 — التميز، الملحم 6) */
+/* (1 يناير 2027) التاريخ مثبَّت على منتصف الشهر: دفعة اليوم «تستحق اليوم» لا متأخرة، فكان الاختبار يفشل أول كل شهر */
+{ const R = Date, T = R.parse("2026-12-15T12:00:00+03:00") - R.now(); global.Date = class extends R { constructor(...a) { a.length ? super(...a) : super(R.now() + T); } static now() { return R.now() + T; } }; }
 const { execFileSync } = require("child_process"), fs = require("fs"), path = require("path");
 const root = path.join(__dirname, "..");
 for (const f of ["owed-parts", "contracts"]) execFileSync("npx", ["esbuild", `lib/${f}.ts`, "--bundle", "--format=cjs", "--platform=node", "--alias:@=.", `--outfile=/tmp/b/${f}.js`], { cwd: root, stdio: "ignore" });

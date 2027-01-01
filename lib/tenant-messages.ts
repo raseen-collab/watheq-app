@@ -354,6 +354,8 @@ export type ReminderInput = {
   carried: number;
   endDate?: string | null; daysToEnd?: number | null; expiringSoon?: boolean;
   signer: string;
+  /** رابط صفحة المستأجر — لمن أنشأ له المكتب رابطًا من قبل فقط */
+  portalUrl?: string | null;
 };
 
 const arDays = (n: number) => n === 1 ? "يوم واحد" : n === 2 ? "يومين" : n <= 10 ? `${n} أيام` : `${n} يومًا`;
@@ -389,6 +391,7 @@ export function reminderText(i: ReminderInput): string {
     L.push(`• علمًا بأن العقد ${i.daysToEnd < 0 ? "انتهى" : "ينتهي"} بتاريخ ${arDate(i.endDate)}${hj(i.endDate, i.hijri)}`);
   }
   L.push("", "ويكون السداد بالوسيلة المتفق عليها في العقد.", "",
+    ...(i.portalUrl ? ["تفاصيل حسابكم، وإبلاغنا بالحوالة بعد السداد، من صفحتكم الخاصة:", i.portalUrl, ""] : []),
     "فإن كان السداد قد تم فنعتذر عن التذكير، ونرجو تزويدنا بما يفيد لتحديث السجل.", "",
     "شاكرين لكم حسن تعاونكم،", i.signer);
   return L.join("\n");
@@ -424,6 +427,7 @@ export function reminderTextEn(i: ReminderInput): string {
     L.push(`• Please note the lease ${i.daysToEnd < 0 ? "ended" : "ends"} on ${enDate(i.endDate)}`);
   }
   L.push("", "Payment is to be made by the method agreed in the lease.", "",
+    ...(i.portalUrl ? ["See your account, and tell us after you transfer, on your private page:", i.portalUrl, ""] : []),
     "If you have already paid, please accept our apologies and send us proof of payment so we can update our records.", "",
     "Thank you for your cooperation,", i.signer);
   return L.join("\n");
