@@ -53,6 +53,7 @@ import DueListModal from "@/components/DueListModal";
 import ExpensesModal from "@/components/ExpensesModal";
 import TrustLedgerModal from "@/components/TrustLedgerModal";
 import OwnerLinkModal from "@/components/OwnerLinkModal";
+import LinksHub, { tenantLinksOf } from "@/components/LinksHub";
 import { TenantLinkModal, TenantPortalInbox, type TenantClaim } from "@/components/TenantPortal";
 import { FEE_PERIODS, feeAt, loadFeeHistory, type ExpenseRow } from "@/lib/expenses";
 import DateField from "@/components/DateField";
@@ -535,6 +536,18 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   const ejarRef = useRef<EjarDraft | null>(null);
   /* v70: رابط المستأجر — نافذة الرابط، والحوالة المُبلَّغ عنها قيد الاعتماد، ومفتاح تحديث صندوق البلاغات */
   const [tenantLinkFor, setTenantLinkFor] = useState<Tenant | null>(null);
+  /* (1 يناير 2027) نافذة الروابط، وروابط العقار الحالي ليحملها التذكير */
+  const [linksOpen, setLinksOpen] = useState(false);
+  const [portalTok, setPortalTok] = useState<Record<string, { token: string; seen: boolean }>>({});
+  /* يُعاد بعد إغلاق نافذة رابط المستأجر: رابط أُبطل فيها لا يبقى في نص التذكير */
+  useEffect(() => {
+    if (demo || !activeId || tenantLinkFor) return;
+    let alive = true;
+    const cur = items.find((p) => p.id === activeId);
+    void tenantLinksOf(supabase, activeId, (cur?.tenants || []).filter((t) => !isVacant(t))).then((m) => { if (alive) setPortalTok(m); }, () => { if (alive) setPortalTok({}); });
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, demo, tenantLinkFor, items]);
   const [payClaim, setPayClaim] = useState<TenantClaim | null>(null);
   const [inboxKey, setInboxKey] = useState(0);
   /** (جولة 4) تجديد مبكر: سؤال داخل التطبيق قبل فتح نافذة التجديد */
@@ -665,6 +678,14 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       canWa ? { actions: [{ label: "💬 واتساب", aria: `أرسل السند لـ${t.name} واتساب`, run: runWa }] } : undefined);
     /* على الحاسب يُفتح السند في تبويب جديد بلا شريط التطبيق — الزر في إشعار هنا */
     if (how === "window" && canWa) notify("ok", `فُتح السند ${pay.receipt_no} في تبويب جديد`, undefined, { label: "💬 أرسله واتساب", run: runWa });
+  }
+
+  /** التجربة: صفحة المستأجر الحقيقية ببيانات التجربة — الزائر يرى ما سيصل لمستأجره */
+  async function previewTenantPage(t: Tenant) {
+    if (!active) return;
+    const { data } = await supabase.from("payments").select("*").eq("tenant_id", t.id).order("paid_on", { ascending: false }).limit(24);
+    const { tenantPreviewHtml } = await import("@/lib/tenant-preview");
+    openDoc(tenantPreviewHtml(t, active, {}, data || []));
   }
 
   /** إرسال السند للمستأجر واتساب: رابط سنده في صفحته الخاصة (يُنشأ إن لم يوجد) */
@@ -2394,6 +2415,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
       instalment: one.total, instalmentVat: one.vat, instalmentLeft: st.unpaid === 0 ? oneLeft.total : undefined, partial: st.hasPartial ? st.partial : 0,
       owed: rentOwed, owedVat: vUnit.enabled, carried,
       endDate: st.endDate, daysToEnd: st.daysToEnd, expiringSoon: st.expiringSoon, signer: who,
+      portalUrl: !toPhone && portalTok[t.id] ? `${window.location.origin}/r/t/${portalTok[t.id].token}` : null,
     };
     return waLink(toPhone || t.phone, pickMsg(t.msg_lang, () => reminderText(ri), () => reminderTextEn(ri)));
   }
@@ -2853,6 +2875,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
         <button type="button" className="wq-cap-btn" onClick={refreshNow} disabled={refreshing}
           aria-label={`تحديث البيانات${syncedAt ? ` — آخر تحديث ${syncedAt}` : ""}`} title={`تحديث البيانات من السيرفر (بعد تسجيل دفعة من البوت أو من موظف آخر)${syncedAt ? ` · آخر تحديث ${syncedAt}` : ""}`}>{refreshing ? "…" : "↻"}<span aria-hidden className="sm:hidden text-[11px] leading-tight font-medium text-muted">تحديث</span>{syncedAt && <span className="max-sm:hidden ms-1.5 text-[11px] text-muted font-normal">{syncedAt}</span>}</button>
         {canEditProps && <button type="button" className="wq-cap-btn" onClick={() => setModal({ kind: "editProp" })} title="تعديل بيانات هذا العقار" aria-label="تعديل بيانات العقار">✎<span className="max-sm:hidden"> تعديل</span><span aria-hidden className="sm:hidden text-[11px] leading-tight font-medium text-muted">تعديل</span></button>}
+        {(may("all_properties") || may("record_payments")) && <button type="button" className="wq-cap-btn" onClick={() => setLinksOpen(true)} title="صفحة للمالك وصفحة لكل مستأجر، تُرسل واتساب" aria-label="روابط المالك والمستأجرين">🔗<span className="max-sm:hidden"> الروابط</span><span aria-hidden className="sm:hidden text-[11px] leading-tight font-medium text-muted">الروابط</span></button>}
         {/* (v134) مستندات العقار — أيقونة بشارة العدد على الجوال */}
         <button type="button" className="wq-cap-btn relative" onClick={() => setDocsOpen(true)}
           title="مستندات العقار: الصك، المخططات، الرخص، التأمين…" aria-label={`مستندات العقار${docCount ? ` (${docCount})` : ""}`}>📁<span className="max-sm:hidden"> مستندات العقار</span><span aria-hidden className="sm:hidden text-[11px] leading-tight font-medium text-muted">مستندات</span>
@@ -3923,6 +3946,16 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           }
           else void recordPayment(t, amt, method, note, paidOn, reference, guarded, receivedBy).then((id) => { if (id) void linkEjar(ej, id); });
           setPaying(null); setPayInit(null); setPayClaim(null); }} />}
+      {linksOpen && active && (
+        <LinksHub key={active.id} db={supabase} demo={demo} property={active} unitWord={ul} selfMode={selfMode}
+          tenants={tenants.filter((t) => !isVacant(t) && !t.covered_by && String(t.name || "").trim())
+            .sort((a, b) => String(a.unit || "").localeCompare(String(b.unit || ""), "ar", { numeric: true })) as any}
+          orgName={(issuer as any)?.billing_name || orgName || null}
+          canTenants={may("record_payments")} canSend={may("send_reminders")}
+          onOwner={may("all_properties") ? () => { setLinksOpen(false); setOwnerLinkOpen(true); } : undefined}
+          onTenant={(t) => { setLinksOpen(false); setTenantLinkFor(t as any); }}
+          onPreview={(t) => void previewTenantPage(t as any)} onLinks={setPortalTok} onClose={() => setLinksOpen(false)} />
+      )}
       {tenantLinkFor && active && (
         <TenantLinkModal tenant={tenantLinkFor} propertyName={active.name} unitWord={ul}
           orgName={(issuer as any)?.billing_name || orgName || null} db={supabase} demo={demo}
