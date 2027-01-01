@@ -1,4 +1,6 @@
 // «انتهى العقد، وش صار؟» — متى نسأل، وما ينتج عن «تجدّد بنفس الإيجار» (26 ديسمبر 2026)
+/* (1 يناير 2027) التاريخ مثبَّت على منتصف الشهر: دفعة اليوم «تستحق اليوم» لا متأخرة، فكان الاختبار يفشل أول كل شهر */
+{ const R = Date, T = R.parse("2026-12-15T12:00:00+03:00") - R.now(); global.Date = class extends R { constructor(...a) { a.length ? super(...a) : super(R.now() + T); } static now() { return R.now() + T; } }; }
 const { execSync } = require("child_process"); const path = require("path"); const root = path.join(__dirname, "..");
 execSync("npx --yes esbuild@0.23.1 lib/contract-ended.ts lib/contracts.ts --bundle --format=cjs --platform=node --alias:@=. --outdir=/tmp/b/ended --log-level=error", { cwd: root });
 const E = require("/tmp/b/ended/contract-ended.js"), C = require("/tmp/b/ended/contracts.js");
