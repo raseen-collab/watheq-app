@@ -7,6 +7,9 @@ import { ownerReportHTML, stripCloseButton, termRentPaidOf, pastVatOf, type Past
 import { loadOwnerAccount, nameMatchKey, ownerKeyOf } from "@/lib/owner-account";
 import { issuerMarks } from "@/lib/subscription";
 import { noStoreFetch } from "@/lib/no-store-fetch";
+import { renderOwnerPage, type OwnerPageData } from "@/lib/ownerPortal";
+import { portalHeaders } from "@/lib/hoaPortal";
+import { iconizeHtml } from "@/lib/emoji-icons";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -101,14 +104,27 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
    */
   const periodPicker = (fromYm: string, toYm: string) => `
 <div class="noprint" style="max-width:900px;margin:10px auto 0;padding:10px 14px;background:#F6F2E8;border:1px solid #E3DCCB;border-radius:12px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;direction:rtl">
-  <form method="get" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
+  <form method="get" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><input type="hidden" name="v" value="full">
     <label style="font-size:12px;color:#5C6B67">من شهر<br><input type="month" name="from" value="${fromYm}" style="padding:6px 8px;border:1px solid #E3DCCB;border-radius:8px;font-size:13px"></label>
     <label style="font-size:12px;color:#5C6B67">إلى شهر<br><input type="month" name="to" value="${toYm}" style="padding:6px 8px;border:1px solid #E3DCCB;border-radius:8px;font-size:13px"></label>
     <button type="submit" style="padding:7px 16px;background:#14594A;color:#F6F1E4;border:0;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">عرض الفترة</button>
+    <a href="/r/${token}?from=${fromYm}&amp;to=${toYm}" style="font-size:13px;font-weight:600;color:#14594A;padding:7px 4px">رجوع لصفحة الجوال</a>
     <span style="font-size:11px;color:#8A8477">الأرقام محدَّثة لحظة الفتح</span>
   </form>
 </div>`;
   const ymNow = todayR.slice(0, 7);
+
+  /* (1 يناير 2027) الرابط يفتح صفحة الجوال (lib/ownerPortal)؛ والمستند المطبوع بـ?v=full كما كان.
+     أول الشهر بلا حركة: نفتح الشهر الماضي بدل صفحة أصفار — مرة واحدة وبتنبيه صريح. */
+  const sp = new URL(_req.url).searchParams;
+  const wantDoc = sp.get("v") === "full";
+  const emptyStart = (p: any[], e: any[]) => !wantDoc && !sp.get("from") && !sp.get("to") && dayNow <= 7 && !p.length && !e.length;
+  const prevYm = new Date(Date.UTC(Number(ymNow.slice(0, 4)), Number(ymNow.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+  const toPrev = () => new Response(null, { status: 303, headers: { location: `/r/${token}?from=${prevYm}&to=${prevYm}&auto=1`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  const mobilePage = (d: OwnerPageData, fromYm: string, toYm: string) => {
+    const nonce = crypto.randomUUID().replace(/-/g, "");
+    return new Response(iconizeHtml(renderOwnerPage(d, { nonce, base: `/r/${token}`, today: todayR, fromYm, toYm, auto: sp.get("auto") === "1" && fromYm === prevYm })), { headers: portalHeaders(nonce) });
+  };
 
   // ---------- الرابط المجمّع: كل عقارات المالك (schema-v13) ----------
   /* نطاقان مجمَّعان يشتركان في العرض: كل عقارات المالك، أو قائمة مختارة */
@@ -201,6 +217,8 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
         if (a.block && (a.opening || (a.transfers || []).length)) account = a.block;
       } catch { account = null; }
     }
+    if (emptyStart(pays, exps)) return toPrev();
+    if (!wantDoc) return mobilePage({ title: ownerTitle, sections, period: { label, from, to }, issuer: profile || {}, account }, fromYm, toYm);
     const html = ownerConsolidatedStatementHTML(ownerTitle, sections, { label, from, to },
       { ...(profile || {}), trial: marks.trial, expired: marks.expired }, "full", account);
     const withPicker = stripCloseButton(html).replace("<body>", `<body>${periodPicker(fromYm, toYm)}`);
@@ -272,8 +290,11 @@ async function render(_req: Request, { params }: { params: { token: string } }) 
 
   const { trial, expired } = issuerMarks(profile || {});
   const pf: any = feeAt(property as any, await loadFeeHistory(db, [(property as any).id]), to);   // (v123)
+  const pv = effectiveVatProperty(pf, (profile as any)?.vat_number || null) as any;
+  if (emptyStart(pays || [], exps || [])) return toPrev();
+  if (!wantDoc) return mobilePage({ title: pv.name, sections: [{ property: pv, payments: payments as any, expenses: (exps || []) as any, fee_pct: pf.mgmt_fee_pct, pastVat }], period: { label, from, to }, issuer: profile || {} }, fromYm, toYm);
   const html = ownerReportHTML(
-    effectiveVatProperty(pf, (profile as any)?.vat_number || null) as any,
+    pv,
     { label, from, to },
     payments,
     { ...(profile || {}), trial, expired },

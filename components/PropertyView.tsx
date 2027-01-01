@@ -681,6 +681,15 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
   }
 
   /** التجربة: صفحة المستأجر الحقيقية ببيانات التجربة — الزائر يرى ما سيصل لمستأجره */
+  async function previewOwnerPage() {
+    if (!active) return;
+    const d = new Date(); const from = new Date(Date.UTC(d.getFullYear(), d.getMonth() - 2, 1)).toISOString().slice(0, 10);
+    const [{ data: pays }, { data: exps }] = await Promise.all([
+      supabase.from("payments").select("*").eq("property_id", active.id).gte("paid_on", from).limit(1000),
+      supabase.from("expenses").select("*").eq("property_id", active.id).gte("spent_on", from).limit(1000)]);
+    const { ownerPreviewHtml } = await import("@/lib/tenant-preview");
+    openDoc(ownerPreviewHtml({ ...active, tenants }, {}, pays || [], exps || [], from));
+  }
   async function previewTenantPage(t: Tenant) {
     if (!active) return;
     const { data } = await supabase.from("payments").select("*").eq("tenant_id", t.id).order("paid_on", { ascending: false }).limit(24);
@@ -3954,7 +3963,7 @@ export default function PropertyView({ initial, orgName, issuer, compliance, due
           canTenants={may("record_payments")} canSend={may("send_reminders")}
           onOwner={may("all_properties") ? () => { setLinksOpen(false); setOwnerLinkOpen(true); } : undefined}
           onTenant={(t) => { setLinksOpen(false); setTenantLinkFor(t as any); }}
-          onPreview={(t) => void previewTenantPage(t as any)} onLinks={setPortalTok} onClose={() => setLinksOpen(false)} />
+          onPreview={(t) => void previewTenantPage(t as any)} onPreviewOwner={() => void previewOwnerPage()} onLinks={setPortalTok} onClose={() => setLinksOpen(false)} />
       )}
       {tenantLinkFor && active && (
         <TenantLinkModal tenant={tenantLinkFor} propertyName={active.name} unitWord={ul}

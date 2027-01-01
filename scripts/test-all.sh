@@ -37,6 +37,7 @@ npx esbuild lib/invariants.ts --bundle --format=cjs --platform=node --alias:@=. 
 npx esbuild lib/first-steps.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/firstSteps.js
 npx esbuild lib/expense-edit.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/expenseEdit.js
 npx esbuild lib/tenant-preview.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/tenantPreview.js
+npx esbuild lib/ownerPortal.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/ownerPortal.js
 npx esbuild components/LinksHub.tsx --bundle --format=cjs --platform=node --alias:@=. --jsx=automatic --external:react --external:react/jsx-runtime --outfile=/tmp/b/linksHub.js
 npx esbuild lib/db-retry.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/db-retry.js
 npx esbuild lib/skew-fetch.ts --bundle --format=cjs --platform=node --alias:@=. --outfile=/tmp/b/skew-fetch.js

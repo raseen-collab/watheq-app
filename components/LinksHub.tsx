@@ -28,11 +28,11 @@ export async function tenantLinksOf(db: any, propertyId: string, tenants: { id: 
   return out;
 }
 
-export default function LinksHub({ db, demo = false, property, tenants, unitWord, orgName, selfMode = false, canTenants, canSend, onOwner, onTenant, onPreview, onLinks, onClose }: {
+export default function LinksHub({ db, demo = false, property, tenants, unitWord, orgName, selfMode = false, canTenants, canSend, onOwner, onTenant, onPreview, onPreviewOwner, onLinks, onClose }: {
   db: any; demo?: boolean; property: { id: string; name: string }; tenants: T[]; unitWord: string; orgName?: string | null; selfMode?: boolean;
   canTenants: boolean; canSend: boolean;
   /** غير معرّف = لا صلاحية لرابط المالك */
-  onOwner?: () => void; onTenant: (t: T) => void; onPreview: (t: T) => void;
+  onOwner?: () => void; onTenant: (t: T) => void; onPreview: (t: T) => void; onPreviewOwner?: () => void;
   onLinks?: (m: Record<string, L>) => void; onClose: () => void;
 }) {
   const [links, setLinks] = useState<Record<string, L> | null>(demo ? {} : null);
@@ -81,8 +81,8 @@ export default function LinksHub({ db, demo = false, property, tenants, unitWord
         {onOwner && (
           <div className="mt-4 rounded-2xl bg-paper2 p-4">
             <div className="font-bold text-ink">{selfMode ? "رابط العائلة" : "رابط المالك"}</div>
-            <p className="text-[13px] text-muted mt-0.5 leading-relaxed">يشوف التحصيل والمصروفات والصافي متى ما حب، بدل ما يسألك كل شهر.</p>
-            <button type="button" className="btn btn-gold text-sm w-full justify-center mt-3 min-h-[44px]" onClick={onOwner}>{selfMode ? "افتح رابط العائلة" : "افتح رابط المالك"}</button>
+            <p className="text-[13px] text-muted mt-0.5 leading-relaxed">صفحة على جواله: صافيه، والمتأخرون، والمصروفات، وتقرير كامل للطباعة. بدل ما يسألك كل شهر.</p>
+            <button type="button" className="btn btn-gold text-sm w-full justify-center mt-3 min-h-[44px]" onClick={demo ? onPreviewOwner : onOwner}>{demo ? "شوف الصفحة كما يشوفها المالك" : selfMode ? "افتح رابط العائلة" : "افتح رابط المالك"}</button>
           </div>
         )}
 
